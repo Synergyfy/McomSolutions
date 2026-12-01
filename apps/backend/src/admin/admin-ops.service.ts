@@ -338,23 +338,29 @@ export class AdminOpsService {
   async getSupportedPlatforms(): Promise<{ success: boolean; data: PlatformInfo[] }> {
     const namedNames = new Set(AdminOpsService.NAMED_PLATFORMS.map((p) => p.name.toLowerCase()));
 
-    // Find active SSO clients with billingApiUrl configured in Console
+    // Find active SSO clients with billingApiUrl configured in Console.
+    // White-label apps are excluded: they publish no plans, so they can never
+    // be bundled into a membership. They are attached to memberships/access
+    // passes through the dedicated white-label access picker instead.
     const dbClients = await this.prisma.ssoClient.findMany({
       where: {
         isActive: true,
         billingApiUrl: { not: null },
+        allowWhitelabel: false,
       },
       select: {
         name: true,
         clientId: true,
         platformSlug: true,
         billingApiUrl: true,
+        allowWhitelabel: true,
         metadata: true,
       },
       orderBy: { name: 'asc' },
     });
 
     const dynamicPlatforms: PlatformInfo[] = dbClients
+      .filter((client) => !client.allowWhitelabel)
       .filter((client) => !namedNames.has(client.name.toLowerCase()))
       .map((client) => {
         const metadata = (client.metadata ?? {}) as Record<string, unknown>;
