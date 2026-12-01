@@ -33,18 +33,32 @@ describe('AccessPassCatalogService', () => {
           name: 'MCOM Rewards',
           clientId: 'mcom-rewards',
           platformSlug: 'rewards',
+          allowWhitelabel: false,
           metadata: { accessPassPlansEndpoint: 'https://rewards.test/api/v1/access-passes/plans' },
         },
         {
           name: 'MCOM Mall',
           clientId: 'mcom-mall',
           platformSlug: 'mall',
+          allowWhitelabel: false,
           metadata: { planSchemaEndpoint: 'https://mall.test/api/v1/system/plans/schema' },
+        },
+        {
+          name: 'Acme White Label',
+          clientId: 'acme-whitelabel',
+          platformSlug: 'acme',
+          allowWhitelabel: true,
+          metadata: { accessPassPlansEndpoint: 'https://acme.test/api/v1/access-passes/plans' },
         },
       ]);
 
       const result = await service.listPlatforms();
 
+      expect(prisma.ssoClient.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ allowWhitelabel: false }),
+        }),
+      );
       expect(result.success).toBe(true);
       expect(result.data).toEqual([
         {

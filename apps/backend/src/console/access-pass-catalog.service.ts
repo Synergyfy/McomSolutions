@@ -47,20 +47,28 @@ export class AccessPassCatalogService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Platforms that have an access pass catalogue endpoint configured. */
+  /**
+   * Platforms that have an access pass catalogue endpoint configured.
+   *
+   * White-label apps are excluded: they publish no access pass plans, so they
+   * can never contribute to an access pass bundle. They are attached to access
+   * passes through the dedicated white-label access picker instead.
+   */
   async listPlatforms(): Promise<{ success: boolean; data: AccessPassPlatform[] }> {
     const clients = await this.prisma.ssoClient.findMany({
-      where: { isActive: true },
+      where: { isActive: true, allowWhitelabel: false },
       select: {
         name: true,
         clientId: true,
         platformSlug: true,
+        allowWhitelabel: true,
         metadata: true,
       },
       orderBy: { name: 'asc' },
     });
 
     const data = clients
+      .filter((client) => !client.allowWhitelabel)
       .map((client) => {
         const metadata = (client.metadata ?? {}) as Record<string, unknown>;
         const endpoint =
@@ -94,6 +102,7 @@ export class AccessPassCatalogService {
     const client = await this.prisma.ssoClient.findFirst({
       where: {
         isActive: true,
+        allowWhitelabel: false,
         OR: [
           { name: { equals: key, mode: 'insensitive' } },
           { platformSlug: { equals: key, mode: 'insensitive' } },
