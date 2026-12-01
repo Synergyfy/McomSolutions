@@ -152,10 +152,24 @@ describe('AdminOpsService', () => {
           clientId: 'mcom-vcard',
           platformSlug: 'vcard',
           billingApiUrl: 'https://api.vcard.mcom.com',
+          allowWhitelabel: false,
           metadata: { planSchemaEndpoint: 'https://api.vcard.mcom.com/api/v1/system/plans/schema' },
+        },
+        {
+          name: 'Acme White Label',
+          clientId: 'acme-whitelabel',
+          platformSlug: 'acme',
+          billingApiUrl: 'https://api.acme.test',
+          allowWhitelabel: true,
+          metadata: {},
         },
       ]);
       const result = await service.getSupportedPlatforms();
+      expect(mockPrisma.ssoClient.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ allowWhitelabel: false }),
+        }),
+      );
       expect(result.success).toBe(true);
       expect(result.data).toEqual([
         {
