@@ -106,6 +106,9 @@ export default function JoinAffiliatePage() {
       if (result.accessToken) {
         localStorage.setItem('auth_token', result.accessToken);
       }
+      if (result.refreshToken) {
+        localStorage.setItem('refresh_token', result.refreshToken);
+      }
       if (result.data?.status === 'PENDING') {
         setPendingVerification(true);
         return;
@@ -126,7 +129,7 @@ export default function JoinAffiliatePage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-slate-50 pt-24">
 
       <main className="mx-auto grid max-w-5xl gap-6 px-4 py-8 sm:px-6 lg:grid-cols-2">
         <section>

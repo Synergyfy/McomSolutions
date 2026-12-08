@@ -90,11 +90,15 @@ export class AffiliateCatalogueService {
 
     return {
       success: true,
-      data: filtered.map((offer) =>
-        this.serializeOffer(offer, rewardRules.get(offer.rewardRuleId ?? ''), {
-          canPromote: context ? this.canPromote(offer, context) : false,
-        }),
-      ),
+      data: filtered.map((offer) => {
+        const canPromote = context ? this.canPromote(offer, context) : false;
+        return this.serializeOffer(offer, rewardRules.get(offer.rewardRuleId ?? ''), {
+          canPromote,
+          ...(context && !canPromote
+            ? { blockedReason: this.blockedReason(offer, context) }
+            : {}),
+        });
+      }),
       total: filtered.length,
       page,
       limit,

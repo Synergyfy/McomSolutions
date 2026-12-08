@@ -15,6 +15,8 @@ export const affiliateQueryKeys = {
   offers: (params?: Record<string, unknown>) =>
     [...affiliateQueryKeys.all, 'offers', params] as const,
   offer: (slug: string) => [...affiliateQueryKeys.all, 'offer', slug] as const,
+  campaigns: () => [...affiliateQueryKeys.all, 'campaigns'] as const,
+  campaign: (code: string) => [...affiliateQueryKeys.all, 'campaign', code] as const,
   publicAffiliate: (code: string) =>
     [...affiliateQueryKeys.all, 'public', code] as const,
 
@@ -23,6 +25,8 @@ export const affiliateQueryKeys = {
     [...affiliateQueryKeys.admin, 'affiliates', params] as const,
   adminAffiliate: (id: string) => [...affiliateQueryKeys.admin, 'affiliate', id] as const,
   adminProviders: () => [...affiliateQueryKeys.admin, 'providers'] as const,
+  adminExternalBusinesses: (params?: Record<string, unknown>) =>
+    [...affiliateQueryKeys.admin, 'external-businesses', params] as const,
   adminOffers: (params?: Record<string, unknown>) =>
     [...affiliateQueryKeys.admin, 'offers', params] as const,
   adminCampaigns: () => [...affiliateQueryKeys.admin, 'campaigns'] as const,
@@ -31,6 +35,8 @@ export const affiliateQueryKeys = {
     [...affiliateQueryKeys.admin, 'conversions', params] as const,
   adminVouchers: (params?: Record<string, unknown>) =>
     [...affiliateQueryKeys.admin, 'vouchers', params] as const,
+  adminRedemptions: (params?: Record<string, unknown>) =>
+    [...affiliateQueryKeys.admin, 'redemptions', params] as const,
   adminReconciliation: (queue?: string) =>
     [...affiliateQueryKeys.admin, 'reconciliation', queue] as const,
   adminOverview: () => [...affiliateQueryKeys.admin, 'overview'] as const,
@@ -84,18 +90,42 @@ export const useAffiliateLedger = (params?: Record<string, unknown>, enabled = t
     enabled,
   });
 
+/**
+ * Offers are personalised for a signed-in affine viewer (canPromote,
+ * blockedReason), so the cache key must distinguish anonymous from signed-in
+ * responses. Otherwise a public /offers visit can leak into the hub as
+ * "not available for you".
+ */
+const affiliateViewerKey = () =>
+  typeof window !== 'undefined' && localStorage.getItem('auth_token') ? 'auth' : 'anon';
+
 export const useAffiliateOffers = (params?: Record<string, unknown>) =>
   useQuery({
-    queryKey: affiliateQueryKeys.offers(params),
+    queryKey: [...affiliateQueryKeys.offers(params), affiliateViewerKey()],
     queryFn: () => localAffiliateApi.offers(params),
-    staleTime: 60_000,
+    staleTime: 0,
   });
 
 export const useAffiliateOffer = (slug: string) =>
   useQuery({
-    queryKey: affiliateQueryKeys.offer(slug),
+    queryKey: [...affiliateQueryKeys.offer(slug), affiliateViewerKey()],
     queryFn: () => localAffiliateApi.offer(slug),
+    staleTime: 0,
     enabled: !!slug,
+  });
+
+export const useAffiliateCampaigns = () =>
+  useQuery({
+    queryKey: affiliateQueryKeys.campaigns(),
+    queryFn: () => localAffiliateApi.campaigns(),
+    staleTime: 30_000,
+  });
+
+export const useAffiliateCampaign = (code: string) =>
+  useQuery({
+    queryKey: affiliateQueryKeys.campaign(code),
+    queryFn: () => localAffiliateApi.campaign(code),
+    enabled: !!code,
   });
 
 export const usePublicAffiliate = (code: string) =>
@@ -160,6 +190,12 @@ export const useAdminProviders = () =>
     queryFn: () => localAffiliateAdminApi.listProviders(),
   });
 
+export const useAdminExternalBusinesses = (params?: Record<string, unknown>) =>
+  useQuery({
+    queryKey: affiliateQueryKeys.adminExternalBusinesses(params),
+    queryFn: () => localAffiliateAdminApi.listExternalBusinesses(params),
+  });
+
 export const useAdminOffers = (params?: Record<string, unknown>) =>
   useQuery({
     queryKey: affiliateQueryKeys.adminOffers(params),
@@ -188,6 +224,12 @@ export const useAdminVouchers = (params?: Record<string, unknown>) =>
   useQuery({
     queryKey: affiliateQueryKeys.adminVouchers(params),
     queryFn: () => localAffiliateAdminApi.listVouchers(params),
+  });
+
+export const useAdminRedemptions = (params?: Record<string, unknown>) =>
+  useQuery({
+    queryKey: affiliateQueryKeys.adminRedemptions(params),
+    queryFn: () => localAffiliateAdminApi.listRedemptions(params),
   });
 
 export const useAdminReconciliation = (queue?: string) =>

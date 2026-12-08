@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter as Router, Routes, Route, useLocation, Link, useNavigate, useSearchParams, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, useLocation, useParams, Link, useNavigate, useSearchParams, Navigate } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import LandingPage from './pages/LandingPage';
@@ -84,6 +84,32 @@ function ScrollToTop() {
   return null;
 }
 
+const API_BASE = (
+  import.meta.env.VITE_API_URL || 'http://localhost:3010/api/v1'
+).replace(/\/$/, '');
+
+/**
+ * Public tracking link (/r/:code).
+ *
+ * The click is recorded by the API, which then 302s to the provider with the
+ * opaque tracking code appended. This route forwards the browser to that
+ * endpoint so the branded share URL keeps working on the frontend origin.
+ */
+function TrackingRedirect() {
+  const { code = '' } = useParams<{ code: string }>();
+
+  React.useEffect(() => {
+    if (!code) return;
+    window.location.replace(`${API_BASE}/r/${encodeURIComponent(code)}`);
+  }, [code]);
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
+      Redirecting…
+    </div>
+  );
+}
+
 function PageWrapper({ children }: { children: React.ReactNode }) {
   return (
     <ErrorBoundary>
@@ -111,11 +137,16 @@ function AnimatedRoutes() {
   const location = useLocation();
   const isDashboard = location.pathname.startsWith('/dashboard');
   const isCustomerDashboard = location.pathname.startsWith('/customer');
+  const isAffiliateHub = location.pathname.startsWith('/affiliate-hub');
+  const isTrackingRedirect = location.pathname.startsWith('/r/');
   const isAdmin = location.pathname.startsWith('/admin');
   const isLogin = location.pathname === '/login';
   const isRegister = location.pathname.startsWith('/register');
   const isGetStarted = location.pathname.startsWith('/getstarted') || location.pathname.startsWith('/signup');
-  const hideNavFooter = isDashboard || isCustomerDashboard || isLogin || isAdmin || isRegister || isGetStarted;
+  // The affiliate hub is an authenticated app shell with its own header/sidebar,
+  // so the fixed marketing navbar must not overlay it.
+  const hideNavFooter =
+    isDashboard || isCustomerDashboard || isAffiliateHub || isTrackingRedirect || isLogin || isAdmin || isRegister || isGetStarted;
 
   return (
     <>
@@ -260,6 +291,7 @@ function AnimatedRoutes() {
               Public routes live outside PageWrapper: the affiliate dashboard
               and the offer pages bring their own chrome, and the redirect /
               share links must not be wrapped in the marketing nav. */}
+          <Route path="/r/:code" element={<TrackingRedirect />} />
           <Route path="/offers" element={<PageWrapper><PublicOffersPage /></PageWrapper>} />
           <Route path="/offers/:slug" element={<PageWrapper><OfferDetailRoute /></PageWrapper>} />
           <Route path="/a/:affiliateCode" element={<PageWrapper><PublicAffiliatePage /></PageWrapper>} />
