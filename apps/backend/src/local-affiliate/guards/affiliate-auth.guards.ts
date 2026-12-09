@@ -13,8 +13,21 @@ import { PrismaService } from '../../prisma/prisma.service';
  */
 @Injectable()
 export class OptionalJwtAuthGuard extends AuthGuard('jwt') {
-  handleRequest<TUser = any>(_err: any, user: any): TUser {
-    return (user ?? null) as TUser;
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const req = context.switchToHttp().getRequest();
+
+    // No credential at all: an anonymous visitor can still browse.
+    if (!req.headers?.authorization) {
+      req.user = null;
+      return true;
+    }
+
+    // A credential was supplied, so validate it properly. If it is expired or
+    // invalid, passport throws 401 and the client refreshes and retries —
+    // instead of silently degrading to the anonymous marketplace view and
+    // showing every offer as "not available for you".
+    const result = await super.canActivate(context);
+    return result as boolean;
   }
 }
 

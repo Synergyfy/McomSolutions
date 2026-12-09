@@ -1322,6 +1322,60 @@ export class AuthService {
     return { success: true, deletedAt: deletedAt.toISOString() };
   }
 
+  /**
+   * Optional per-client signing secrets for the direct `?sso_token=` handshake.
+   *
+   * Some ecosystem apps verify that handshake with their own `SSO_SECRET`
+   * (a value they already deploy) instead of Central's `SSO_JWT_SECRET`.
+   * `SSO_HANDSHAKE_SECRETS` lets Central sign the launch token with the
+   * secret the target app already expects, so those apps keep working
+   * without a config change or redeploy.
+   *
+   * Format: `{"<clientId>":"<secret>"}`. Anything else falls back to the
+   * default SSO audience secret.
+   */
+  private getSsoHandshakeSecretOverrides(): Record<string, string> {
+    const raw = this.config.get<string>('SSO_HANDSHAKE_SECRETS');
+    if (!raw) return {};
+
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        this.logger.warn('SSO_HANDSHAKE_SECRETS must be a JSON object; ignoring it.');
+        return {};
+      }
+      const overrides: Record<string, string> = {};
+      for (const [clientId, secret] of Object.entries(
+        parsed as Record<string, unknown>,
+      )) {
+        if (typeof secret === 'string' && secret.trim()) {
+          overrides[clientId] = secret;
+        }
+      }
+      return overrides;
+    } catch {
+      this.logger.warn('SSO_HANDSHAKE_SECRETS is not valid JSON; ignoring it.');
+      return {};
+    }
+  }
+
+  /**
+   * Secret used to sign a launch token. Prefers the target app's configured
+   * handshake secret when one is set, otherwise the SSO audience secret.
+   */
+  private resolveSsoSigningSecret(targetClientId?: string): string | undefined {
+    if (targetClientId) {
+      const overrides = this.getSsoHandshakeSecretOverrides();
+      if (overrides[targetClientId]) {
+        return overrides[targetClientId];
+      }
+    }
+    return (
+      this.config.get<string>('SSO_JWT_SECRET') ||
+      this.config.get<string>('SSO_SECRET')
+    );
+  }
+
   async generateSsoToken(userId: string, targetClientId?: string) {
     let user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -1459,8 +1513,10 @@ export class AuthService {
 
     // Phase 3: SSO tokens are signed with the SSO-only secret. Production
     // fails closed when it is missing; non-production falls back to
-    // JWT_SECRET as a dev convenience.
-    const ssoSecret = this.config.get<string>('SSO_JWT_SECRET') || this.config.get<string>('SSO_SECRET');
+    // JWT_SECRET as a dev convenience. A per-client override may be used so
+    // ecosystem apps that already verify the handshake with their own
+    // SSO_SECRET keep working without a redeploy.
+    const ssoSecret = this.resolveSsoSigningSecret(targetClientId);
     const secret = ssoSecret || (this.config.get<string>('NODE_ENV') === 'production'
       ? undefined
       : this.config.get<string>('JWT_SECRET'));

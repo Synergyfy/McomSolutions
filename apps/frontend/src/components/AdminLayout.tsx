@@ -7,7 +7,7 @@ import {
   BarChart3, FileText, Bell, LifeBuoy, ClipboardList, Settings,
   Terminal, Crown, LogOut, Menu, X, ChevronDown, Search,
   ChevronRight, ShoppingBag, AppWindow, Wallet, Layers, BookOpen, Ticket, UserCog, Gift,
-  Handshake, Tag, Coins, AlertTriangle
+  Handshake, Tag, Coins, AlertTriangle, Plug
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useAdminAuth } from '../context/AdminAuthContext';
@@ -30,7 +30,7 @@ export type AdminTab =
   | 'system-settings' | 'developer-center' | 'super-admin'
   | 'high-streets' | 'boroughs' | 'local-malls'
   | 'sectors-categories' | 'cities' | 'referrals'
-  | 'local-affiliates' | 'affiliate-offers' | 'affiliate-rewards' | 'affiliate-reconciliation';
+  | 'local-affiliates' | 'affiliate-providers' | 'affiliate-offers' | 'affiliate-rewards' | 'affiliate-reconciliation';
 
 interface NavGroup {
   label: string;
@@ -63,6 +63,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Local Affiliates',
     items: [
       { tab: 'local-affiliates', icon: Handshake, label: 'Affiliates' },
+      { tab: 'affiliate-providers', icon: Plug, label: 'Providers & Integrations' },
       { tab: 'affiliate-offers', icon: Tag, label: 'Offers & Campaigns' },
       { tab: 'affiliate-rewards', icon: Coins, label: 'Rewards & Redemptions' },
       { tab: 'affiliate-reconciliation', icon: AlertTriangle, label: 'Reconciliation' },

@@ -126,7 +126,7 @@ export const localAffiliateApi = {
     termsVersion: string;
     acceptTerms: boolean;
     inviteCode?: string;
-  }) => unwrap<{ accessToken: string; data: LocalAffiliateProfile }>(
+  }) => unwrap<{ accessToken: string; refreshToken?: string; user?: any; data: LocalAffiliateProfile }>(
     apiClient.post('/local-affiliate/register', body),
   ),
 
@@ -221,6 +221,8 @@ export const localAffiliateApi = {
       };
     }>(apiClient.post(`/affiliate-offers/${offerId}/link`, body)),
   campaigns: () => unwrap<{ success: boolean; data: any[] }>(apiClient.get('/affiliate-campaigns')),
+  campaign: (code: string) =>
+    unwrap<{ success: boolean; data: any }>(apiClient.get(`/affiliate-campaigns/${code}`)),
 
   // Public
   publicAffiliate: (code: string) =>
@@ -242,21 +244,50 @@ export const localAffiliateAdminApi = {
   listProviders: () => unwrap<{ success: boolean; data: any[] }>(apiClient.get('/admin/affiliate-providers')),
   createProvider: (body: Record<string, unknown>) =>
     unwrap<{ success: boolean; data: any }>(apiClient.post('/admin/affiliate-providers', body)),
+  updateProvider: (id: string, body: Record<string, unknown>) =>
+    unwrap<{ success: boolean; data: any }>(apiClient.patch(`/admin/affiliate-providers/${id}`, body)),
   testProvider: (id: string) =>
     unwrap<{ success: boolean; data: any }>(apiClient.post(`/admin/affiliate-providers/${id}/test`)),
+  syncProvider: (id: string) =>
+    unwrap<{ success: boolean; data: any }>(apiClient.post(`/admin/affiliate-providers/${id}/sync`)),
+  createProviderAccount: (id: string, body: Record<string, unknown>) =>
+    unwrap<{ success: boolean; data: any }>(
+      apiClient.post(`/admin/affiliate-providers/${id}/accounts`, body),
+    ),
+
+  listExternalBusinesses: (params?: Record<string, unknown>) =>
+    unwrap<Paginated<any>>(apiClient.get('/admin/external-businesses', { params })),
+  createExternalBusiness: (body: Record<string, unknown>) =>
+    unwrap<{ success: boolean; data: any }>(apiClient.post('/admin/external-businesses', body)),
+  verifyExternalBusiness: (id: string) =>
+    unwrap<{ success: boolean; data: any }>(
+      apiClient.post(`/admin/external-businesses/${id}/verify`),
+    ),
 
   listOffers: (params?: Record<string, unknown>) =>
     unwrap<Paginated<any>>(apiClient.get('/admin/affiliate-offers', { params })),
   createOffer: (body: Record<string, unknown>) =>
     unwrap<{ success: boolean; data: any }>(apiClient.post('/admin/affiliate-offers', body)),
+  updateOffer: (id: string, body: Record<string, unknown>) =>
+    unwrap<{ success: boolean; data: any }>(apiClient.patch(`/admin/affiliate-offers/${id}`, body)),
   approveOffer: (id: string) =>
     unwrap<{ success: boolean; data: any }>(apiClient.post(`/admin/affiliate-offers/${id}/approve`)),
   pauseOffer: (id: string) =>
     unwrap<{ success: boolean; data: any }>(apiClient.post(`/admin/affiliate-offers/${id}/pause`)),
+  endOffer: (id: string) =>
+    unwrap<{ success: boolean; data: any }>(apiClient.post(`/admin/affiliate-offers/${id}/end`)),
 
   listCampaigns: () => unwrap<{ success: boolean; data: any[] }>(apiClient.get('/admin/affiliate-campaigns')),
   createCampaign: (body: Record<string, unknown>) =>
     unwrap<{ success: boolean; data: any }>(apiClient.post('/admin/affiliate-campaigns', body)),
+  pauseCampaign: (id: string) =>
+    unwrap<{ success: boolean; data: any }>(
+      apiClient.post(`/admin/affiliate-campaigns/${id}/pause`),
+    ),
+  endCampaign: (id: string) =>
+    unwrap<{ success: boolean; data: any }>(
+      apiClient.post(`/admin/affiliate-campaigns/${id}/end`),
+    ),
 
   listRewardRules: () =>
     unwrap<{ success: boolean; data: any[] }>(apiClient.get('/admin/affiliate-reward-rules')),
@@ -296,6 +327,8 @@ export const localAffiliateAdminApi = {
     unwrap<{ success: boolean; data: any }>(
       apiClient.post(`/admin/affiliate-vouchers/${id}/revoke`, { reason }),
     ),
+  listRedemptions: (params?: Record<string, unknown>) =>
+    unwrap<Paginated<any>>(apiClient.get('/admin/affiliate-redemptions', { params })),
 
   reconciliation: (queue?: string) =>
     unwrap<{ success: boolean; data: Record<string, { count: number; items: any[] }> }>(

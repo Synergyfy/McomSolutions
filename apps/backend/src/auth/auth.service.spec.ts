@@ -800,6 +800,79 @@ describe('AuthService', () => {
         ssoToken: 'mock-token',
       });
     });
+
+    it('signs with a per-client handshake secret when one is configured', async () => {
+      process.env.SSO_HANDSHAKE_SECRETS = JSON.stringify({
+        'mcom-mall': 'mall-legacy-secret',
+      });
+      try {
+        mockPrisma.ssoClient.findUnique.mockResolvedValue(null);
+        mockPrisma.user.findUnique.mockResolvedValue({
+          id: '1',
+          email: 'test@test.com',
+          role: Role.BUSINESS,
+          referralCode: 'A1B2C3D4',
+          businessProfile: null,
+        });
+
+        await service.generateSsoToken('user-1', 'mcom-mall');
+
+        expect(jwtService.sign).toHaveBeenCalledWith(
+          expect.any(Object),
+          expect.objectContaining({ secret: 'mall-legacy-secret' }),
+        );
+      } finally {
+        delete process.env.SSO_HANDSHAKE_SECRETS;
+      }
+    });
+
+    it('falls back to the SSO audience secret when the client has no override', async () => {
+      process.env.SSO_HANDSHAKE_SECRETS = JSON.stringify({
+        'mcom-mall': 'mall-legacy-secret',
+      });
+      try {
+        mockPrisma.ssoClient.findUnique.mockResolvedValue(null);
+        mockPrisma.user.findUnique.mockResolvedValue({
+          id: '1',
+          email: 'test@test.com',
+          role: Role.BUSINESS,
+          referralCode: 'A1B2C3D4',
+          businessProfile: null,
+        });
+
+        await service.generateSsoToken('user-1', 'mcom-rewards');
+
+        expect(jwtService.sign).toHaveBeenCalledWith(
+          expect.any(Object),
+          expect.objectContaining({ secret: 'test-jwt-secret' }),
+        );
+      } finally {
+        delete process.env.SSO_HANDSHAKE_SECRETS;
+      }
+    });
+
+    it('ignores malformed SSO_HANDSHAKE_SECRETS and uses the default secret', async () => {
+      process.env.SSO_HANDSHAKE_SECRETS = '{not valid json';
+      try {
+        mockPrisma.ssoClient.findUnique.mockResolvedValue(null);
+        mockPrisma.user.findUnique.mockResolvedValue({
+          id: '1',
+          email: 'test@test.com',
+          role: Role.BUSINESS,
+          referralCode: 'A1B2C3D4',
+          businessProfile: null,
+        });
+
+        await service.generateSsoToken('user-1', 'mcom-mall');
+
+        expect(jwtService.sign).toHaveBeenCalledWith(
+          expect.any(Object),
+          expect.objectContaining({ secret: 'test-jwt-secret' }),
+        );
+      } finally {
+        delete process.env.SSO_HANDSHAKE_SECRETS;
+      }
+    });
   });
 
   // ─── Phase 3: refresh rotation ──────────────────

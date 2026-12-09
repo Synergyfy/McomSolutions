@@ -7,6 +7,7 @@ import {
   HandCoins,
   Info,
   Link2,
+  Megaphone,
   MousePointerClick,
   Share2,
   Sparkles,
@@ -31,6 +32,8 @@ import {
 import {
   useAffiliateActivity,
   useAffiliateActivitySummary,
+  useAffiliateCampaign,
+  useAffiliateCampaigns,
   useAffiliateLedger,
   useAffiliateOffer,
   useAffiliateOffers,
@@ -43,6 +46,7 @@ import {
 const SECTIONS = [
   { id: 'overview', label: 'Overview', icon: TrendingUp },
   { id: 'offers', label: 'Offers to share', icon: Gift },
+  { id: 'campaigns', label: 'Campaigns', icon: Megaphone },
   { id: 'activity', label: 'My activity', icon: MousePointerClick },
   { id: 'rewards', label: 'My rewards', icon: HandCoins },
   { id: 'how-it-works', label: 'How it works', icon: Info },
@@ -133,6 +137,7 @@ export default function LocalAffiliateDashboard() {
               <ProfileHeader profile={profile} />
               {active === 'overview' && <OverviewSection profile={profile} />}
               {active === 'offers' && <OffersSection />}
+              {active === 'campaigns' && <CampaignsSection />}
               {active === 'activity' && <ActivitySection />}
               {active === 'rewards' && <RewardsSection />}
               {active === 'how-it-works' && <HowItWorksSection />}
@@ -272,6 +277,129 @@ function OffersSection() {
       ) : (
         <OffersGrid offers={offersQuery.data?.data} />
       )}
+    </>
+  );
+}
+
+function CampaignsSection() {
+  const campaigns = useAffiliateCampaigns();
+  const [selected, setSelected] = useState<string | null>(null);
+  const detail = useAffiliateCampaign(selected ?? '');
+  const rows = campaigns.data?.data ?? [];
+
+  const dateRange = (campaign: any) => {
+    if (!campaign.startsAt && !campaign.endsAt) return 'No fixed dates';
+    const start = campaign.startsAt ? formatDate(campaign.startsAt) : 'open';
+    const end = campaign.endsAt ? formatDate(campaign.endsAt) : 'open';
+    return `${start} → ${end}`;
+  };
+
+  return (
+    <>
+      <Section
+        title="Campaigns"
+        description="Time-boxed promotions grouping offers from multiple providers."
+        action={
+          <button
+            onClick={() => campaigns.refetch()}
+            className="inline-flex min-h-8 items-center rounded-lg border border-slate-300 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Refresh
+          </button>
+        }
+      >
+        {campaigns.isLoading ? (
+          <Spinner />
+        ) : campaigns.isError ? (
+          <ErrorNote message="Could not load campaigns. Please refresh." />
+        ) : rows.length === 0 ? (
+          <EmptyState
+            title="No campaigns running right now"
+            description="Approved campaigns appear here while they are live or scheduled."
+          />
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {rows.map((campaign: any) => (
+              <article
+                key={campaign.id}
+                className={cx(
+                  'flex flex-col rounded-xl border bg-white p-4',
+                  selected === campaign.code
+                    ? 'border-orange-400 ring-1 ring-orange-200'
+                    : 'border-slate-200',
+                )}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="truncate text-sm font-semibold text-slate-900">{campaign.name}</h3>
+                    <p className="mt-0.5 font-mono text-[11px] text-slate-500">{campaign.code}</p>
+                  </div>
+                  <StatusBadge status={campaign.status} />
+                </div>
+                {campaign.description ? (
+                  <p className="mt-2 line-clamp-2 text-xs text-slate-600">{campaign.description}</p>
+                ) : null}
+                <p className="mt-2 text-[11px] text-slate-500">
+                  {campaign._count?.offers ?? 0} offers · {dateRange(campaign)}
+                </p>
+                <div className="mt-3">
+                  <button
+                    onClick={() => setSelected(selected === campaign.code ? null : campaign.code)}
+                    className="inline-flex min-h-9 items-center rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    {selected === campaign.code ? 'Hide offers' : 'View offers'}
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </Section>
+
+      {selected ? (
+        <Section
+          title={`Offers in ${selected}`}
+          action={
+            <button
+              className="inline-flex min-h-8 items-center rounded-lg border border-slate-300 px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+              onClick={() => setSelected(null)}
+            >
+              Close
+            </button>
+          }
+        >
+          {detail.isLoading ? (
+            <Spinner />
+          ) : detail.isError || !detail.data?.data ? (
+            <ErrorNote message="Could not load this campaign." />
+          ) : (detail.data.data.offers ?? []).length === 0 ? (
+            <EmptyState
+              title="No offers in this campaign yet"
+              description="Offers appear here once the campaign is populated."
+            />
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {(detail.data.data.offers ?? []).map((row: any) => {
+                const offer = row.offer;
+                return (
+                  <div key={row.offerId} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-slate-800">{offer?.title ?? 'Offer'}</p>
+                      <p className="text-[11px] text-slate-500">{offer?.provider?.name ?? ''}</p>
+                    </div>
+                    <Link
+                      to={`/offers/${offer?.slug ?? ''}`}
+                      className="inline-flex min-h-8 items-center rounded-lg border border-slate-300 px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Details
+                    </Link>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Section>
+      ) : null}
     </>
   );
 }
@@ -664,7 +792,7 @@ export function OfferDetailRoute() {
   const offer = offerQuery.data.data;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4 px-4 py-6 sm:px-6">
+    <div className="mx-auto max-w-3xl space-y-4 px-4 pb-6 pt-28 sm:px-6">
       <Link to="/affiliate-hub/offers" className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900">
         <ArrowLeft className="h-3.5 w-3.5" /> Back to offers
       </Link>

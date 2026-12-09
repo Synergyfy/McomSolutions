@@ -14,7 +14,7 @@ export default function PublicAffiliatePage() {
   const data = query.data?.data;
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-slate-50 pt-24">
 
       <main className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-6">
         {query.isLoading ? (
