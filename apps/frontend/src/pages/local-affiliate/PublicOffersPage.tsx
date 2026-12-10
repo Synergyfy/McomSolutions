@@ -37,7 +37,7 @@ export default function PublicOffersPage() {
                   <Gift className="h-4 w-4 shrink-0 text-orange-500" />
                 </div>
                 <p className="mt-0.5 text-[11px] text-slate-500">
-                  {offer.source?.providerName ?? 'Offer'}
+                  {offer.source?.label ?? 'Offer'}
                   {offer.category?.name ? ` · ${offer.category.name}` : ''}
                 </p>
                 {offer.customerBenefit?.label ? (

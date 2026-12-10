@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -8,33 +7,26 @@ import {
   AffiliateCampaignStatus,
   AffiliateIntegrationLevel,
   AffiliateOfferStatus,
-  AffiliateProviderStatus,
+  AffiliateOfferType,
   AffiliateRewardUnit,
   Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AffiliateRewardService } from './affiliate-reward.service';
-import { encrypt } from '../console/crypto.util';
 import {
   isHttpUrl,
   nextAffiliateCode,
+  titleFromUrl,
   uniqueSlug,
 } from './local-affiliate.util';
-import type { ConfigService } from '@nestjs/config';
-import { ConfigService as ConfigServiceToken } from '@nestjs/config';
-import { Inject } from '@nestjs/common';
 import {
   AdminPageQueryDto,
   ConversionQueryDto,
   CreateCampaignDto,
-  CreateExternalBusinessDto,
   CreateOfferDto,
-  CreateProviderAccountDto,
-  CreateProviderDto,
   CreateRewardRuleDto,
   ReconciliationQueryDto,
   UpdateOfferDto,
-  UpdateProviderDto,
 } from './dto/affiliate-admin.dto';
 
 @Injectable()
@@ -42,230 +34,7 @@ export class AffiliateAdminService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly rewards: AffiliateRewardService,
-    @Inject(ConfigServiceToken) private readonly config: ConfigService,
   ) {}
-
-  // ── Providers ──────────────────────────────────────────────────────────
-
-  async listProviders() {
-    const providers = await this.prisma.affiliateProvider.findMany({
-      orderBy: { createdAt: 'asc' },
-      include: {
-        accounts: {
-          select: {
-            id: true,
-            label: true,
-            externalAccountId: true,
-            status: true,
-            lastSyncedAt: true,
-            lastSyncError: true,
-            // credentialsEncrypted is deliberately never selected
-          },
-        },
-        _count: { select: { offers: true, products: true } },
-      },
-    });
-    return { success: true, data: providers };
-  }
-
-  async createProvider(dto: CreateProviderDto) {
-    const existing = await this.prisma.affiliateProvider.findUnique({
-      where: { code: dto.code },
-    });
-    if (existing) {
-      throw new ConflictException(`Provider code '${dto.code}' already exists`);
-    }
-
-    const created = await this.prisma.affiliateProvider.create({
-      data: {
-        code: dto.code,
-        name: dto.name,
-        type: dto.type,
-        integrationLevel: dto.integrationLevel,
-        supportedEvents: dto.supportedEvents ?? [],
-        supportedRewardTypes: dto.supportedRewardTypes ?? [],
-        requiresManualApproval: dto.requiresManualApproval ?? false,
-        featureFlag: dto.featureFlag ?? null,
-        notes: dto.notes ?? null,
-        status: AffiliateProviderStatus.DRAFT,
-      },
-    });
-    return { success: true, data: created };
-  }
-
-  async updateProvider(id: string, dto: UpdateProviderDto) {
-    await this.requireProvider(id);
-    const updated = await this.prisma.affiliateProvider.update({
-      where: { id },
-      data: {
-        ...(dto.name !== undefined ? { name: dto.name } : {}),
-        ...(dto.integrationLevel !== undefined
-          ? { integrationLevel: dto.integrationLevel }
-          : {}),
-        ...(dto.status !== undefined
-          ? { status: dto.status as AffiliateProviderStatus }
-          : {}),
-        ...(dto.supportedEvents !== undefined
-          ? { supportedEvents: dto.supportedEvents }
-          : {}),
-        ...(dto.notes !== undefined ? { notes: dto.notes } : {}),
-      },
-    });
-    return { success: true, data: updated };
-  }
-
-  /**
-   * Structural connectivity check. Phase 1 has no live provider adapters, so
-   * this reports what is configured rather than pretending to call out.
-   */
-  async testProvider(id: string) {
-    const provider = await this.prisma.affiliateProvider.findUnique({
-      where: { id },
-      include: { accounts: true },
-    });
-    if (!provider) throw new NotFoundException('Provider not found');
-
-    const checks = [
-      {
-        name: 'Provider record',
-        passed: true,
-        detail: `${provider.name} (${provider.code})`,
-      },
-      {
-        name: 'Account configured',
-        passed: provider.accounts.length > 0,
-        detail:
-          provider.accounts.length > 0
-            ? `${provider.accounts.length} account(s)`
-            : 'No provider account has been added yet',
-      },
-      {
-        name: 'Credentials stored',
-        passed: provider.accounts.some((a) => !!a.credentialsEncrypted),
-        detail: provider.accounts.some((a) => !!a.credentialsEncrypted)
-          ? 'Encrypted credentials present'
-          : 'No credentials stored',
-      },
-      {
-        name: 'Verifiable events declared',
-        passed: provider.supportedEvents.length > 0,
-        detail: `${provider.supportedEvents.length} event(s)`,
-      },
-    ];
-
-    const passed = checks.every((c) => c.passed);
-    await this.prisma.affiliateProvider.update({
-      where: { id },
-      data: {
-        status: passed
-          ? AffiliateProviderStatus.CONNECTED
-          : provider.status === AffiliateProviderStatus.DRAFT
-            ? AffiliateProviderStatus.DRAFT
-            : provider.status,
-      },
-    });
-
-    return { success: true, data: { passed, checks } };
-  }
-
-  async createProviderAccount(providerId: string, dto: CreateProviderAccountDto) {
-    await this.requireProvider(providerId);
-    const keyHex = this.config.get<string>('CONSOLE_ENCRYPTION_KEY');
-    if (dto.credentials && !keyHex) {
-      throw new BadRequestException(
-        'CONSOLE_ENCRYPTION_KEY is not configured; refusing to store credentials in plain text.',
-      );
-    }
-
-    const account = await this.prisma.affiliateProviderAccount.create({
-      data: {
-        providerId,
-        label: dto.label,
-        externalAccountId: dto.externalAccountId,
-        credentialsEncrypted: dto.credentials
-          ? encrypt(dto.credentials, keyHex!)
-          : null,
-        config: (dto.config ?? {}) as Prisma.InputJsonValue,
-      },
-    });
-
-    return {
-      success: true,
-      data: {
-        id: account.id,
-        label: account.label,
-        externalAccountId: account.externalAccountId,
-        hasCredentials: !!account.credentialsEncrypted,
-      },
-    };
-  }
-
-  async syncProvider() {
-    // Phase 1 ships the Mall (push) and manual/redemption providers only.
-    // Pull-based adapters (Awin) arrive in Phase 4 and are feature-flagged.
-    return {
-      success: true,
-      data: {
-        started: false,
-        reason:
-          'No pull-based provider adapter is enabled in this release. Conversions arrive by webhook/push or manual confirmation.',
-      },
-    };
-  }
-
-  // ── External businesses ────────────────────────────────────────────────
-
-  async listExternalBusinesses(query: AdminPageQueryDto) {
-    const page = query.page ?? 1;
-    const limit = Math.min(query.limit ?? 20, 100);
-    const where: Prisma.ExternalBusinessWhereInput = {
-      ...(query.status ? { verificationStatus: query.status } : {}),
-      ...(query.search
-        ? { name: { contains: query.search, mode: 'insensitive' } }
-        : {}),
-    };
-    const [items, total] = await Promise.all([
-      this.prisma.externalBusiness.findMany({
-        where,
-        orderBy: { createdAt: 'desc' },
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
-      this.prisma.externalBusiness.count({ where }),
-    ]);
-    return {
-      success: true,
-      data: items,
-      total,
-      page,
-      limit,
-      totalPages: Math.max(1, Math.ceil(total / limit)),
-    };
-  }
-
-  async createExternalBusiness(dto: CreateExternalBusinessDto, adminUserId: string) {
-    void adminUserId;
-    const created = await this.prisma.externalBusiness.create({
-      data: {
-        ...dto,
-        verificationStatus: 'PENDING',
-      },
-    });
-    return { success: true, data: created };
-  }
-
-  async verifyExternalBusiness(id: string, adminUserId: string) {
-    await this.requireExternalBusiness(id);
-    const updated = await this.prisma.externalBusiness.update({
-      where: { id },
-      data: {
-        verificationStatus: 'VERIFIED',
-        verifiedAt: new Date(),
-        verifiedByUserId: adminUserId,
-      },
-    });
-    return { success: true, data: updated };
-  }
 
   // ── Reward rules ───────────────────────────────────────────────────────
 
@@ -388,9 +157,8 @@ export class AffiliateAdminService {
         skip: (page - 1) * limit,
         take: limit,
         include: {
-          provider: { select: { code: true, name: true, integrationLevel: true } },
           category: { select: { slug: true, name: true } },
-          externalBusiness: { select: { id: true, name: true } },
+          _count: { select: { trackingLinks: true } },
         },
       }),
       this.prisma.affiliateOffer.count({ where }),
@@ -406,7 +174,14 @@ export class AffiliateAdminService {
   }
 
   async createOffer(dto: CreateOfferDto, adminUserId: string) {
-    const provider = await this.requireProvider(dto.providerId);
+    const type = dto.type ?? AffiliateOfferType.EXTERNAL;
+    if (type === AffiliateOfferType.INTERNAL) {
+      throw new BadRequestException({
+        statusCode: 400,
+        message: 'INTERNAL_OFFERS_NOT_SUPPORTED',
+        errors: ['Internal offers are not available yet. Create an external offer from a link.'],
+      });
+    }
 
     if (!isHttpUrl(dto.destinationUrl)) {
       throw new BadRequestException({
@@ -421,25 +196,28 @@ export class AffiliateAdminService {
         where: { id: dto.rewardRuleId },
       });
       if (!rule) throw new NotFoundException('Reward rule not found');
-      // Hard gate: an offer can never promise an event the provider cannot
-      // verify. This is the §16 rule, enforced in code.
-      this.rewards.assertVerifiable(provider.integrationLevel, rule.qualifyingEvent);
+      // External offers are link-only until internal offers exist: a clicked
+      // link can be recorded, but a sale cannot be verified.
+      this.rewards.assertVerifiable(
+        AffiliateIntegrationLevel.LINK_ONLY,
+        rule.qualifyingEvent,
+      );
     }
+
+    const title = dto.title?.trim() || titleFromUrl(dto.destinationUrl);
 
     const created = await this.prisma.affiliateOffer.create({
       data: {
-        slug: uniqueSlug(dto.title),
-        providerId: dto.providerId,
-        productId: dto.productId ?? null,
+        slug: uniqueSlug(title),
+        type,
         businessId: dto.businessId ?? null,
-        externalBusinessId: dto.externalBusinessId ?? null,
         categoryId: dto.categoryId ?? null,
-        title: dto.title,
+        title,
         subtitle: dto.subtitle ?? null,
         description: dto.description ?? null,
         imageUrl: dto.imageUrl ?? null,
         destinationUrl: dto.destinationUrl,
-        integrationLevel: provider.integrationLevel,
+        integrationLevel: AffiliateIntegrationLevel.LINK_ONLY,
         trackingMethod: dto.trackingMethod ?? 'INTERNAL_REDIRECT',
         eligibilityScope: dto.eligibilityScope ?? 'GLOBAL',
         eligibility: (dto.eligibility ?? null) as Prisma.InputJsonValue | null,
@@ -451,9 +229,7 @@ export class AffiliateAdminService {
         startsAt: dto.startsAt ? new Date(dto.startsAt) : null,
         endsAt: dto.endsAt ? new Date(dto.endsAt) : null,
         allowOwnerPromotion: dto.allowOwnerPromotion ?? false,
-        identityUnverifiable:
-          provider.integrationLevel === AffiliateIntegrationLevel.LINK_ONLY ||
-          provider.integrationLevel === AffiliateIntegrationLevel.REDEMPTION_CODE,
+        identityUnverifiable: true,
         createdByUserId: adminUserId,
       },
     });
@@ -463,10 +239,6 @@ export class AffiliateAdminService {
 
   async updateOffer(id: string, dto: UpdateOfferDto) {
     const offer = await this.requireOffer(id);
-    const provider = await this.prisma.affiliateProvider.findUnique({
-      where: { id: dto.providerId ?? offer.providerId },
-    });
-    if (!provider) throw new NotFoundException('Provider not found');
 
     if (dto.destinationUrl && !isHttpUrl(dto.destinationUrl)) {
       throw new BadRequestException({
@@ -476,19 +248,19 @@ export class AffiliateAdminService {
       });
     }
 
-    const ruleId = dto.rewardRuleId ?? offer.rewardRuleId;
+    const ruleId =
+      dto.rewardRuleId !== undefined ? dto.rewardRuleId : offer.rewardRuleId;
     if (ruleId) {
       const rule = await this.prisma.affiliateRewardRule.findUnique({
         where: { id: ruleId },
       });
       if (!rule) throw new NotFoundException('Reward rule not found');
-      this.rewards.assertVerifiable(provider.integrationLevel, rule.qualifyingEvent);
+      this.rewards.assertVerifiable(offer.integrationLevel, rule.qualifyingEvent);
     }
 
     const updated = await this.prisma.affiliateOffer.update({
       where: { id },
       data: {
-        ...(dto.providerId !== undefined ? { providerId: dto.providerId } : {}),
         ...(dto.title !== undefined ? { title: dto.title } : {}),
         ...(dto.subtitle !== undefined ? { subtitle: dto.subtitle } : {}),
         ...(dto.description !== undefined ? { description: dto.description } : {}),
@@ -496,6 +268,7 @@ export class AffiliateAdminService {
         ...(dto.destinationUrl !== undefined
           ? { destinationUrl: dto.destinationUrl }
           : {}),
+        ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
         ...(dto.eligibilityScope !== undefined
           ? { eligibilityScope: dto.eligibilityScope }
           : {}),
@@ -534,16 +307,11 @@ export class AffiliateAdminService {
       throw new BadRequestException('Offer destination URL is not valid');
     }
     if (offer.rewardRuleId) {
-      const [rule, provider] = await Promise.all([
-        this.prisma.affiliateRewardRule.findUnique({
-          where: { id: offer.rewardRuleId },
-        }),
-        this.prisma.affiliateProvider.findUnique({
-          where: { id: offer.providerId },
-        }),
-      ]);
-      if (rule && provider) {
-        this.rewards.assertVerifiable(provider.integrationLevel, rule.qualifyingEvent);
+      const rule = await this.prisma.affiliateRewardRule.findUnique({
+        where: { id: offer.rewardRuleId },
+      });
+      if (rule) {
+        this.rewards.assertVerifiable(offer.integrationLevel, rule.qualifyingEvent);
       }
     }
 
@@ -693,10 +461,8 @@ export class AffiliateAdminService {
     const queues = [
       'unmatched_conversions',
       'duplicate_transactions',
-      'failed_syncs',
       'negative_balances',
       'over_budget_campaigns',
-      'stale_providers',
       'identity_unverifiable',
     ] as const;
 
@@ -721,15 +487,6 @@ export class AffiliateAdminService {
         case 'duplicate_transactions': {
           const items = await this.prisma.affiliateConversion.findMany({
             where: { status: 'DUPLICATE' },
-            take: 50,
-          });
-          result[queue] = { count: items.length, items };
-          break;
-        }
-        case 'failed_syncs': {
-          const items = await this.prisma.affiliateSyncLog.findMany({
-            where: { status: 'FAILED' },
-            orderBy: { startedAt: 'desc' },
             take: 50,
           });
           result[queue] = { count: items.length, items };
@@ -775,25 +532,10 @@ export class AffiliateAdminService {
           result[queue] = { count: items.length, items };
           break;
         }
-        case 'stale_providers': {
-          const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
-          const items = await this.prisma.affiliateProvider.findMany({
-            where: {
-              status: AffiliateProviderStatus.CONNECTED,
-              OR: [
-                { lastSuccessfulSyncAt: null },
-                { lastSuccessfulSyncAt: { lt: cutoff } },
-              ],
-            },
-            select: { id: true, code: true, name: true, lastSuccessfulSyncAt: true },
-          });
-          result[queue] = { count: items.length, items };
-          break;
-        }
         case 'identity_unverifiable': {
           const items = await this.prisma.affiliateOffer.findMany({
             where: { identityUnverifiable: true, status: 'ACTIVE' },
-            select: { id: true, slug: true, title: true, providerId: true },
+            select: { id: true, slug: true, title: true, type: true },
             take: 50,
           });
           result[queue] = { count: items.length, items };
@@ -813,7 +555,7 @@ export class AffiliateAdminService {
       activeOffers,
       activeCampaigns,
       conversions,
-      byProvider,
+      bySource,
       byStatus,
       ledgers,
     ] = await Promise.all([
@@ -824,7 +566,7 @@ export class AffiliateAdminService {
       }),
       this.prisma.affiliateConversion.count(),
       this.prisma.affiliateConversion.groupBy({
-        by: ['providerId'],
+        by: ['source'],
         _count: { _all: true },
         _sum: { amountMinor: true },
       }),
@@ -838,17 +580,12 @@ export class AffiliateAdminService {
       }),
     ]);
 
-    const providers = await this.prisma.affiliateProvider.findMany({
-      select: { id: true, code: true, name: true },
-    });
-    const providerMap = new Map(providers.map((p) => [p.id, p]));
-
     return {
       success: true,
       data: {
         totals: { affiliates, activeOffers, activeCampaigns, conversions },
-        byProvider: byProvider.map((row) => ({
-          provider: providerMap.get(row.providerId) ?? { id: row.providerId },
+        bySource: bySource.map((row) => ({
+          source: row.source,
           count: row._count._all,
           amountMinor: row._sum.amountMinor ?? 0,
         })),
@@ -864,26 +601,10 @@ export class AffiliateAdminService {
 
   // ── Guards ─────────────────────────────────────────────────────────────
 
-  private async requireProvider(id: string) {
-    const provider = await this.prisma.affiliateProvider.findUnique({
-      where: { id },
-    });
-    if (!provider) throw new NotFoundException('Provider not found');
-    return provider;
-  }
-
   private async requireOffer(id: string) {
     const offer = await this.prisma.affiliateOffer.findUnique({ where: { id } });
     if (!offer) throw new NotFoundException('Offer not found');
     return offer;
-  }
-
-  private async requireExternalBusiness(id: string) {
-    const business = await this.prisma.externalBusiness.findUnique({
-      where: { id },
-    });
-    if (!business) throw new NotFoundException('External business not found');
-    return business;
   }
 
   /** Exposed for the seed script and tests. */

@@ -387,7 +387,7 @@ model AppCharge {
   // What the charge was *for*, and where the money goes. Without splits the
   // whole net accrues to the app's payable (legacy behaviour).
   intent          GlIntent @default(ORDER)
-  payeeType       String?  @map("payee_type")   // mcom_user | external
+  payeeType       String?  @map("payee_type") // mcom_user | external
   payeeRef        String?  @map("payee_ref")
   transferId      String?  @map("transfer_id")
   // NA | PENDING | SETTLED | FAILED — the allocation to payees.
@@ -447,7 +447,7 @@ model AppPayout {
   /// pending | approved | paid | rejected | failed
   status         String   @default("pending")
   transferId     String?  @map("transfer_id")
-  provider       String?  // bank_transfer | manual
+  provider       String? // bank_transfer | manual
   providerRef    String?  @map("provider_ref")
   requestedBy    String?  @map("requested_by")
   approvedBy     String?  @map("approved_by")
@@ -3612,13 +3612,6 @@ enum LocalAffiliateCardStatus {
   FAILED
 }
 
-enum AffiliateProviderType {
-  INTERNAL_PLATFORM
-  EXTERNAL_CHECKOUT
-  AFFILIATE_NETWORK
-  EXTERNAL_BUSINESS
-}
-
 enum AffiliateIntegrationLevel {
   LINK_ONLY
   REDEMPTION_CODE
@@ -3627,11 +3620,11 @@ enum AffiliateIntegrationLevel {
   PROVIDER_WEBHOOK
 }
 
-enum AffiliateProviderStatus {
-  DRAFT
-  CONNECTED
-  DEGRADED
-  DISCONNECTED
+/// Where an offer lives. Internal offers are created on CHS; external offers
+/// point at a link on another platform (MCOM Mall for now).
+enum AffiliateOfferType {
+  INTERNAL
+  EXTERNAL
 }
 
 enum AffiliateOfferStatus {
@@ -3760,28 +3753,6 @@ enum AffiliateEligibilityScope {
   AFFILIATE_STATUS
 }
 
-enum AffiliateSyncStatus {
-  SUCCESS
-  PARTIAL
-  FAILED
-}
-
-enum AffiliateProviderEventStatus {
-  RECEIVED
-  PROCESSED
-  IGNORED
-  FAILED
-}
-
-enum AffiliateTransactionStatus {
-  PENDING
-  APPROVED
-  DECLINED
-  DELETED
-  REFUNDED
-  AMENDED
-}
-
 /// The affiliate identity. One per User — never a second CHS account.
 model LocalAffiliateProfile {
   id                String               @id @default(cuid())
@@ -3834,90 +3805,6 @@ model LocalAffiliateCard {
   @@map("local_affiliate_cards")
 }
 
-/// A product/service/offer source. Mall, ThriveCart, Awin, external business.
-model AffiliateProvider {
-  id                     String                     @id @default(cuid())
-  code                   String                     @unique // mcom_mall | thrivecart | awin | external_*
-  name                   String
-  type                   AffiliateProviderType
-  integrationLevel       AffiliateIntegrationLevel  @map("integration_level")
-  status                 AffiliateProviderStatus    @default(DRAFT)
-  supportedEvents        AffiliateQualifyingEvent[] @default([]) @map("supported_events")
-  supportedRewardTypes   AffiliateRewardType[]      @default([]) @map("supported_reward_types")
-  requiresManualApproval Boolean                    @default(false) @map("requires_manual_approval")
-  featureFlag            String?                    @map("feature_flag")
-  notes                  String?                    @db.Text
-  lastSuccessfulSyncAt   DateTime?                  @map("last_successful_sync_at")
-  createdAt              DateTime                   @default(now()) @map("created_at")
-  updatedAt              DateTime                   @updatedAt @map("updated_at")
-
-  accounts AffiliateProviderAccount[]
-  products AffiliateProduct[]
-  offers   AffiliateOffer[]
-  events   AffiliateProviderEvent[]
-
-  @@index([type])
-  @@index([status])
-  @@map("affiliate_providers")
-}
-
-/// Credentials and sync cursor for one provider account. Secrets are
-/// AES-256-GCM encrypted via console/crypto.util and never returned by an API.
-model AffiliateProviderAccount {
-  id                   String                  @id @default(cuid())
-  providerId           String                  @map("provider_id")
-  provider             AffiliateProvider       @relation(fields: [providerId], references: [id], onDelete: Cascade)
-  label                String
-  externalAccountId    String                  @map("external_account_id")
-  credentialsEncrypted String?                 @map("credentials_encrypted") @db.Text
-  config               Json?
-  status               AffiliateProviderStatus @default(DRAFT)
-  lastSyncedAt         DateTime?               @map("last_synced_at")
-  syncCursor           Json?                   @map("sync_cursor")
-  lastSyncError        String?                 @map("last_sync_error") @db.Text
-  createdAt            DateTime                @default(now()) @map("created_at")
-  updatedAt            DateTime                @updatedAt @map("updated_at")
-
-  transactions AffiliateProviderTransaction[]
-  syncLogs     AffiliateSyncLog[]
-
-  @@unique([providerId, externalAccountId])
-  @@index([status])
-  @@map("affiliate_provider_accounts")
-}
-
-/// A business that is not on MCOM Mall and not a 247GBS platform.
-model ExternalBusiness {
-  id                 String    @id @default(cuid())
-  name               String
-  website            String?
-  contactName        String?   @map("contact_name")
-  contactEmail       String?   @map("contact_email")
-  contactPhone       String?   @map("contact_phone")
-  address            String?
-  postcode           String?
-  country            String    @default("United Kingdom")
-  cityId             String?   @map("city_id")
-  boroughId          String?   @map("borough_id")
-  highStreetId       String?   @map("high_street_id")
-  localMallId        String?   @map("local_mall_id")
-  category           String?
-  verificationStatus String    @default("UNVERIFIED") @map("verification_status") // UNVERIFIED | PENDING | VERIFIED | REJECTED
-  verifiedAt         DateTime? @map("verified_at")
-  verifiedByUserId   String?   @map("verified_by_user_id")
-  notes              String?   @db.Text
-  createdAt          DateTime  @default(now()) @map("created_at")
-  updatedAt          DateTime  @updatedAt @map("updated_at")
-
-  offers AffiliateOffer[]
-
-  @@index([verificationStatus])
-  @@index([cityId])
-  @@index([boroughId])
-  @@index([localMallId])
-  @@map("external_businesses")
-}
-
 /// Marketplace category reference data (Admin-editable, no migration needed).
 model AffiliateOfferCategory {
   id          String   @id @default(cuid())
@@ -3934,51 +3821,15 @@ model AffiliateOfferCategory {
   @@map("affiliate_offer_categories")
 }
 
-/// Read-through cache of a provider's product. The provider stays authoritative.
-model AffiliateProduct {
-  id                 String            @id @default(cuid())
-  providerId         String            @map("provider_id")
-  provider           AffiliateProvider @relation(fields: [providerId], references: [id], onDelete: Cascade)
-  externalProductId  String            @map("external_product_id")
-  businessId         String?           @map("business_id") // MCOM BusinessProfile id (no FK on purpose)
-  externalBusinessId String?           @map("external_business_id")
-  title              String
-  description        String?           @db.Text
-  media              String[]          @default([])
-  priceMinor         Int?              @map("price_minor")
-  currency           String            @default("GBP")
-  category           String?
-  subCategory        String?           @map("sub_category")
-  productType        String            @default("PRODUCT") @map("product_type")
-  destinationUrl     String            @map("destination_url") @db.Text
-  availability       Json?
-  sourcePayload      Json?             @map("source_payload")
-  isActive           Boolean           @default(true) @map("is_active")
-  lastSyncedAt       DateTime?         @map("last_synced_at")
-  createdAt          DateTime          @default(now()) @map("created_at")
-  updatedAt          DateTime          @updatedAt @map("updated_at")
-
-  offers AffiliateOffer[]
-
-  @@unique([providerId, externalProductId])
-  @@index([providerId, isActive])
-  @@index([businessId])
-  @@map("affiliate_products")
-}
-
-/// A promotable offer. Owned by a provider, promoted by us.
+/// A promotable offer. External offers point at a pasted link; internal offers
+/// will be created on CHS later.
 model AffiliateOffer {
-  id                 String                  @id @default(cuid())
-  slug               String                  @unique
-  providerId         String                  @map("provider_id")
-  provider           AffiliateProvider       @relation(fields: [providerId], references: [id], onDelete: Restrict)
-  productId          String?                 @map("product_id")
-  product            AffiliateProduct?       @relation(fields: [productId], references: [id], onDelete: SetNull)
-  businessId         String?                 @map("business_id") // MCOM BusinessProfile (no FK on purpose)
-  externalBusinessId String?                 @map("external_business_id")
-  externalBusiness   ExternalBusiness?       @relation(fields: [externalBusinessId], references: [id], onDelete: SetNull)
-  categoryId         String?                 @map("category_id")
-  category           AffiliateOfferCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  id         String                  @id @default(cuid())
+  slug       String                  @unique
+  type       AffiliateOfferType      @default(EXTERNAL)
+  businessId String?                 @map("business_id") // MCOM BusinessProfile (no FK on purpose)
+  categoryId String?                 @map("category_id")
+  category   AffiliateOfferCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
 
   title       String
   subtitle    String?
@@ -3986,9 +3837,10 @@ model AffiliateOffer {
   imageUrl    String?  @map("image_url")
   media       String[] @default([])
 
-  /// Where the visitor ultimately lands. Resolved server-side; never client-supplied.
+  /// Where the visitor ultimately lands. Pasted by an admin for external
+  /// offers; never supplied by the client at click time.
   destinationUrl   String                    @map("destination_url") @db.Text
-  integrationLevel AffiliateIntegrationLevel @map("integration_level")
+  integrationLevel AffiliateIntegrationLevel @default(LINK_ONLY) @map("integration_level")
   trackingMethod   AffiliateTrackingMethod   @default(INTERNAL_REDIRECT) @map("tracking_method")
 
   eligibilityScope AffiliateEligibilityScope @default(GLOBAL) @map("eligibility_scope")
@@ -4019,7 +3871,7 @@ model AffiliateOffer {
   vouchers      AffiliateVoucher[]
 
   @@index([status, startsAt, endsAt])
-  @@index([providerId])
+  @@index([type])
   @@index([categoryId])
   @@index([businessId])
   @@map("affiliate_offers")
@@ -4110,9 +3962,6 @@ model AffiliateTrackingLink {
   /// `campaignId ?? ''` — PostgreSQL treats NULLs as distinct, so a nullable
   /// column in a unique constraint would allow duplicate non-campaign links.
   campaignKey      String                @default("") @map("campaign_key")
-  providerId       String                @map("provider_id")
-  providerLinkUrl  String?               @map("provider_link_url") @db.Text
-  providerClickRef String?               @map("provider_click_ref")
   destinationUrl   String                @map("destination_url") @db.Text
   isActive         Boolean               @default(true) @map("is_active")
   clickCount       Int                   @default(0) @map("click_count")
@@ -4150,62 +3999,17 @@ model AffiliateClick {
   @@map("affiliate_clicks")
 }
 
-/// Raw provider event, persisted BEFORE mapping so a mapping bug is recoverable.
-model AffiliateProviderEvent {
-  id               String                       @id @default(cuid())
-  providerId       String                       @map("provider_id")
-  provider         AffiliateProvider            @relation(fields: [providerId], references: [id], onDelete: Cascade)
-  externalEventId  String                       @map("external_event_id")
-  eventType        String                       @map("event_type")
-  signatureValid   Boolean                      @default(false) @map("signature_valid")
-  rawBody          Json                         @map("raw_body")
-  receivedAt       DateTime                     @default(now()) @map("received_at")
-  processedAt      DateTime?                    @map("processed_at")
-  processingStatus AffiliateProviderEventStatus @default(RECEIVED) @map("processing_status")
-  error            String?                      @db.Text
-
-  @@unique([providerId, externalEventId])
-  @@index([processingStatus, receivedAt])
-  @@map("affiliate_provider_events")
-}
-
-/// Provider-reported transaction (the provider's truth, unmodified).
-model AffiliateProviderTransaction {
-  id                    String                     @id @default(cuid())
-  providerAccountId     String                     @map("provider_account_id")
-  providerAccount       AffiliateProviderAccount   @relation(fields: [providerAccountId], references: [id], onDelete: Cascade)
-  providerId            String                     @map("provider_id")
-  providerTransactionId String                     @map("provider_transaction_id")
-  providerOrderRef      String?                    @map("provider_order_ref")
-  status                AffiliateTransactionStatus @default(PENDING)
-  amountMinor           Int?                       @map("amount_minor")
-  currency              String                     @default("GBP")
-  commissionAmountMinor Int?                       @map("commission_amount_minor")
-  commissionGroups      Json?                      @map("commission_groups")
-  clickRef              String?                    @map("click_ref")
-  validationDate        DateTime?                  @map("validation_date")
-  transactionDate       DateTime                   @map("transaction_date")
-  firstSeenAt           DateTime                   @default(now()) @map("first_seen_at")
-  lastSyncedAt          DateTime                   @default(now()) @map("last_synced_at")
-  raw                   Json?
-
-  @@unique([providerAccountId, providerTransactionId])
-  @@index([providerId, status, transactionDate])
-  @@index([clickRef])
-  @@map("affiliate_provider_transactions")
-}
-
 /// A qualifying event, before and after attribution.
 model AffiliateConversion {
   id                    String                      @id @default(cuid())
-  providerId            String                      @map("provider_id")
+  source                String                      @default("external") @map("source")
   trackingLinkId        String?                     @map("tracking_link_id")
   trackingLink          AffiliateTrackingLink?      @relation(fields: [trackingLinkId], references: [id], onDelete: SetNull)
   localAffiliateId      String?                     @map("local_affiliate_id")
   offerId               String?                     @map("offer_id")
   campaignId            String?                     @map("campaign_id")
-  providerTransactionId String?                     @map("provider_transaction_id")
-  providerOrderRef      String?                     @map("provider_order_ref")
+  externalTransactionId String?                     @map("external_transaction_id")
+  externalOrderRef      String?                     @map("external_order_ref")
   eventType             AffiliateQualifyingEvent    @map("event_type")
   amountMinor           Int?                        @map("amount_minor")
   currency              String                      @default("GBP")
@@ -4224,7 +4028,7 @@ model AffiliateConversion {
   attribution AffiliateAttribution?
   ledger      AffiliateRewardLedger[]
 
-  @@unique([providerId, providerTransactionId, eventType])
+  @@unique([source, externalTransactionId, eventType])
   @@index([localAffiliateId, occurredAt(sort: Desc)])
   @@index([status, occurredAt])
   @@index([offerId])
@@ -4382,28 +4186,6 @@ model AffiliateRedemption {
   @@index([voucherId, status])
   @@index([validatedAt])
   @@map("affiliate_redemptions")
-}
-
-model AffiliateSyncLog {
-  id                String                   @id @default(cuid())
-  providerAccountId String                   @map("provider_account_id")
-  providerAccount   AffiliateProviderAccount @relation(fields: [providerAccountId], references: [id], onDelete: Cascade)
-  syncType          String                   @map("sync_type")
-  windowStart       DateTime?                @map("window_start")
-  windowEnd         DateTime?                @map("window_end")
-  fetched           Int                      @default(0)
-  created           Int                      @default(0)
-  updated           Int                      @default(0)
-  skipped           Int                      @default(0)
-  errored           Int                      @default(0)
-  durationMs        Int                      @default(0) @map("duration_ms")
-  status            AffiliateSyncStatus      @default(SUCCESS)
-  error             String?                  @db.Text
-  startedAt         DateTime                 @default(now()) @map("started_at")
-  finishedAt        DateTime?                @map("finished_at")
-
-  @@index([providerAccountId, startedAt(sort: Desc)])
-  @@map("affiliate_sync_logs")
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

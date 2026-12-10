@@ -14,8 +14,7 @@ import {
   AffiliateIntegrationLevel,
   AffiliateLedgerEntryType,
   AffiliateOfferStatus,
-  AffiliateProviderStatus,
-  AffiliateProviderType,
+  AffiliateOfferType,
   AffiliateRewardStatus,
   AffiliateRewardUnit,
   AffiliateVoucherStatus,
@@ -31,13 +30,6 @@ const DEMO = { isDemo: true } as const;
 const PASSWORD = 'Password123!';
 
 const ids = {
-  providerMall: 'la-demo-prov-mall',
-  providerRewards: 'la-demo-prov-rewards',
-  providerThrive: 'la-demo-prov-thrivecart',
-  providerAwin: 'la-demo-prov-awin',
-  providerTamina: 'la-demo-prov-tamina',
-  providerRestaurant: 'la-demo-prov-restaurant',
-
   categoryLocal: 'la-demo-cat-local',
   categoryMall: 'la-demo-cat-mall',
   categoryGbs: 'la-demo-cat-247gbs',
@@ -119,37 +111,6 @@ async function ensureAffiliate(
   return profile;
 }
 
-async function ensureProvider(input: {
-  id: string;
-  code: string;
-  name: string;
-  type: AffiliateProviderType;
-  level: AffiliateIntegrationLevel;
-  status?: AffiliateProviderStatus;
-  events?: string[];
-  notes?: string;
-}) {
-  return prisma.affiliateProvider.upsert({
-    where: { code: input.code },
-    update: {
-      name: input.name,
-      integrationLevel: input.level,
-      status: input.status ?? AffiliateProviderStatus.CONNECTED,
-    },
-    create: {
-      id: input.id,
-      code: input.code,
-      name: input.name,
-      type: input.type,
-      integrationLevel: input.level,
-      status: input.status ?? AffiliateProviderStatus.CONNECTED,
-      supportedEvents: (input.events ?? []) as any,
-      supportedRewardTypes: ['POINTS', 'VOUCHER'] as any,
-      notes: input.notes ?? null,
-    },
-  });
-}
-
 async function ensureRule(input: {
   id: string;
   version: number;
@@ -193,12 +154,12 @@ async function ensureRule(input: {
 async function ensureOffer(input: {
   id: string;
   slug: string;
-  providerId: string;
   categoryId?: string;
   title: string;
   subtitle?: string;
   destinationUrl: string;
   integrationLevel: AffiliateIntegrationLevel;
+  type?: AffiliateOfferType;
   rewardRuleId?: string;
   redemptionMethod?: string;
   customerBenefit?: any;
@@ -211,7 +172,7 @@ async function ensureOffer(input: {
     create: {
       id: input.id,
       slug: input.slug,
-      providerId: input.providerId,
+      type: input.type ?? AffiliateOfferType.EXTERNAL,
       categoryId: input.categoryId ?? null,
       title: input.title,
       subtitle: input.subtitle ?? null,
@@ -224,7 +185,7 @@ async function ensureOffer(input: {
       rewardRuleId: input.rewardRuleId ?? null,
       redemptionMethod: input.redemptionMethod ?? 'NONE',
       status: input.status ?? AffiliateOfferStatus.ACTIVE,
-      identityUnverifiable: input.identityUnverifiable ?? false,
+      identityUnverifiable: input.identityUnverifiable ?? true,
       approvedAt: new Date(),
     },
   });
@@ -250,68 +211,6 @@ async function main() {
     ensureCategory('events-experiences', 'Events & Experiences', 7),
   ]);
   const cat = Object.fromEntries(categories.map((c) => [c.slug, c.id]));
-
-  // ── Providers ──────────────────────────────────────────────────────────
-  const mall = await ensureProvider({
-    id: ids.providerMall,
-    code: 'mcom_mall',
-    name: 'MCOM Mall',
-    type: AffiliateProviderType.INTERNAL_PLATFORM,
-    level: AffiliateIntegrationLevel.PROVIDER_WEBHOOK,
-    events: [
-      'APPROVED_PURCHASE',
-      'COMPLETED_BOOKING',
-      'VERIFIED_REDEMPTION',
-      'CANCELLED_REFUNDED',
-    ],
-    notes: 'Internal commerce platform. Attribution via ?laf= and order push.',
-  });
-  await ensureProvider({
-    id: ids.providerRewards,
-    code: '247gbs_rewards',
-    name: '247GBS Rewards',
-    type: AffiliateProviderType.INTERNAL_PLATFORM,
-    level: AffiliateIntegrationLevel.REDEMPTION_CODE,
-    events: ['VERIFIED_REDEMPTION'],
-  });
-  await ensureProvider({
-    id: ids.providerThrive,
-    code: 'thrivecart',
-    name: 'ThriveCart',
-    type: AffiliateProviderType.EXTERNAL_CHECKOUT,
-    level: AffiliateIntegrationLevel.PROVIDER_WEBHOOK,
-    events: ['APPROVED_PURCHASE', 'CANCELLED_REFUNDED'],
-    notes: 'Passthrough attribution (passthrough[la_tracking_id]).',
-  });
-  await ensureProvider({
-    id: ids.providerAwin,
-    code: 'awin',
-    name: 'Awin',
-    type: AffiliateProviderType.AFFILIATE_NETWORK,
-    level: AffiliateIntegrationLevel.PROVIDER_API,
-    status: AffiliateProviderStatus.DRAFT,
-    events: ['APPROVED_PURCHASE'],
-    notes:
-      'Disabled: attribution rides on clickRef. Do not enable until Awin confirms subnetwork treatment in writing.',
-  });
-  await ensureProvider({
-    id: ids.providerTamina,
-    code: 'tamina',
-    name: 'Tamina',
-    type: AffiliateProviderType.EXTERNAL_BUSINESS,
-    level: AffiliateIntegrationLevel.REDEMPTION_CODE,
-    events: ['VERIFIED_REDEMPTION'],
-    notes: 'Level 2 — voucher code validated by the business.',
-  });
-  await ensureProvider({
-    id: ids.providerRestaurant,
-    code: 'local_restaurant',
-    name: 'Local Restaurant',
-    type: AffiliateProviderType.EXTERNAL_BUSINESS,
-    level: AffiliateIntegrationLevel.MANUAL_CONFIRMATION,
-    events: ['COMPLETED_BOOKING', 'APPROVED_PURCHASE'],
-    notes: 'Level 3 — business confirms the booking.',
-  });
 
   // ── Reward rules ───────────────────────────────────────────────────────
   const ruleBooking = await ensureRule({
@@ -352,27 +251,10 @@ async function main() {
     approvalMode: 'AUTOMATIC',
   });
 
-  // ── External business ──────────────────────────────────────────────────
-  const tamina = await prisma.externalBusiness.upsert({
-    where: { id: 'la-demo-extbiz-tamina' },
-    update: {},
-    create: {
-      id: 'la-demo-extbiz-tamina',
-      name: 'Tamina',
-      website: 'https://tamina.example.com',
-      contactEmail: 'owner@tamina.example.com',
-      category: 'Services',
-      verificationStatus: 'VERIFIED',
-      verifiedAt: new Date(),
-      notes: 'Demo external business.',
-    },
-  });
-
   // ── Offers (one per integration level) ─────────────────────────────────
   const offerHaircut = await ensureOffer({
     id: 'la-demo-offer-haircut',
     slug: 'tobys-barber-premium-cut',
-    providerId: mall.id,
     categoryId: cat['local-businesses'],
     title: "Toby's Barber — Premium Cut",
     subtitle: 'MCOM Mall · Local service',
@@ -386,7 +268,6 @@ async function main() {
   const offerRestaurant = await ensureOffer({
     id: 'la-demo-offer-restaurant',
     slug: 'local-restaurant-meal-deal',
-    providerId: ids.providerRestaurant,
     categoryId: cat['external-offers'],
     title: 'Local Restaurant — Meal Deal',
     subtitle: 'External business · Food',
@@ -395,17 +276,15 @@ async function main() {
     rewardRuleId: ruleBooking.id,
     redemptionMethod: 'PLATFORM_CODE',
     customerBenefit: { type: 'PERCENTAGE_DISCOUNT', value: 10, label: '10% off the bill' },
-    identityUnverifiable: true,
   });
 
   const offerCourse = await ensureOffer({
     id: 'la-demo-offer-course',
     slug: 'digital-learning-course',
-    providerId: ids.providerThrive,
     categoryId: cat['online-products'],
     title: 'What Is an MBA? — Digital Course',
-    subtitle: 'ThriveCart · Digital product',
-    destinationUrl: 'https://vendor.thrivecart.com/mba-course/',
+    subtitle: 'Digital product',
+    destinationUrl: 'https://vendor.example.com/mba-course/',
     integrationLevel: AffiliateIntegrationLevel.PROVIDER_WEBHOOK,
     rewardRuleId: ruleCourse.id,
     customerBenefit: { type: 'FIXED_DISCOUNT', value: 20, label: '£20 off' },
@@ -414,21 +293,18 @@ async function main() {
   const offerFashion = await ensureOffer({
     id: 'la-demo-offer-fashion',
     slug: 'fashion-retail-offer',
-    providerId: ids.providerAwin,
     categoryId: cat['online-products'],
     title: 'Fashion Retail Offer',
-    subtitle: 'Awin · Advertiser offer',
+    subtitle: 'Advertiser offer',
     destinationUrl: 'https://advertiser.example.com/fashion',
     integrationLevel: AffiliateIntegrationLevel.PROVIDER_API,
     rewardRuleId: rulePurchase.id,
     status: AffiliateOfferStatus.DRAFT,
-    identityUnverifiable: true,
   });
 
   const offerTamina = await ensureOffer({
     id: 'la-demo-offer-tamina',
     slug: 'tamina-cleaning-service',
-    providerId: ids.providerTamina,
     categoryId: cat['external-offers'],
     title: 'Tamina — Home Cleaning',
     subtitle: 'External business · Cleaning',
@@ -437,20 +313,17 @@ async function main() {
     rewardRuleId: ruleBooking.id,
     redemptionMethod: 'PLATFORM_CODE',
     customerBenefit: { type: 'PERCENTAGE_DISCOUNT', value: 20, label: '20% off first clean' },
-    identityUnverifiable: true,
   });
 
   const offerTraffic = await ensureOffer({
     id: 'la-demo-offer-traffic',
     slug: 'external-link-only-sample',
-    providerId: ids.providerTamina,
     categoryId: cat['external-offers'],
     title: 'External Link — Traffic Only',
-    subtitle: 'External business · Link only',
-    destinationUrl: 'https://tamina.example.com/landing',
+    subtitle: 'MCOM Mall · Link only',
+    destinationUrl: 'https://mall.example.com/offers/link-only',
     integrationLevel: AffiliateIntegrationLevel.LINK_ONLY,
     redemptionMethod: 'NONE',
-    identityUnverifiable: true,
   });
 
   void offerTamina;
@@ -513,7 +386,6 @@ async function main() {
       localAffiliateId: john.id,
       offerId: offerHaircut.id,
       campaignKey: '',
-      providerId: mall.id,
       destinationUrl: offerHaircut.destinationUrl,
       clickCount: 250,
       lastClickAt: new Date(),
@@ -535,7 +407,6 @@ async function main() {
       localAffiliateId: sarah.id,
       offerId: offerRestaurant.id,
       campaignKey: '',
-      providerId: ids.providerRestaurant,
       destinationUrl: offerRestaurant.destinationUrl,
       clickCount: 88,
       lastClickAt: new Date(),
@@ -560,7 +431,6 @@ async function main() {
       localAffiliateId: john.id,
       offerId: offerRestaurant.id,
       campaignKey: '',
-      providerId: ids.providerRestaurant,
       destinationUrl: offerRestaurant.destinationUrl,
       clickCount: 42,
       lastClickAt: new Date(),
@@ -595,7 +465,7 @@ async function main() {
   // ── Conversions (every status) ─────────────────────────────────────────
   const conversionSeeds: Array<{
     id: string;
-    providerId: string;
+    source: string;
     transactionId: string;
     offerId: string;
     affiliateId: string | null;
@@ -607,7 +477,7 @@ async function main() {
   }> = [
     {
       id: 'la-demo-conv-attributed',
-      providerId: ids.providerRestaurant,
+      source: 'mcom_mall',
       transactionId: 'demo-order-1',
       offerId: offerRestaurant.id,
       affiliateId: sarah.id,
@@ -618,7 +488,7 @@ async function main() {
     },
     {
       id: 'la-demo-conv-unmatched',
-      providerId: mall.id,
+      source: 'mcom_mall',
       transactionId: 'demo-order-2',
       offerId: offerHaircut.id,
       affiliateId: null,
@@ -629,7 +499,7 @@ async function main() {
     },
     {
       id: 'la-demo-conv-rejected',
-      providerId: mall.id,
+      source: 'mcom_mall',
       transactionId: 'demo-order-3',
       offerId: offerHaircut.id,
       affiliateId: john.id,
@@ -641,7 +511,7 @@ async function main() {
     },
     {
       id: 'la-demo-conv-expired',
-      providerId: mall.id,
+      source: 'mcom_mall',
       transactionId: 'demo-order-4',
       offerId: offerHaircut.id,
       affiliateId: john.id,
@@ -653,21 +523,28 @@ async function main() {
     },
   ];
 
+  // Conversions are keyed by (source, externalTransactionId, eventType) now.
+  // Clear the fixed demo ids first so the seed stays idempotent across the
+  // provider-removal migration (old rows kept their ids but not the new key).
+  await prisma.affiliateConversion.deleteMany({
+    where: { id: { in: conversionSeeds.map((c) => c.id) } },
+  });
+
   for (const c of conversionSeeds) {
     await prisma.affiliateConversion.upsert({
       where: {
-        providerId_providerTransactionId_eventType: {
-          providerId: c.providerId,
-          providerTransactionId: c.transactionId,
+        source_externalTransactionId_eventType: {
+          source: c.source,
+          externalTransactionId: c.transactionId,
           eventType: c.eventType,
         },
       },
       update: {},
       create: {
         id: c.id,
-        providerId: c.providerId,
-        providerTransactionId: c.transactionId,
-        providerOrderRef: c.transactionId,
+        source: c.source,
+        externalTransactionId: c.transactionId,
+        externalOrderRef: c.transactionId,
         offerId: c.offerId,
         localAffiliateId: c.affiliateId,
         trackingLinkId: c.linkId,
@@ -836,51 +713,7 @@ async function main() {
     });
   }
 
-  // ── Awin fixtures: a disabling reminder + a pending transaction ────────
-  const awin = await prisma.affiliateProvider.findUnique({ where: { code: 'awin' } });
-  if (awin) {
-    const account = await prisma.affiliateProviderAccount.upsert({
-      where: {
-        providerId_externalAccountId: {
-          providerId: awin.id,
-          externalAccountId: 'demo-publisher-12345',
-        },
-      },
-      update: {},
-      create: {
-        providerId: awin.id,
-        label: 'Awin publisher (demo)',
-        externalAccountId: 'demo-publisher-12345',
-        config: { note: 'No credentials stored — demo only' } as any,
-        status: AffiliateProviderStatus.DRAFT,
-      },
-    });
-
-    await prisma.affiliateProviderTransaction.upsert({
-      where: {
-        providerAccountId_providerTransactionId: {
-          providerAccountId: account.id,
-          providerTransactionId: 'awin-demo-1001',
-        },
-      },
-      update: {},
-      create: {
-        providerAccountId: account.id,
-        providerId: awin.id,
-        providerTransactionId: 'awin-demo-1001',
-        providerOrderRef: 'AWIN-REF-1001',
-        status: 'PENDING',
-        amountMinor: 12000,
-        currency: 'GBP',
-        commissionAmountMinor: 240,
-        clickRef: 'demoL1nk03',
-        transactionDate: new Date(),
-        raw: { demo: true } as any,
-      },
-    });
-
-    void offerFashion;
-  }
+  void offerFashion;
 
   console.log('✅ Local Affiliate demo seed complete.');
   console.log('   Affiliates: LAF-000125 (John), LAF-000126 (Mary), LAF-000127 (Peter, pending), LAF-000128 (Sarah)');

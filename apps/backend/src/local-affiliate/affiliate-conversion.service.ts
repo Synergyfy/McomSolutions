@@ -36,22 +36,18 @@ export class AffiliateConversionService {
   // ── Ingest ─────────────────────────────────────────────────────────────
 
   /**
-   * Provider → Central conversion push. Idempotent on
-   * (providerId, providerTransactionId, eventType); a replay returns the
+   * External source → Central conversion push. Idempotent on
+   * (source, externalTransactionId, eventType); a replay returns the
    * existing row with `duplicate: true`.
    */
   async ingest(dto: IngestConversionDto) {
-    const provider = await this.prisma.affiliateProvider.findUnique({
-      where: { code: dto.provider },
-    });
-    if (!provider) {
-      throw new NotFoundException(`Unknown provider: ${dto.provider}`);
-    }
+    const source = dto.source.trim() || 'external';
+    const externalTransactionId = dto.externalOrderId;
 
     const existing = await this.prisma.affiliateConversion.findFirst({
       where: {
-        providerId: provider.id,
-        providerTransactionId: dto.providerOrderId,
+        source,
+        externalTransactionId,
         eventType: dto.eventType,
       },
     });
@@ -65,9 +61,9 @@ export class AffiliateConversionService {
     try {
       conversion = await this.prisma.affiliateConversion.create({
         data: {
-          providerId: provider.id,
-          providerTransactionId: dto.providerOrderId,
-          providerOrderRef: dto.providerOrderId,
+          source,
+          externalTransactionId,
+          externalOrderRef: externalTransactionId,
           eventType: dto.eventType,
           amountMinor: dto.amountMinor ?? null,
           currency: dto.currency ?? 'GBP',
@@ -84,8 +80,8 @@ export class AffiliateConversionService {
         // Concurrent replay lost the race — return the winner.
         const winner = await this.prisma.affiliateConversion.findFirst({
           where: {
-            providerId: provider.id,
-            providerTransactionId: dto.providerOrderId,
+            source,
+            externalTransactionId,
             eventType: dto.eventType,
           },
         });
@@ -97,7 +93,7 @@ export class AffiliateConversionService {
     if (dto.trackingCode) {
       await this.attribute(conversion.id, dto.trackingCode, {
         method: AffiliateAttributionMethod.INTERNAL_LAST_CLICK,
-        reason: 'Tracking code supplied by the provider',
+        reason: 'Tracking code supplied by the source',
       });
     }
 
@@ -385,7 +381,7 @@ export class AffiliateConversionService {
 
   /** Convenience for tests and for the redemption service. */
   async createRedemptionConversion(input: {
-    providerId: string;
+    source?: string;
     redemptionId: string;
     offerId: string;
     campaignId?: string | null;
@@ -394,10 +390,12 @@ export class AffiliateConversionService {
     trackingCode?: string | null;
     occurredAt?: Date;
   }) {
+    const source = input.source ?? 'platform';
+    const externalTransactionId = `redemption:${input.redemptionId}`;
     const existing = await this.prisma.affiliateConversion.findFirst({
       where: {
-        providerId: input.providerId,
-        providerTransactionId: `redemption:${input.redemptionId}`,
+        source,
+        externalTransactionId,
         eventType: AffiliateQualifyingEvent.VERIFIED_REDEMPTION,
       },
     });
@@ -405,9 +403,9 @@ export class AffiliateConversionService {
 
     const conversion = await this.prisma.affiliateConversion.create({
       data: {
-        providerId: input.providerId,
-        providerTransactionId: `redemption:${input.redemptionId}`,
-        providerOrderRef: `redemption:${input.redemptionId}`,
+        source,
+        externalTransactionId,
+        externalOrderRef: externalTransactionId,
         eventType: AffiliateQualifyingEvent.VERIFIED_REDEMPTION,
         amountMinor: input.amountMinor ?? null,
         currency: 'GBP',
@@ -422,7 +420,7 @@ export class AffiliateConversionService {
     if (input.trackingCode) {
       await this.attribute(conversion.id, input.trackingCode, {
         method: AffiliateAttributionMethod.INTERNAL_LAST_CLICK,
-        reason: 'Voucher presented at the provider',
+        reason: 'Voucher presented at the partner',
       });
     }
 

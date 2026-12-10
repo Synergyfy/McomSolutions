@@ -6,7 +6,7 @@ import {
   Search, Bell, Settings, Grid, LogOut, Menu, X,
   LayoutDashboard, HelpCircle, CreditCard,
   Wallet, Building2, ShieldCheck, Store,
-  User, Users, ChevronDown, ExternalLink, MoreHorizontal, MessageSquare, Ticket, KeyRound, UserCog, ClipboardList
+  User, Users, ChevronDown, ExternalLink, MoreHorizontal, MessageSquare, Ticket, KeyRound, UserCog, ClipboardList, Handshake
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useProfile } from '../services/business/hooks';
@@ -203,6 +203,17 @@ export default function Dashboard() {
           <NavItem icon={MessageSquare} label="Messages" active={activeTab === 'messages'} onClick={() => handleNav('messages')} />
           <NavItem icon={UserCog} label="Account Manager" active={activeTab === 'account-manager'} onClick={() => handleNav('account-manager')} />
           <NavItem icon={ClipboardList} label="Task Delegation" active={activeTab === 'tasks'} onClick={() => handleNav('tasks')} />
+          <div className="pt-8 pb-4 px-4">
+            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Earn</span>
+          </div>
+          <NavItem
+            icon={Handshake}
+            label="Local Affiliate Hub"
+            onClick={() => {
+              setSidebarOpen(false);
+              navigate('/affiliate-hub');
+            }}
+          />
           <div className="pt-8 pb-4 px-4">
             <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Billing & Plans</span>
           </div>
@@ -550,6 +561,14 @@ export default function Dashboard() {
                     <SheetItem icon={ClipboardList} label="Tasks" active={activeTab === 'tasks'} onClick={() => handleNav('tasks')} />
                     <SheetItem icon={HelpCircle} label="Support" active={activeTab === 'support'} onClick={() => handleNav('support')} />
                     <SheetItem icon={Store} label="Local Mall" active={activeTab === 'local-mall'} onClick={() => handleNav('local-mall')} />
+                    <SheetItem
+                      icon={Handshake}
+                      label="Affiliate"
+                      onClick={() => {
+                        setMoreSheetOpen(false);
+                        navigate('/affiliate-hub');
+                      }}
+                    />
                   </div>
                 </div>
                 <div>

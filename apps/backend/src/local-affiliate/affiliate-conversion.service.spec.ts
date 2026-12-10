@@ -3,7 +3,6 @@ import { AffiliateAttributionMethod } from '@prisma/client';
 
 describe('AffiliateConversionService', () => {
   const prisma: any = {
-    affiliateProvider: { findUnique: jest.fn() },
     affiliateConversion: {
       findFirst: jest.fn(),
       findUnique: jest.fn(),
@@ -29,8 +28,8 @@ describe('AffiliateConversionService', () => {
 
   const baseConversion = {
     id: 'conv-1',
-    providerId: 'prov-1',
-    providerTransactionId: 'ord_1',
+    source: 'mcom_mall',
+    externalTransactionId: 'ord_1',
     eventType: 'APPROVED_PURCHASE',
     amountMinor: 5000,
     currency: 'GBP',
@@ -46,7 +45,6 @@ describe('AffiliateConversionService', () => {
     jest.clearAllMocks();
     service = new AffiliateConversionService(prisma, tracking, rewards);
     prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
-    prisma.affiliateProvider.findUnique.mockResolvedValue({ id: 'prov-1', code: 'mcom_mall' });
     prisma.affiliateConversion.findFirst.mockResolvedValue(null);
     prisma.affiliateConversion.create.mockImplementation(async ({ data }: any) => ({
       id: 'conv-1',
@@ -66,20 +64,23 @@ describe('AffiliateConversionService', () => {
 
   describe('ingest', () => {
     const dto: any = {
-      provider: 'mcom_mall',
-      providerOrderId: 'ord_1',
+      source: 'mcom_mall',
+      externalOrderId: 'ord_1',
       eventType: 'APPROVED_PURCHASE',
       trackingCode: 'k7Qm2xR9pA',
       amountMinor: 5000,
       customerRef: 'buyer-1',
     };
 
-    it('rejects an unknown provider', async () => {
-      prisma.affiliateProvider.findUnique.mockResolvedValue(null);
-      await expect(service.ingest(dto)).rejects.toThrow(/Unknown provider/);
+    it('accepts any source key without requiring a provider record', async () => {
+      const result = await service.ingest(dto);
+      expect(result.duplicate).toBe(false);
+      const created = prisma.affiliateConversion.create.mock.calls[0][0].data;
+      expect(created.source).toBe('mcom_mall');
+      expect(created.externalTransactionId).toBe('ord_1');
     });
 
-    it('is idempotent: a replayed provider order returns duplicate=true', async () => {
+    it('is idempotent: a replayed external order returns duplicate=true', async () => {
       prisma.affiliateConversion.findFirst.mockResolvedValue(baseConversion);
       const result = await service.ingest(dto);
       expect(result.duplicate).toBe(true);
@@ -232,7 +233,6 @@ describe('AffiliateConversionService', () => {
     it('deduplicates on the redemption id', async () => {
       prisma.affiliateConversion.findFirst.mockResolvedValue({ id: 'existing' });
       const result = await service.createRedemptionConversion({
-        providerId: 'prov-1',
         redemptionId: 'red-1',
         offerId: 'offer-1',
       } as any);
@@ -240,14 +240,13 @@ describe('AffiliateConversionService', () => {
       expect(prisma.affiliateConversion.create).not.toHaveBeenCalled();
     });
 
-    it('uses a stable provider transaction id derived from the redemption', async () => {
+    it('uses a stable external transaction id derived from the redemption', async () => {
       await service.createRedemptionConversion({
-        providerId: 'prov-1',
         redemptionId: 'red-1',
         offerId: 'offer-1',
       });
       const created = prisma.affiliateConversion.create.mock.calls[0][0].data;
-      expect(created.providerTransactionId).toBe('redemption:red-1');
+      expect(created.externalTransactionId).toBe('redemption:red-1');
       expect(created.eventType).toBe('VERIFIED_REDEMPTION');
     });
   });

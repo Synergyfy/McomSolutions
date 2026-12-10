@@ -55,7 +55,7 @@ export class AffiliateRedemptionService {
   async issueVoucher(dto: IssueVoucherDto, opts?: { localAffiliateId?: string }) {
     const offer = await this.prisma.affiliateOffer.findUnique({
       where: { id: dto.offerId },
-      select: { id: true, status: true, providerId: true },
+      select: { id: true, status: true },
     });
     if (!offer) throw new NotFoundException('Offer not found');
 
@@ -132,7 +132,6 @@ export class AffiliateRedemptionService {
         offer: {
           select: {
             id: true,
-            providerId: true,
             businessId: true,
             status: true,
             title: true,
@@ -313,7 +312,7 @@ export class AffiliateRedemptionService {
 
       try {
         await this.conversions.createRedemptionConversion({
-          providerId: voucher.offer.providerId,
+          source: 'platform',
           redemptionId: redemption.id,
           offerId: voucher.offer.id,
           trackingCode: ownerLink?.code ?? null,
@@ -397,8 +396,7 @@ export class AffiliateRedemptionService {
 
     const conversion = await this.prisma.affiliateConversion.findFirst({
       where: {
-        providerId: redemption.voucher.offer?.providerId ?? undefined,
-        providerTransactionId: `redemption:${redemptionId}`,
+        externalTransactionId: `redemption:${redemptionId}`,
       },
     });
     if (conversion) {

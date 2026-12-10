@@ -25,9 +25,9 @@ import { AffiliateTrackingService } from './affiliate-tracking.service';
 import { IngestConversionDto } from './dto/affiliate-partner.dto';
 
 /**
- * Provider → Central surface, called over the zero-hop service mesh with an
- * RS256 token. Disabled routes return 503 FEATURE_DISABLED (never 404), so a
- * provider can tell a rollout state apart from a missing endpoint.
+ * External source → Central surface, called over the zero-hop service mesh with
+ * an RS256 token. Disabled routes return 503 FEATURE_DISABLED (never 404), so a
+ * caller can tell a rollout state apart from a missing endpoint.
  */
 @ApiTags('Partner — Affiliate')
 @ApiBearerAuth()
@@ -46,7 +46,7 @@ export class AffiliatePartnerController {
   @ApiOperation({
     summary: 'Validate a tracking code before checkout',
     description:
-      'Returns the internal ids a provider needs to attach the attribution to its own order. Deliberately returns no PII.',
+      'Returns the internal ids a caller needs to attach the attribution to its own order. Deliberately returns no PII.',
   })
   validateCode(@Param('trackingCode') trackingCode: string) {
     return this.tracking.validateCode(trackingCode);
@@ -58,7 +58,7 @@ export class AffiliatePartnerController {
   @ApiOperation({
     summary: 'Report a conversion (order paid, booking completed, refund)',
     description:
-      'Idempotent on (provider, providerOrderId, eventType). A replay returns 202 with duplicate=true — never 409, so providers do not retry-storm.',
+      'Idempotent on (source, externalOrderId, eventType). A replay returns 202 with duplicate=true — never 409, so callers do not retry-storm.',
   })
   ingest(@Body() dto: IngestConversionDto) {
     return this.conversions

@@ -36,11 +36,9 @@ export interface AffiliateOfferSummary {
   imageUrl: string | null;
   media: string[];
   source: {
-    providerCode: string | null;
-    providerName: string | null;
-    providerType: string | null;
-    businessName: string | null;
-  };
+    type: 'INTERNAL' | 'EXTERNAL';
+    label: string;
+  } | null;
   category: { slug: string; name: string } | null;
   customerBenefit: Record<string, unknown> | null;
   redemptionMethod: string;
@@ -227,6 +225,11 @@ export const localAffiliateApi = {
   // Public
   publicAffiliate: (code: string) =>
     unwrap<{ success: boolean; data: any }>(apiClient.get(`/public/affiliate/${code}`)),
+  publicOfferLink: (affiliateCode: string, slug: string) =>
+    unwrap<{
+      success: boolean;
+      data: { trackingCode: string; trackingUrl: string; offerId: string };
+    }>(apiClient.get(`/public/affiliate/${affiliateCode}/offers/${slug}/link`)),
 };
 
 // ── Admin API ────────────────────────────────────────────────────────────
@@ -239,29 +242,6 @@ export const localAffiliateAdminApi = {
   setAffiliateStatus: (id: string, action: 'suspend' | 'reinstate' | 'close', reason?: string) =>
     unwrap<{ success: boolean; data: any }>(
       apiClient.post(`/admin/local-affiliates/${id}/${action}`, { reason }),
-    ),
-
-  listProviders: () => unwrap<{ success: boolean; data: any[] }>(apiClient.get('/admin/affiliate-providers')),
-  createProvider: (body: Record<string, unknown>) =>
-    unwrap<{ success: boolean; data: any }>(apiClient.post('/admin/affiliate-providers', body)),
-  updateProvider: (id: string, body: Record<string, unknown>) =>
-    unwrap<{ success: boolean; data: any }>(apiClient.patch(`/admin/affiliate-providers/${id}`, body)),
-  testProvider: (id: string) =>
-    unwrap<{ success: boolean; data: any }>(apiClient.post(`/admin/affiliate-providers/${id}/test`)),
-  syncProvider: (id: string) =>
-    unwrap<{ success: boolean; data: any }>(apiClient.post(`/admin/affiliate-providers/${id}/sync`)),
-  createProviderAccount: (id: string, body: Record<string, unknown>) =>
-    unwrap<{ success: boolean; data: any }>(
-      apiClient.post(`/admin/affiliate-providers/${id}/accounts`, body),
-    ),
-
-  listExternalBusinesses: (params?: Record<string, unknown>) =>
-    unwrap<Paginated<any>>(apiClient.get('/admin/external-businesses', { params })),
-  createExternalBusiness: (body: Record<string, unknown>) =>
-    unwrap<{ success: boolean; data: any }>(apiClient.post('/admin/external-businesses', body)),
-  verifyExternalBusiness: (id: string) =>
-    unwrap<{ success: boolean; data: any }>(
-      apiClient.post(`/admin/external-businesses/${id}/verify`),
     ),
 
   listOffers: (params?: Record<string, unknown>) =>

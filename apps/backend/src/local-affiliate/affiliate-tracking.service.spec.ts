@@ -16,8 +16,8 @@ describe('AffiliateTrackingService', () => {
   };
 
   const catalogue = {
-    buildProviderUrl: jest.fn(
-      (_code: string, offer: any) => `${offer.destinationUrl}?laf=${_code}`,
+    buildTrackingDestination: jest.fn(
+      (code: string, destinationUrl: string) => `${destinationUrl}?laf=${code}`,
     ),
   } as any;
 
@@ -29,12 +29,10 @@ describe('AffiliateTrackingService', () => {
     isActive: true,
     localAffiliateId: 'aff-1',
     offerId: 'offer-1',
-    providerLinkUrl: null,
     offer: {
       id: 'offer-1',
       status: 'ACTIVE',
       destinationUrl: 'https://mall.test/p/1',
-      provider: { code: 'mcom_mall', type: 'INTERNAL_PLATFORM' },
     },
   };
 
@@ -98,14 +96,13 @@ describe('AffiliateTrackingService', () => {
       await expect(service.resolveAndRecord('k7Qm2xR9pA')).resolves.toBeNull();
     });
 
-    it('prefers a stored provider link url when one exists', async () => {
-      prisma.affiliateTrackingLink.findUnique.mockResolvedValue({
-        ...activeLink,
-        providerLinkUrl: 'https://prebuilt.test/x?clickref=k7Qm2xR9pA',
-      });
+    it('always resolves the destination from the server-side offer link', async () => {
       const result = await service.resolveAndRecord('k7Qm2xR9pA');
-      expect(result?.destinationUrl).toBe('https://prebuilt.test/x?clickref=k7Qm2xR9pA');
-      expect(catalogue.buildProviderUrl).not.toHaveBeenCalled();
+      expect(result?.destinationUrl).toBe('https://mall.test/p/1?laf=k7Qm2xR9pA');
+      expect(catalogue.buildTrackingDestination).toHaveBeenCalledWith(
+        'k7Qm2xR9pA',
+        'https://mall.test/p/1',
+      );
     });
   });
 

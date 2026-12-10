@@ -129,3 +129,30 @@ export function isHttpUrl(value: string): boolean {
     return false;
   }
 }
+
+/**
+ * Human-friendly fallback title for an offer created from a pasted link.
+ * Uses the last path segment when it is meaningful, otherwise the hostname.
+ */
+export function titleFromUrl(value: string): string {
+  try {
+    const parsed = new URL(value);
+    const segment = parsed.pathname
+      .split('/')
+      .filter(Boolean)
+      .pop();
+    const raw = segment
+      ? decodeURIComponent(segment)
+      : parsed.hostname.replace(/^www\./, '');
+    const cleaned = raw
+      .replace(/\.[a-z0-9]+$/i, '')
+      .replace(/[-_]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return (
+      cleaned.replace(/\b\w/g, (letter) => letter.toUpperCase()) || 'External offer'
+    );
+  } catch {
+    return 'External offer';
+  }
+}

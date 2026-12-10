@@ -36,7 +36,6 @@ import {
   AffiliateRewardsAdminPanel,
   AffiliateReconciliationAdminPanel,
 } from '../components/admin/local-affiliate/LocalAffiliateAdminPanel';
-import { AffiliateProvidersAdminPanel } from '../components/admin/local-affiliate/AffiliateProvidersAdminPanel';
 
 const ADMIN_TABS: AdminTab[] = [
   'dashboard', 'users',
@@ -58,7 +57,7 @@ const ADMIN_TABS: AdminTab[] = [
   'high-streets', 'boroughs', 'local-malls',
   'sectors-categories', 'cities',
   'referrals',
-  'local-affiliates', 'affiliate-providers', 'affiliate-offers', 'affiliate-rewards', 'affiliate-reconciliation',
+  'local-affiliates', 'affiliate-offers', 'affiliate-rewards', 'affiliate-reconciliation',
 ];
 
 export default function AdminDashboard() {
@@ -132,10 +131,9 @@ export default function AdminDashboard() {
       cities: { title: 'City Management', subtitle: 'Top-level geographic hierarchy with assigned business totals' },
       referrals: { title: 'Referral Rewards', subtitle: 'Configure commissions by role, qualifying plans and recurrence; audit every referrer' },
       'local-affiliates': { title: 'Local Affiliates', subtitle: 'Consumer affiliate profiles, CHS identity links, status and activity' },
-      'affiliate-providers': { title: 'Providers & Integrations', subtitle: 'Provider records, encrypted accounts, connection checks and external businesses' },
-      'affiliate-offers': { title: 'Offers & Campaigns', subtitle: 'Provider offers, tracking level, approval and campaign caps' },
+      'affiliate-offers': { title: 'Offers & Campaigns', subtitle: 'External offers created from a copied link, affiliate tracking and campaign caps' },
       'affiliate-rewards': { title: 'Rewards & Redemptions', subtitle: 'Versioned reward rules, conversions, vouchers and ledger actions' },
-      'affiliate-reconciliation': { title: 'Affiliate Reconciliation', subtitle: 'Unmatched conversions, duplicates, failed syncs, negative balances' },
+      'affiliate-reconciliation': { title: 'Affiliate Reconciliation', subtitle: 'Unmatched conversions, duplicates, budget issues and negative balances' },
     };
     return map[tab] || { title: tab, subtitle: '' };
   };
@@ -202,8 +200,6 @@ export default function AdminDashboard() {
         return <ReferralAdminPanel />;
       case 'local-affiliates':
         return <LocalAffiliatesAdminPanel />;
-      case 'affiliate-providers':
-        return <AffiliateProvidersAdminPanel />;
       case 'affiliate-offers':
         return <AffiliateOffersAdminPanel />;
       case 'affiliate-rewards':

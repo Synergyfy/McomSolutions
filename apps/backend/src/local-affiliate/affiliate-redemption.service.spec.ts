@@ -54,7 +54,6 @@ describe('AffiliateRedemptionService', () => {
     expiresAt: null,
     offer: {
       id: 'offer-1',
-      providerId: 'prov-1',
       businessId: 'biz-1',
       status: 'ACTIVE',
       title: 'Restaurant Meal',
@@ -259,7 +258,7 @@ describe('AffiliateRedemptionService', () => {
         id: 'red-1',
         status: 'VALIDATED',
         voucherId: 'vou-1',
-        voucher: { ...voucher, offer: { providerId: 'prov-1', businessId: 'biz-1' } },
+        voucher: { ...voucher, offer: { businessId: 'biz-1' } },
       });
       prisma.affiliateVoucher.findUnique.mockResolvedValue({ ...voucher, usedCount: 1 });
       prisma.affiliateConversion.findFirst.mockResolvedValue({ id: 'conv-1' });
@@ -295,7 +294,6 @@ describe('AffiliateRedemptionService', () => {
       prisma.affiliateOffer.findUnique.mockResolvedValue({
         id: 'offer-1',
         status: 'ACTIVE',
-        providerId: 'prov-1',
       });
       prisma.affiliateTrackingLink.findFirst.mockResolvedValue({ code: 'k7Qm2xR9pA' });
       prisma.affiliateVoucher.findUnique.mockResolvedValue(null);

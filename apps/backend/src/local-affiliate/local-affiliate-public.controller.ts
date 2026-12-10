@@ -13,6 +13,7 @@ import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { PrismaService } from '../prisma/prisma.service';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
+import { AffiliateCatalogueService } from './affiliate-catalogue.service';
 import { ConfigService } from '@nestjs/config';
 import { AffiliateRedemptionService } from './affiliate-redemption.service';
 
@@ -24,6 +25,7 @@ export class LocalAffiliatePublicController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tracking: AffiliateTrackingService,
+    private readonly catalogue: AffiliateCatalogueService,
     private readonly redemptions: AffiliateRedemptionService,
     private readonly config: ConfigService,
   ) {}
@@ -46,7 +48,7 @@ export class LocalAffiliatePublicController {
    */
   @Get('r/:code')
   @Throttle({ default: { limit: 600, ttl: 60_000 } })
-  @ApiOperation({ summary: 'Tracking redirect (records the click, then 302s to the provider)' })
+  @ApiOperation({ summary: 'Tracking redirect (records the click, then 302s to the offer destination)' })
   async redirect(@Param('code') code: string, @Req() req: any, @Res() res: Response) {
     try {
       const resolved = await this.tracking.resolveAndRecord(code, req);
@@ -117,7 +119,7 @@ export class LocalAffiliatePublicController {
         subtitle: true,
         imageUrl: true,
         customerBenefit: true,
-        provider: { select: { name: true } },
+        type: true,
       },
     });
 
@@ -137,6 +139,20 @@ export class LocalAffiliatePublicController {
         offers,
       },
     };
+  }
+
+  /**
+   * Resolves (or creates) the affiliate's tracking link for one offer so the
+   * public offer detail page can offer a correctly-attributed visit.
+   */
+  @Get('public/affiliate/:affiliateCode/offers/:slug/link')
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Get the affiliate tracking link for one offer (no auth)' })
+  offerLink(
+    @Param('affiliateCode') affiliateCode: string,
+    @Param('slug') slug: string,
+  ) {
+    return this.catalogue.getPublicTrackingLink(affiliateCode, slug);
   }
 
   /** Validity check without consuming a use — for "is this still good?" UI. */

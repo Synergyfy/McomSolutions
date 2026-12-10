@@ -25,15 +25,11 @@ import {
   ConversionActionDto,
   ConversionQueryDto,
   CreateCampaignDto,
-  CreateExternalBusinessDto,
   CreateOfferDto,
-  CreateProviderAccountDto,
-  CreateProviderDto,
   CreateRewardRuleDto,
   IssueVoucherDto,
   ReconciliationQueryDto,
   UpdateOfferDto,
-  UpdateProviderDto,
 } from './dto/affiliate-admin.dto';
 
 @ApiTags('Admin — Local Affiliates')
@@ -82,68 +78,6 @@ export class AffiliateAdminController {
     return this.affiliates.setStatus(id, 'CLOSED');
   }
 
-  // ── Providers ──────────────────────────────────────────────────────────
-
-  @Get('affiliate-providers')
-  @ApiOperation({ summary: 'List providers (credentials are never returned)' })
-  listProviders() {
-    return this.admin.listProviders();
-  }
-
-  @Post('affiliate-providers')
-  @ApiOperation({ summary: 'Create a provider record' })
-  createProvider(@Body() dto: CreateProviderDto) {
-    return this.admin.createProvider(dto);
-  }
-
-  @Patch('affiliate-providers/:id')
-  @ApiOperation({ summary: 'Update a provider' })
-  updateProvider(@Param('id') id: string, @Body() dto: UpdateProviderDto) {
-    return this.admin.updateProvider(id, dto);
-  }
-
-  @Post('affiliate-providers/:id/test')
-  @ApiOperation({ summary: 'Structural connection check (no external calls in this release)' })
-  testProvider(@Param('id') id: string) {
-    return this.admin.testProvider(id);
-  }
-
-  @Post('affiliate-providers/:id/accounts')
-  @ApiOperation({ summary: 'Add a provider account; credentials are encrypted at rest' })
-  createAccount(
-    @Param('id') id: string,
-    @Body() dto: CreateProviderAccountDto,
-  ) {
-    return this.admin.createProviderAccount(id, dto);
-  }
-
-  @Post('affiliate-providers/:id/sync')
-  @ApiOperation({ summary: 'Trigger a provider sync (pull adapters only)' })
-  syncProvider(@Param('id') id: string) {
-    void id;
-    return this.admin.syncProvider();
-  }
-
-  // ── External businesses ────────────────────────────────────────────────
-
-  @Get('external-businesses')
-  @ApiOperation({ summary: 'List external businesses' })
-  listExternalBusinesses(@Query() query: AdminPageQueryDto) {
-    return this.admin.listExternalBusinesses(query);
-  }
-
-  @Post('external-businesses')
-  @ApiOperation({ summary: 'Register an external business' })
-  createExternalBusiness(@Body() dto: CreateExternalBusinessDto, @Req() req: any) {
-    return this.admin.createExternalBusiness(dto, req.user.userId);
-  }
-
-  @Post('external-businesses/:id/verify')
-  @ApiOperation({ summary: 'Mark an external business verified' })
-  verifyExternalBusiness(@Param('id') id: string, @Req() req: any) {
-    return this.admin.verifyExternalBusiness(id, req.user.userId);
-  }
-
   // ── Reward rules ───────────────────────────────────────────────────────
 
   @Get('affiliate-reward-rules')
@@ -178,9 +112,9 @@ export class AffiliateAdminController {
 
   @Post('affiliate-offers')
   @ApiOperation({
-    summary: 'Create an offer',
+    summary: 'Create an offer from a pasted link',
     description:
-      'Rejected with REWARD_EVENT_NOT_VERIFIABLE when the reward rule references an event the provider integration cannot confirm.',
+      'External offers are link-only for now: paste an MCOM Mall offer/product/business link and CHS tracks clicks through each affiliate link. Internal offers are not supported yet.',
   })
   createOffer(@Body() dto: CreateOfferDto, @Req() req: any) {
     return this.admin.createOffer(dto, req.user.userId);
@@ -345,7 +279,7 @@ export class AffiliateAdminController {
   }
 
   @Get('affiliate-reports/overview')
-  @ApiOperation({ summary: 'Programme overview: totals, provider split, statuses' })
+  @ApiOperation({ summary: 'Programme overview: totals, source split, statuses' })
   reportOverview() {
     return this.admin.reportOverview();
   }

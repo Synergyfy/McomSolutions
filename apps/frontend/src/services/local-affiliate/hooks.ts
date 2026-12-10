@@ -19,14 +19,13 @@ export const affiliateQueryKeys = {
   campaign: (code: string) => [...affiliateQueryKeys.all, 'campaign', code] as const,
   publicAffiliate: (code: string) =>
     [...affiliateQueryKeys.all, 'public', code] as const,
+  publicOfferLink: (affiliateCode: string, slug: string) =>
+    [...affiliateQueryKeys.all, 'public-offer-link', affiliateCode, slug] as const,
 
   admin: ['local-affiliate-admin'] as const,
   adminAffiliates: (params?: Record<string, unknown>) =>
     [...affiliateQueryKeys.admin, 'affiliates', params] as const,
   adminAffiliate: (id: string) => [...affiliateQueryKeys.admin, 'affiliate', id] as const,
-  adminProviders: () => [...affiliateQueryKeys.admin, 'providers'] as const,
-  adminExternalBusinesses: (params?: Record<string, unknown>) =>
-    [...affiliateQueryKeys.admin, 'external-businesses', params] as const,
   adminOffers: (params?: Record<string, unknown>) =>
     [...affiliateQueryKeys.admin, 'offers', params] as const,
   adminCampaigns: () => [...affiliateQueryKeys.admin, 'campaigns'] as const,
@@ -135,6 +134,14 @@ export const usePublicAffiliate = (code: string) =>
     enabled: !!code,
   });
 
+export const usePublicOfferLink = (affiliateCode: string | null, slug: string) =>
+  useQuery({
+    queryKey: affiliateQueryKeys.publicOfferLink(affiliateCode ?? '', slug),
+    queryFn: () => localAffiliateApi.publicOfferLink(affiliateCode!, slug),
+    enabled: !!affiliateCode && !!slug,
+    staleTime: 60_000,
+  });
+
 export const useActivateAffiliate = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -182,18 +189,6 @@ export const useAdminAffiliateDetail = (id: string) =>
     queryKey: affiliateQueryKeys.adminAffiliate(id),
     queryFn: () => localAffiliateAdminApi.affiliateDetail(id),
     enabled: !!id,
-  });
-
-export const useAdminProviders = () =>
-  useQuery({
-    queryKey: affiliateQueryKeys.adminProviders(),
-    queryFn: () => localAffiliateAdminApi.listProviders(),
-  });
-
-export const useAdminExternalBusinesses = (params?: Record<string, unknown>) =>
-  useQuery({
-    queryKey: affiliateQueryKeys.adminExternalBusinesses(params),
-    queryFn: () => localAffiliateAdminApi.listExternalBusinesses(params),
   });
 
 export const useAdminOffers = (params?: Record<string, unknown>) =>

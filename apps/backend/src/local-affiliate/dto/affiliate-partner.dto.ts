@@ -3,19 +3,19 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AffiliateQualifyingEvent } from '@prisma/client';
 
 /**
- * Provider → Central conversion push (service mesh).
+ * External source → Central conversion push (service mesh).
  * Idempotent: a repeated call returns 202 with `duplicate: true`.
  */
 export class IngestConversionDto {
-  @ApiProperty({ example: 'mcom_mall', description: 'Provider code' })
+  @ApiProperty({ example: 'mcom_mall', description: 'Source key (for example mcom_mall)' })
   @IsString()
   @MaxLength(60)
-  provider: string;
+  source: string;
 
-  @ApiProperty({ example: 'ord_12345', description: 'Provider order/transaction id (unique per provider)' })
+  @ApiProperty({ example: 'ord_12345', description: 'External order/transaction id (unique per source)' })
   @IsString()
   @MaxLength(160)
-  providerOrderId: string;
+  externalOrderId: string;
 
   @ApiProperty({ enum: AffiliateQualifyingEvent })
   @IsIn(Object.values(AffiliateQualifyingEvent))

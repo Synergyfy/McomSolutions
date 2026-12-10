@@ -82,7 +82,7 @@ export class AffiliateRewardService {
         statusCode: 400,
         message: 'REWARD_EVENT_NOT_VERIFIABLE',
         errors: [
-          `A ${level} provider cannot verify ${event}. ` +
+          `A ${level} integration cannot verify ${event}. ` +
             `Rewards may only be offered on events the integration can confirm.`,
         ],
       });

@@ -6,7 +6,6 @@ import {
 } from '@nestjs/common';
 import {
   AffiliateOfferStatus,
-  AffiliateProviderType,
   AffiliateRewardRule,
   Prisma,
 } from '@prisma/client';
@@ -50,7 +49,6 @@ export class AffiliateCatalogueService {
         { OR: [{ endsAt: null }, { endsAt: { gte: activeOn } }] },
       ],
       ...(query.category ? { category: { slug: query.category } } : {}),
-      ...(query.provider ? { provider: { code: query.provider } } : {}),
       ...(query.search
         ? {
             OR: [
@@ -71,9 +69,7 @@ export class AffiliateCatalogueService {
         skip: (page - 1) * limit,
         take: limit,
         include: {
-          provider: { select: { code: true, name: true, type: true, integrationLevel: true } },
           category: { select: { slug: true, name: true } },
-          externalBusiness: { select: { id: true, name: true } },
         },
       }),
       this.prisma.affiliateOffer.count({ where }),
@@ -110,11 +106,7 @@ export class AffiliateCatalogueService {
     const offer = await this.prisma.affiliateOffer.findUnique({
       where: { slug },
       include: {
-        provider: {
-          select: { code: true, name: true, type: true, integrationLevel: true },
-        },
         category: { select: { slug: true, name: true } },
-        externalBusiness: { select: { id: true, name: true } },
       },
     });
     if (!offer || offer.status !== AffiliateOfferStatus.ACTIVE) {
@@ -162,7 +154,6 @@ export class AffiliateCatalogueService {
           include: {
             offer: {
               include: {
-                provider: { select: { code: true, name: true } },
                 category: { select: { slug: true, name: true } },
               },
             },
@@ -181,7 +172,6 @@ export class AffiliateCatalogueService {
 
     const offer = await this.prisma.affiliateOffer.findUnique({
       where: { id: offerId },
-      include: { provider: true },
     });
     if (!offer || offer.status !== AffiliateOfferStatus.ACTIVE) {
       throw new NotFoundException('Offer not found or not active');
@@ -229,26 +219,21 @@ export class AffiliateCatalogueService {
           offerId: offer.id,
           campaignId: dto.campaignId ?? null,
           campaignKey,
-          providerId: offer.providerId,
           destinationUrl: offer.destinationUrl,
         },
       }));
 
-    const providerUrl = this.buildProviderUrl(link.code, offer);
-
-    if (providerUrl !== link.providerLinkUrl) {
-      await this.prisma.affiliateTrackingLink.update({
-        where: { id: link.id },
-        data: { providerLinkUrl: providerUrl },
-      });
-    }
+    const destinationUrl = this.buildTrackingDestination(
+      link.code,
+      offer.destinationUrl,
+    );
 
     return {
       success: true,
       data: {
         trackingCode: link.code,
         trackingUrl: this.affiliates.buildTrackingUrl(link.code),
-        destinationUrl: providerUrl,
+        destinationUrl,
         qrPayload: this.affiliates.buildTrackingUrl(link.code),
         offerId: offer.id,
         campaignId: dto.campaignId ?? null,
@@ -257,38 +242,68 @@ export class AffiliateCatalogueService {
   }
 
   /**
-   * Builds the provider-specific destination for a tracking code.
+   * Builds the destination a tracking code forwards to.
    *
    * Exactly one opaque value (`code`) is appended — never the affiliate code,
-   * offer id or campaign id. Providers resolve it back to us.
+   * offer id or campaign id, and never a client-supplied URL.
    */
-  buildProviderUrl(
-    trackingCode: string,
-    offer: {
-      destinationUrl: string;
-      provider: { code: string; type: AffiliateProviderType };
-    },
-  ): string {
-    const providerCode = offer.provider.code.toLowerCase();
+  buildTrackingDestination(trackingCode: string, destinationUrl: string): string {
+    return appendQueryParam(destinationUrl, 'laf', trackingCode);
+  }
 
-    if (providerCode === 'thrivecart') {
-      // ThriveCart passthrough variables are echoed back in order webhooks.
-      return appendQueryParam(
-        offer.destinationUrl,
-        'passthrough[la_tracking_id]',
-        trackingCode,
-      );
+  /**
+   * Public, unauthenticated link resolution for an affiliate's share page.
+   * Creates (once) the affiliate's tracking link for the offer so a visitor
+   * who opens the offer from `/a/:affiliateCode` is attributed correctly.
+   */
+  async getPublicTrackingLink(affiliateCode: string, offerSlug: string) {
+    const profile = await this.prisma.localAffiliateProfile.findUnique({
+      where: { affiliateCode },
+      select: { id: true, status: true },
+    });
+    if (!profile || profile.status !== 'ACTIVE') {
+      throw new NotFoundException('Affiliate page not available');
     }
 
-    if (providerCode === 'awin') {
-      // Awin attribution rides on clickRef — the only field a publisher is
-      // always allowed to read back.
-      return appendQueryParam(offer.destinationUrl, 'clickref', trackingCode);
+    const offer = await this.prisma.affiliateOffer.findUnique({
+      where: { slug: offerSlug },
+      select: { id: true, status: true, destinationUrl: true },
+    });
+    if (!offer || offer.status !== AffiliateOfferStatus.ACTIVE) {
+      throw new NotFoundException('Offer not found or not active');
     }
 
-    // Internal platforms (Mall) and external businesses accept a generic
-    // `laf` parameter; a Level 1 sit that ignores it still records our click.
-    return appendQueryParam(offer.destinationUrl, 'laf', trackingCode);
+    const campaignKey = '';
+    const existing = await this.prisma.affiliateTrackingLink.findUnique({
+      where: {
+        localAffiliateId_offerId_campaignKey: {
+          localAffiliateId: profile.id,
+          offerId: offer.id,
+          campaignKey,
+        },
+      },
+    });
+
+    const link =
+      existing ??
+      (await this.prisma.affiliateTrackingLink.create({
+        data: {
+          code: await this.allocateTrackingCode(),
+          localAffiliateId: profile.id,
+          offerId: offer.id,
+          campaignKey,
+          destinationUrl: offer.destinationUrl,
+        },
+      }));
+
+    return {
+      success: true,
+      data: {
+        trackingCode: link.code,
+        trackingUrl: this.affiliates.buildTrackingUrl(link.code),
+        offerId: offer.id,
+      },
+    };
   }
 
   private async allocateTrackingCode(): Promise<string> {
@@ -433,10 +448,8 @@ export class AffiliateCatalogueService {
       imageUrl: offer.imageUrl,
       media: offer.media,
       source: {
-        providerCode: offer.provider?.code ?? null,
-        providerName: offer.provider?.name ?? null,
-        providerType: offer.provider?.type ?? null,
-        businessName: offer.externalBusiness?.name ?? null,
+        type: offer.type,
+        label: offer.type === 'INTERNAL' ? 'MCOM Mall' : 'External offer',
       },
       category: offer.category ?? null,
       customerBenefit: offer.customerBenefit,

@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   BadgeCheck,
@@ -40,6 +40,7 @@ import {
   useAffiliateRewards,
   useCreateAffiliateLink,
   useMyAffiliateProfile,
+  usePublicOfferLink,
   useRedeemReward,
 } from '../../services/local-affiliate/hooks';
 
@@ -65,20 +66,34 @@ export default function LocalAffiliateDashboard() {
   const profileQuery = useMyAffiliateProfile();
   const profile = profileQuery.data?.data ?? null;
 
+  let backTo = '/customer';
+  let backLabel = 'Back to dashboard';
+  if (typeof window !== 'undefined') {
+    try {
+      const storedRole = JSON.parse(localStorage.getItem('business_user') || 'null')?.role;
+      if (storedRole === 'BUSINESS' || storedRole === 'OWNER') {
+        backTo = '/dashboard';
+        backLabel = 'Back to business dashboard';
+      }
+    } catch {
+      // ignore malformed local storage
+    }
+  }
+
   return (
     <div className="min-h-screen bg-slate-50">
       <div className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div>
             <p className="text-sm font-semibold text-slate-900">Local Affiliate</p>
-            <p className="text-[11px] text-slate-500">247GBS consumer affiliate programme</p>
+            <p className="text-[11px] text-slate-500">247GBS local affiliate programme</p>
           </div>
           <Link
-            to="/customer"
+            to={backTo}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Back to dashboard
+            {backLabel}
           </Link>
         </div>
       </div>
@@ -385,7 +400,7 @@ function CampaignsSection() {
                   <div key={row.offerId} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
                     <div className="min-w-0">
                       <p className="truncate font-medium text-slate-800">{offer?.title ?? 'Offer'}</p>
-                      <p className="text-[11px] text-slate-500">{offer?.provider?.name ?? ''}</p>
+                      <p className="text-[11px] text-slate-500">{offer?.type === 'INTERNAL' ? 'MCOM Mall' : 'External offer'}</p>
                     </div>
                     <Link
                       to={`/offers/${offer?.slug ?? ''}`}
@@ -460,7 +475,7 @@ function OfferCard({ offer }: { offer: any }) {
         <div className="min-w-0">
           <h3 className="truncate text-sm font-semibold text-slate-900">{offer.title}</h3>
           <p className="mt-0.5 truncate text-[11px] text-slate-500">
-            {offer.source?.providerName ?? 'Offer'}
+            {offer.source?.label ?? 'Offer'}
             {offer.category?.name ? ` · ${offer.category.name}` : ''}
           </p>
         </div>
@@ -781,7 +796,10 @@ function HowItWorksSection() {
 
 export function OfferDetailRoute() {
   const { slug = '' } = useParams<{ slug: string }>();
+  const [searchParams] = useSearchParams();
+  const affiliateCode = searchParams.get('aff');
   const offerQuery = useAffiliateOffer(slug);
+  const publicLink = usePublicOfferLink(affiliateCode, slug);
   const createLink = useCreateAffiliateLink();
   const [link, setLink] = useState<string | null>(null);
 
@@ -790,18 +808,20 @@ export function OfferDetailRoute() {
     return <ErrorNote message="This offer could not be found." />;
   }
   const offer = offerQuery.data.data;
+  const backTo = affiliateCode ? `/a/${encodeURIComponent(affiliateCode)}` : '/affiliate-hub/offers';
+  const backLabel = affiliateCode ? 'Back to offers' : 'Back to affiliate hub';
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 px-4 pb-6 pt-28 sm:px-6">
-      <Link to="/affiliate-hub/offers" className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900">
-        <ArrowLeft className="h-3.5 w-3.5" /> Back to offers
+      <Link to={backTo} className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900">
+        <ArrowLeft className="h-3.5 w-3.5" /> {backLabel}
       </Link>
       <Section title={offer.title} description={offer.subtitle ?? undefined}>
         <p className="text-sm text-slate-700">{offer.description ?? 'No description provided.'}</p>
         <dl className="mt-4 grid gap-3 sm:grid-cols-2">
           <div>
             <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Source</dt>
-            <dd className="text-sm text-slate-800">{offer.source?.providerName ?? '—'}</dd>
+            <dd className="text-sm text-slate-800">{offer.source?.label ?? '—'}</dd>
           </div>
           <div>
             <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Category</dt>
@@ -825,7 +845,24 @@ export function OfferDetailRoute() {
           </div>
         </dl>
 
-        {offer.canPromote ? (
+        {affiliateCode ? (
+          <div className="mt-4">
+            {publicLink.isLoading ? (
+              <p className="text-xs text-slate-500">Preparing this offer…</p>
+            ) : publicLink.isError || !publicLink.data?.data?.trackingUrl ? (
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200">
+                This offer link is not available right now.
+              </p>
+            ) : (
+              <a
+                href={publicLink.data.data.trackingUrl}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-orange-600 px-4 text-sm font-semibold text-white hover:bg-orange-700"
+              >
+                Visit this offer
+              </a>
+            )}
+          </div>
+        ) : offer.canPromote ? (
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button
               onClick={async () => {
@@ -839,9 +876,13 @@ export function OfferDetailRoute() {
             </button>
             {link ? <CopyField value={link} /> : null}
           </div>
-        ) : (
+        ) : offer.blockedReason ? (
           <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200">
-            {offer.blockedReason || 'This offer is not available for you.'}
+            {offer.blockedReason}
+          </p>
+        ) : (
+          <p className="mt-4 rounded-lg bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-200">
+            Open this offer through an affiliate&apos;s personal page so the visit can be tracked.
           </p>
         )}
       </Section>
