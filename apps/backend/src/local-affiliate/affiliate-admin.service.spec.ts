@@ -155,12 +155,12 @@ describe('AffiliateAdminService', () => {
 
   describe('createRewardRule', () => {
     const dto: any = {
-      name: 'Verified booking',
-      qualifyingEvent: 'VERIFIED_REDEMPTION',
+      name: 'Link click — 2 points',
+      qualifyingEvent: 'LINK_CLICK',
       rewardType: 'POINTS',
       calculation: 'FIXED',
       unit: 'POINTS',
-      fixedUnits: 100,
+      fixedUnits: 2,
     };
 
     it('publishes a new version and clears isCurrent on the previous one', async () => {
@@ -169,40 +169,45 @@ describe('AffiliateAdminService', () => {
       const created = prisma.affiliateRewardRule.create.mock.calls[0][0].data;
       expect(created.version).toBe(5);
       expect(created.isCurrent).toBe(true);
+      expect(created.qualifyingEvent).toBe('LINK_CLICK');
+      expect(created.approvalMode).toBe('AUTOMATIC');
       expect(prisma.affiliateRewardRule.updateMany).toHaveBeenCalledWith({
         where: { isCurrent: true },
         data: { isCurrent: false },
       });
     });
 
-    it('requires a percentage for PERCENTAGE rules', async () => {
-      await expect(
-        service.createRewardRule({ ...dto, calculation: 'PERCENTAGE' }, 'admin-1'),
-      ).rejects.toThrow(/percentage is required/);
-    });
-
-    it('requires pointsPerCurrencyUnit when a percentage rule pays in points', async () => {
+    it('rejects a rule for any other qualifying event', async () => {
       await expect(
         service.createRewardRule(
-          { ...dto, calculation: 'PERCENTAGE', percentage: 5 },
+          { ...dto, qualifyingEvent: 'APPROVED_PURCHASE' },
           'admin-1',
         ),
-      ).rejects.toThrow(/pointsPerCurrencyUnit is required/);
+      ).rejects.toMatchObject({
+        response: { message: 'ONLY_LINK_CLICK_RULES_SUPPORTED' },
+      });
     });
 
-    it('requires fixedUnits for FIXED rules', async () => {
-      await expect(
-        service.createRewardRule({ ...dto, fixedUnits: undefined }, 'admin-1'),
-      ).rejects.toThrow(/fixedUnits is required/);
-    });
-
-    it('refuses cashback while AFFILIATE_CASHBACK_ENABLED is off', async () => {
-      const previous = process.env.AFFILIATE_CASHBACK_ENABLED;
-      delete process.env.AFFILIATE_CASHBACK_ENABLED;
+    it('rejects a non-points reward type', async () => {
       await expect(
         service.createRewardRule({ ...dto, rewardType: 'CREDIT' }, 'admin-1'),
-      ).rejects.toThrow(/Cashback rewards are not enabled/);
-      if (previous) process.env.AFFILIATE_CASHBACK_ENABLED = previous;
+      ).rejects.toMatchObject({
+        response: { message: 'ONLY_POINTS_REWARDS_SUPPORTED' },
+      });
+    });
+
+    it('rejects a non-fixed calculation', async () => {
+      await expect(
+        service.createRewardRule({ ...dto, calculation: 'PERCENTAGE' }, 'admin-1'),
+      ).rejects.toMatchObject({
+        response: { message: 'ONLY_FIXED_POINTS_SUPPORTED' },
+      });
+    });
+
+    it('requires a positive fixedUnits value', async () => {
+      await expect(
+        service.createRewardRule({ ...dto, fixedUnits: 0 }, 'admin-1'),
+      ).rejects.toThrow(/fixedUnits must be greater than zero/);
     });
   });
 

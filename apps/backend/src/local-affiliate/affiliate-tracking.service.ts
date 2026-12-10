@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Request } from 'express';
 import { PrismaService } from '../prisma/prisma.service';
 import { AffiliateCatalogueService } from './affiliate-catalogue.service';
+import { AffiliateRewardService } from './affiliate-reward.service';
 import { hashIp } from './local-affiliate.util';
 
 export interface ResolvedClick {
@@ -28,6 +29,7 @@ export class AffiliateTrackingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly catalogue: AffiliateCatalogueService,
+    private readonly rewards: AffiliateRewardService,
   ) {}
 
   /**
@@ -67,7 +69,7 @@ export class AffiliateTrackingService {
     // Click persistence is best-effort. A failure must not block the visitor.
     try {
       const now = new Date();
-      await this.prisma.affiliateClick.create({
+      const click = await this.prisma.affiliateClick.create({
         data: {
           trackingLinkId: link.id,
           occurredAt: now,
@@ -92,6 +94,25 @@ export class AffiliateTrackingService {
           data: { firstClickAt: now },
         })
         .catch(() => undefined);
+
+      // Reward the click when the offer is explicitly wired to a LINK_CLICK
+      // rule. This must never delay or fail the redirect.
+      await this.rewards
+        .awardLinkClick({
+          localAffiliateId: link.localAffiliateId,
+          trackingLinkId: link.id,
+          offerId: link.offerId,
+          clickId: click.id,
+          campaignId: link.campaignId,
+          occurredAt: now,
+        })
+        .catch((error) => {
+          this.logger.warn(
+            `Click reward could not be applied for ${code}: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        });
     } catch (error) {
       this.logger.warn(
         `Click could not be recorded for ${code}: ${

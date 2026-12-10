@@ -43,20 +43,35 @@ export default function PublicAffiliatePage() {
                 <Link
                   key={offer.slug}
                   to={`/offers/${offer.slug}?aff=${encodeURIComponent(affiliateCode)}`}
-                  className="flex flex-col rounded-xl border border-slate-200 bg-white p-4 hover:border-orange-300"
+                  className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white hover:border-orange-300"
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <h2 className="text-sm font-semibold text-slate-900">{offer.title}</h2>
-                    <Gift className="h-4 w-4 shrink-0 text-orange-500" />
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-slate-500">
-                    {offer.type === 'INTERNAL' ? 'MCOM Mall' : 'External offer'}
-                  </p>
-                  {offer.customerBenefit?.label ? (
-                    <p className="mt-2 text-xs font-medium text-emerald-700">
-                      {String(offer.customerBenefit.label)}
-                    </p>
+                  {offer.imageUrl ? (
+                    <img
+                      src={offer.imageUrl}
+                      alt=""
+                      loading="lazy"
+                      className="aspect-[16/9] w-full object-cover"
+                    />
                   ) : null}
+                  <div className="flex flex-1 flex-col p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <h2 className="text-sm font-semibold text-slate-900">{offer.title}</h2>
+                      <Gift className="h-4 w-4 shrink-0 text-orange-500" />
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      {offer.subtitle || (offer.type === 'INTERNAL' ? 'MCOM Mall' : 'External offer')}
+                    </p>
+                    {offer.customerBenefit?.label ? (
+                      <p className="mt-2 text-xs font-medium text-emerald-700">
+                        {String(offer.customerBenefit.label)}
+                      </p>
+                    ) : null}
+                    {offer.description ? (
+                      <p className="mt-1.5 line-clamp-3 text-xs leading-snug text-slate-600">
+                        {offer.description}
+                      </p>
+                    ) : null}
+                  </div>
                 </Link>
               ))}
             </div>

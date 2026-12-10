@@ -21,6 +21,8 @@ describe('AffiliateTrackingService', () => {
     ),
   } as any;
 
+  const rewards = { awardLinkClick: jest.fn().mockResolvedValue(null) } as any;
+
   let service: AffiliateTrackingService;
 
   const activeLink = {
@@ -38,9 +40,9 @@ describe('AffiliateTrackingService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    service = new AffiliateTrackingService(prisma, catalogue);
+    service = new AffiliateTrackingService(prisma, catalogue, rewards);
     prisma.affiliateTrackingLink.findUnique.mockResolvedValue(activeLink);
-    prisma.affiliateClick.create.mockResolvedValue({});
+    prisma.affiliateClick.create.mockResolvedValue({ id: 'click-1' });
     prisma.affiliateTrackingLink.update.mockResolvedValue({});
     prisma.localAffiliateProfile.updateMany.mockResolvedValue({ count: 1 });
   });

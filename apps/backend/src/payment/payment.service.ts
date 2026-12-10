@@ -430,6 +430,11 @@ export class PaymentService {
       couponCode,
       userId,
     );
+    if (quote.finalAmount === 0) {
+      throw new BadRequestException(
+        'This coupon covers the full amount. Choose MCOM Wallet to activate it for £0.',
+      );
+    }
     const amountPence = Math.round(quote.finalAmount * 100);
 
     // One charge per step: outright, or a single instalment (access extends per payment).
@@ -715,6 +720,11 @@ export class PaymentService {
       couponCode,
       userId,
     );
+    if (quote.finalAmount === 0) {
+      throw new BadRequestException(
+        'This coupon covers the full amount. Choose MCOM Wallet to activate it for £0.',
+      );
+    }
     const planSlug = plan === MembershipPaymentPlan.halfYearly ? 'halfYearly' : plan;
     const customIdParts = [businessId, level, tier, billing];
     if (plan !== MembershipPaymentPlan.full || quote.coupon) {
@@ -1066,9 +1076,10 @@ export class PaymentService {
     );
     // The wallet is GBP, so the amount charged is the quoted GBP amount.
     const walletCredits = quote.finalAmount;
-    if (!(walletCredits > 0)) {
+    if (walletCredits < 0) {
       throw new BadRequestException('This plan has no payable amount.');
     }
+    const isFreeCheckout = walletCredits === 0;
 
     let redemptionId: string | undefined;
     if (couponCode) {
@@ -1085,33 +1096,36 @@ export class PaymentService {
       redemptionId = reservation.redemptionId;
     }
 
-    let walletReceipt: Awaited<ReturnType<WalletService['debitWallet']>>;
-    try {
-      walletReceipt = await this.walletService.debitWallet(
-        MCOM_WALLET_PARTNER as any,
-        {
-          userId,
-          amount: walletCredits,
-          category: 'SUBSCRIPTION' as any,
-          description: `MCOM Membership — ${quote.planName} (${quote.tier}, ${billing})`,
-          reference: providerPaymentId,
-          metadata: {
-            level,
-            tier,
-            billing,
-            paymentPlan,
-            businessId,
-            couponCode: couponCode ?? null,
-            providerPaymentId,
-          },
-        } as any,
-        `membership:${key}`,
-      );
-    } catch (err) {
-      if (redemptionId) {
-        await this.couponService.releaseReservation(redemptionId).catch(() => undefined);
+    let walletReceipt: Awaited<ReturnType<WalletService['debitWallet']>> | null =
+      null;
+    if (!isFreeCheckout) {
+      try {
+        walletReceipt = await this.walletService.debitWallet(
+          MCOM_WALLET_PARTNER as any,
+          {
+            userId,
+            amount: walletCredits,
+            category: 'SUBSCRIPTION' as any,
+            description: `MCOM Membership — ${quote.planName} (${quote.tier}, ${billing})`,
+            reference: providerPaymentId,
+            metadata: {
+              level,
+              tier,
+              billing,
+              paymentPlan,
+              businessId,
+              couponCode: couponCode ?? null,
+              providerPaymentId,
+            },
+          } as any,
+          `membership:${key}`,
+        );
+      } catch (err) {
+        if (redemptionId) {
+          await this.couponService.releaseReservation(redemptionId).catch(() => undefined);
+        }
+        throw err;
       }
-      throw err;
     }
 
     try {
@@ -1160,40 +1174,42 @@ export class PaymentService {
           discountAmount: quote.discountAmount,
           finalAmount: quote.finalAmount,
           currency: 'GBP' as const,
-          walletDebited: walletReceipt.amount,
-          walletCurrency: walletReceipt.currency,
-          walletTransactionId: walletReceipt.transactionId,
+          walletDebited: walletReceipt?.amount ?? 0,
+          walletCurrency: walletReceipt?.currency ?? 'GBP',
+          walletTransactionId: walletReceipt?.transactionId ?? null,
           autoRenew: autoRenewEnabled,
         },
       };
     } catch (err) {
       // The wallet was already debited but activation failed. Refund with a
       // deterministic key so retries cannot double-refund.
-      await this.walletService
-        .creditWallet(
-          MCOM_WALLET_PARTNER as any,
-          {
-            userId,
-            amount: walletReceipt.amount,
-            category: 'REFUND' as any,
-            description: `Refund — MCOM Membership ${quote.planName}`,
-            reference: providerPaymentId,
-            metadata: {
-              level,
-              tier,
-              billing,
-              businessId,
-              providerPaymentId,
-              reason: 'membership_activation_failed',
-            },
-          } as any,
-          `membership-refund:${key}`,
-        )
-        .catch((refundErr: any) => {
-          this.logger.error(
-            `Wallet refund failed for ${providerPaymentId}: ${refundErr?.message ?? refundErr}`,
-          );
-        });
+      if (walletReceipt) {
+        await this.walletService
+          .creditWallet(
+            MCOM_WALLET_PARTNER as any,
+            {
+              userId,
+              amount: walletReceipt.amount,
+              category: 'REFUND' as any,
+              description: `Refund — MCOM Membership ${quote.planName}`,
+              reference: providerPaymentId,
+              metadata: {
+                level,
+                tier,
+                billing,
+                businessId,
+                providerPaymentId,
+                reason: 'membership_activation_failed',
+              },
+            } as any,
+            `membership-refund:${key}`,
+          )
+          .catch((refundErr: any) => {
+            this.logger.error(
+              `Wallet refund failed for ${providerPaymentId}: ${refundErr?.message ?? refundErr}`,
+            );
+          });
+      }
       if (redemptionId) {
         await this.couponService.releaseReservation(redemptionId).catch(() => undefined);
       }
@@ -1328,6 +1344,11 @@ export class PaymentService {
     }
 
     const quote = await this.accessService.resolveQuote(accessPlanId, couponCode, userId);
+    if (quote.finalAmount === 0) {
+      throw new BadRequestException(
+        'This coupon covers the full amount. Choose MCOM Wallet to activate it for £0.',
+      );
+    }
     const paymentIntent = await this.stripe.paymentIntents.create({
       amount: Math.round(quote.finalAmount * 100),
       currency: 'gbp',
@@ -1637,6 +1658,11 @@ export class PaymentService {
       throw new BadRequestException('A signed-in user is required to use a coupon.');
     }
     const quote = await this.accessService.resolveQuote(accessPlanId, couponCode, userId);
+    if (quote.finalAmount === 0) {
+      throw new BadRequestException(
+        'This coupon covers the full amount. Choose MCOM Wallet to activate it for £0.',
+      );
+    }
 
     const customIdParts = ['ACCESS', businessId, quote.accessPlan.id];
     if (quote.coupon || entitlementChoice) {

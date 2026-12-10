@@ -3753,6 +3753,24 @@ enum AffiliateEligibilityScope {
   AFFILIATE_STATUS
 }
 
+/// How an affiliate redeems their points.
+///   EXTERNAL_LINK      — a link plus step-by-step instructions (no code).
+///   COUPON_CODE        — a single-use CHS coupon code generated on demand.
+///   ACCESS_PASS_CODE   — an access-pass code generated on demand.
+///   DISCOUNT_LINK      — a coupon code plus a link to the purchase page.
+enum AffiliateRedemptionFulfillment {
+  EXTERNAL_LINK
+  COUPON_CODE
+  ACCESS_PASS_CODE
+  DISCOUNT_LINK
+}
+
+/// The CHS product a redemption offer discounts or grants.
+enum AffiliateRedemptionProduct {
+  MEMBERSHIP
+  ACCESS_PASS
+}
+
 /// The affiliate identity. One per User — never a second CHS account.
 model LocalAffiliateProfile {
   id                String               @id @default(cuid())
@@ -3875,6 +3893,56 @@ model AffiliateOffer {
   @@index([categoryId])
   @@index([businessId])
   @@map("affiliate_offers")
+}
+
+/// Something an affiliate can spend their points on. Distinct from
+/// AffiliateOffer (which is promoted to earn points): this is the reward
+/// catalogue the affiliate redeems points against.
+model AffiliateRedemptionOffer {
+  id              String                           @id @default(cuid())
+  slug            String                           @unique
+  title           String
+  subtitle        String?
+  description     String?                          @db.Text
+  imageUrl        String?                          @map("image_url")
+  /// Whole points required to redeem this offer.
+  pointsCost      Int                              @map("points_cost")
+  fulfillmentType AffiliateRedemptionFulfillment   @map("fulfillment_type")
+
+  /// For EXTERNAL_LINK and DISCOUNT_LINK: where the affiliate lands.
+  destinationUrl String? @map("destination_url") @db.Text
+  /// Legacy free-text instructions. Generated from instructionSteps for new
+  /// offers so old readers keep working.
+  instructions   String? @db.Text
+  /// Structured step-by-step claim instructions: [{ title, description }].
+  instructionSteps Json? @map("instruction_steps")
+
+  /// For COUPON_CODE, ACCESS_PASS_CODE and DISCOUNT_LINK.
+  productType        AffiliateRedemptionProduct? @map("product_type")
+  membershipPlanId   String?                     @map("membership_plan_id")
+  accessPlanId       String?                     @map("access_plan_id")
+  /// 1–100. A 0% discount is meaningless and rejected. 100% is allowed.
+  discountPercent    Int?                        @map("discount_percent")
+  /// Optional prefix for generated codes, e.g. "LAF".
+  codePrefix         String?                     @map("code_prefix")
+
+  /// Optional caps. Null = unlimited.
+  perAffiliateLimit   Int? @map("per_affiliate_limit")
+  totalRedemptionLimit Int? @map("total_redemption_limit")
+  redemptionCount     Int  @default(0) @map("redemption_count")
+
+  status      AffiliateOfferStatus @default(DRAFT)
+  startsAt    DateTime?            @map("starts_at")
+  endsAt      DateTime?            @map("ends_at")
+  createdByUserId String?          @map("created_by_user_id")
+  createdAt   DateTime             @default(now()) @map("created_at")
+  updatedAt   DateTime             @updatedAt @map("updated_at")
+
+  redemptions AffiliateRewardRedemption[]
+
+  @@index([status, startsAt, endsAt])
+  @@index([fulfillmentType])
+  @@map("affiliate_redemption_offers")
 }
 
 /// Time-boxed grouping of offers with shared rules, budget and eligibility.
@@ -4115,10 +4183,17 @@ model AffiliateRewardRedemption {
   id                  String                @id @default(cuid())
   localAffiliateId    String                @map("local_affiliate_id")
   localAffiliate      LocalAffiliateProfile @relation(fields: [localAffiliateId], references: [id], onDelete: Cascade)
+  offerId             String?               @map("offer_id")
+  offer               AffiliateRedemptionOffer? @relation(fields: [offerId], references: [id], onDelete: SetNull)
   rewardType          AffiliateRewardType   @map("reward_type")
   unit                AffiliateRewardUnit   @default(POINTS)
   unitsSpent          Decimal               @map("units_spent") @db.Decimal(18, 4)
   status              String                @default("PENDING")
+  /// Fulfilment snapshot — survives later edits to the offer.
+  code                String?
+  redemptionUrl       String?               @map("redemption_url") @db.Text
+  instructions        String?               @db.Text
+  instructionSteps    Json?                 @map("instruction_steps")
   voucherId           String?               @map("voucher_id")
   walletTransactionId String?               @map("wallet_transaction_id")
   allocation          Json?
@@ -4126,6 +4201,7 @@ model AffiliateRewardRedemption {
   fulfilledAt         DateTime?             @map("fulfilled_at")
 
   @@index([localAffiliateId, createdAt(sort: Desc)])
+  @@index([offerId, createdAt(sort: Desc)])
   @@map("affiliate_reward_redemptions")
 }
 

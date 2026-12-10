@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   GoneException,
@@ -8,6 +9,9 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
+  AffiliateOfferStatus,
+  AffiliateRedemptionFulfillment,
+  AffiliateRedemptionProduct,
   AffiliateRedemptionStatus,
   AffiliateVoucherStatus,
   Prisma,
@@ -15,13 +19,24 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AffiliateConversionService } from './affiliate-conversion.service';
 import { AffiliateRewardService } from './affiliate-reward.service';
+import { AccessService } from '../access/access.service';
 import {
+  appendQueryParam,
   generateVoucherCode,
   hashIp,
   identityKey,
+  isHttpUrl,
+  uniqueSlug,
 } from './local-affiliate.util';
 import { IssueVoucherDto } from './dto/affiliate-admin.dto';
 import { ValidateVoucherDto } from './dto/affiliate-redemption.dto';
+import {
+  CreateRedemptionOfferDto,
+  RewardRedemptionQueryDto,
+  RedemptionOfferQueryDto,
+  UpdateRedemptionOfferDto,
+} from './dto/affiliate-redemption-offer.dto';
+import * as crypto from 'crypto';
 
 export interface RedemptionActor {
   /** JWT-authenticated user, if any. */
@@ -48,6 +63,7 @@ export class AffiliateRedemptionService {
     private readonly prisma: PrismaService,
     private readonly conversions: AffiliateConversionService,
     private readonly rewards: AffiliateRewardService,
+    private readonly access: AccessService,
   ) {}
 
   // ── Issuance ───────────────────────────────────────────────────────────
@@ -494,6 +510,237 @@ export class AffiliateRedemptionService {
     };
   }
 
+  // ── Redemption offers (admin + affiliate catalogue) ────────────────────
+
+  async listOffersAdmin(query: RedemptionOfferQueryDto) {
+    const page = query.page ?? 1;
+    const limit = Math.min(query.limit ?? 20, 100);
+    const where: Prisma.AffiliateRedemptionOfferWhereInput = {
+      ...(query.status
+        ? { status: query.status as AffiliateOfferStatus }
+        : {}),
+      ...(query.fulfillmentType ? { fulfillmentType: query.fulfillmentType } : {}),
+      ...(query.search
+        ? { title: { contains: query.search, mode: 'insensitive' } }
+        : {}),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.affiliateRedemptionOffer.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+        include: { _count: { select: { redemptions: true } } },
+      }),
+      this.prisma.affiliateRedemptionOffer.count({ where }),
+    ]);
+    return {
+      success: true,
+      data: items,
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    };
+  }
+
+  async getOfferAdmin(id: string) {
+    const offer = await this.prisma.affiliateRedemptionOffer.findUnique({
+      where: { id },
+      include: { _count: { select: { redemptions: true } } },
+    });
+    if (!offer) throw new NotFoundException('Redemption offer not found');
+    return { success: true, data: offer };
+  }
+
+  async createOffer(dto: CreateRedemptionOfferDto, adminUserId: string) {
+    this.validateOfferShape(dto);
+    await this.assertPlanReferences(dto);
+
+    const steps = this.serializeInstructionSteps(dto.instructionSteps);
+
+    const created = await this.prisma.affiliateRedemptionOffer.create({
+      data: {
+        slug: uniqueSlug(dto.title, 'redemption-offer'),
+        title: dto.title,
+        subtitle: dto.subtitle ?? null,
+        description: dto.description ?? null,
+        imageUrl: dto.imageUrl ?? null,
+        pointsCost: dto.pointsCost,
+        fulfillmentType: dto.fulfillmentType,
+        destinationUrl: dto.destinationUrl ?? null,
+        instructions:
+          dto.instructionSteps !== undefined ? steps.text : dto.instructions ?? null,
+        instructionSteps: steps.json,
+        productType:
+          dto.productType ??
+          (dto.fulfillmentType === AffiliateRedemptionFulfillment.ACCESS_PASS_CODE
+            ? AffiliateRedemptionProduct.ACCESS_PASS
+            : null),
+        membershipPlanId: dto.membershipPlanId ?? null,
+        accessPlanId: dto.accessPlanId ?? null,
+        discountPercent: dto.discountPercent ?? null,
+        codePrefix: dto.codePrefix?.trim().toUpperCase() || null,
+        perAffiliateLimit: dto.perAffiliateLimit ?? null,
+        totalRedemptionLimit: dto.totalRedemptionLimit ?? null,
+        status: dto.status ?? AffiliateOfferStatus.DRAFT,
+        startsAt: dto.startsAt ? new Date(dto.startsAt) : null,
+        endsAt: dto.endsAt ? new Date(dto.endsAt) : null,
+        createdByUserId: adminUserId,
+      },
+    });
+
+    return { success: true, data: created };
+  }
+
+  async updateOffer(id: string, dto: UpdateRedemptionOfferDto) {
+    const offer = await this.prisma.affiliateRedemptionOffer.findUnique({
+      where: { id },
+    });
+    if (!offer) throw new NotFoundException('Redemption offer not found');
+
+    const merged = {
+      fulfillmentType: dto.fulfillmentType ?? offer.fulfillmentType,
+      destinationUrl:
+        dto.destinationUrl !== undefined ? dto.destinationUrl : offer.destinationUrl,
+      accessPlanId:
+        dto.accessPlanId !== undefined ? dto.accessPlanId : offer.accessPlanId,
+      productType: dto.productType ?? offer.productType,
+      discountPercent:
+        dto.discountPercent !== undefined
+          ? dto.discountPercent
+          : offer.discountPercent,
+    };
+    this.validateOfferShape(merged);
+    await this.assertPlanReferences({
+      membershipPlanId:
+        dto.membershipPlanId !== undefined
+          ? dto.membershipPlanId
+          : offer.membershipPlanId,
+      accessPlanId: merged.accessPlanId,
+    });
+
+    let instructionPatch: Prisma.AffiliateRedemptionOfferUpdateInput = {};
+    if (dto.instructionSteps !== undefined) {
+      const steps = this.serializeInstructionSteps(dto.instructionSteps);
+      instructionPatch = {
+        instructionSteps: steps.json,
+        instructions: steps.text,
+      };
+    } else if (dto.instructions !== undefined) {
+      instructionPatch = { instructions: dto.instructions };
+    }
+
+    const updated = await this.prisma.affiliateRedemptionOffer.update({
+      where: { id },
+      data: {
+        ...(dto.title !== undefined ? { title: dto.title } : {}),
+        ...(dto.subtitle !== undefined ? { subtitle: dto.subtitle } : {}),
+        ...(dto.description !== undefined ? { description: dto.description } : {}),
+        ...(dto.imageUrl !== undefined ? { imageUrl: dto.imageUrl } : {}),
+        ...(dto.pointsCost !== undefined ? { pointsCost: dto.pointsCost } : {}),
+        ...(dto.fulfillmentType !== undefined
+          ? { fulfillmentType: dto.fulfillmentType }
+          : {}),
+        ...(dto.destinationUrl !== undefined
+          ? { destinationUrl: dto.destinationUrl }
+          : {}),
+        ...instructionPatch,
+        ...(dto.productType !== undefined ? { productType: dto.productType } : {}),
+        ...(dto.membershipPlanId !== undefined
+          ? { membershipPlanId: dto.membershipPlanId }
+          : {}),
+        ...(dto.accessPlanId !== undefined ? { accessPlanId: dto.accessPlanId } : {}),
+        ...(dto.discountPercent !== undefined
+          ? { discountPercent: dto.discountPercent }
+          : {}),
+        ...(dto.codePrefix !== undefined
+          ? { codePrefix: dto.codePrefix?.trim().toUpperCase() || null }
+          : {}),
+        ...(dto.perAffiliateLimit !== undefined
+          ? { perAffiliateLimit: dto.perAffiliateLimit }
+          : {}),
+        ...(dto.totalRedemptionLimit !== undefined
+          ? { totalRedemptionLimit: dto.totalRedemptionLimit }
+          : {}),
+        ...(dto.status !== undefined ? { status: dto.status } : {}),
+        ...(dto.startsAt !== undefined
+          ? { startsAt: dto.startsAt ? new Date(dto.startsAt) : null }
+          : {}),
+        ...(dto.endsAt !== undefined
+          ? { endsAt: dto.endsAt ? new Date(dto.endsAt) : null }
+          : {}),
+      },
+    });
+
+    return { success: true, data: updated };
+  }
+
+  async setOfferStatus(id: string, status: AffiliateOfferStatus) {
+    const offer = await this.prisma.affiliateRedemptionOffer.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!offer) throw new NotFoundException('Redemption offer not found');
+    const updated = await this.prisma.affiliateRedemptionOffer.update({
+      where: { id },
+      data: { status },
+    });
+    return { success: true, data: updated };
+  }
+
+  /** Active offers an affiliate can redeem, annotated with their own usage. */
+  async listAvailableOffers(localAffiliateId: string) {
+    const now = new Date();
+    const offers = await this.prisma.affiliateRedemptionOffer.findMany({
+      where: {
+        status: AffiliateOfferStatus.ACTIVE,
+        AND: [
+          { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+          { OR: [{ endsAt: null }, { endsAt: { gte: now } }] },
+        ],
+      },
+      orderBy: [{ pointsCost: 'asc' }, { createdAt: 'desc' }],
+    });
+
+    const counts = await this.prisma.affiliateRewardRedemption.groupBy({
+      by: ['offerId'],
+      where: {
+        localAffiliateId,
+        offerId: { in: offers.map((o) => o.id) },
+        status: { notIn: ['FAILED', 'CANCELLED'] },
+      },
+      _count: { _all: true },
+    });
+    const usedByMe = new Map(
+      counts.map((row) => [row.offerId, row._count._all]),
+    );
+
+    return {
+      success: true,
+      data: offers.map((offer) => {
+        const mine = usedByMe.get(offer.id) ?? 0;
+        const remainingForMe =
+          offer.perAffiliateLimit === null
+            ? null
+            : Math.max(0, offer.perAffiliateLimit - mine);
+        const totalRemaining =
+          offer.totalRedemptionLimit === null
+            ? null
+            : Math.max(0, offer.totalRedemptionLimit - offer.redemptionCount);
+        return {
+          ...offer,
+          redeemedByMe: mine,
+          remainingForMe,
+          totalRemaining,
+          available:
+            (remainingForMe === null || remainingForMe > 0) &&
+            (totalRemaining === null || totalRemaining > 0),
+        };
+      }),
+    };
+  }
+
   /** The affiliate's own reward redemptions (what they spent). */
   async listOwnRedemptions(
     localAffiliateId: string,
@@ -507,6 +754,17 @@ export class AffiliateRedemptionService {
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * limit,
         take: limit,
+        include: {
+          offer: {
+            select: {
+              id: true,
+              title: true,
+              imageUrl: true,
+              fulfillmentType: true,
+              pointsCost: true,
+            },
+          },
+        },
       }),
       this.prisma.affiliateRewardRedemption.count({
         where: { localAffiliateId },
@@ -522,76 +780,462 @@ export class AffiliateRedemptionService {
     };
   }
 
-  /** Affiliate-facing redemption of their own reward balance. */  async redeemReward(
-    localAffiliateId: string,
-    input: {
-      rewardType: 'VOUCHER' | 'POINTS';
-      units: number;
-      offerId?: string;
-    },
-  ) {
-    const offer = input.offerId
-      ? await this.prisma.affiliateOffer.findUnique({
-          where: { id: input.offerId },
-          select: { id: true, status: true },
-        })
-      : await this.prisma.affiliateOffer.findFirst({
-          where: { status: 'ACTIVE', redemptionMethod: 'PLATFORM_CODE' },
-          orderBy: { createdAt: 'desc' },
-          select: { id: true, status: true },
-        });
+  /** Admin view: every points-for-offer redemption, newest first. */
+  async listRewardRedemptions(query: RewardRedemptionQueryDto) {
+    const page = query.page ?? 1;
+    const limit = Math.min(query.limit ?? 20, 100);
+    const where: Prisma.AffiliateRewardRedemptionWhereInput = {
+      ...(query.offerId ? { offerId: query.offerId } : {}),
+      ...(query.localAffiliateId
+        ? { localAffiliateId: query.localAffiliateId }
+        : {}),
+      ...(query.status ? { status: query.status } : {}),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.affiliateRewardRedemption.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+        include: {
+          offer: {
+            select: {
+              id: true,
+              title: true,
+              fulfillmentType: true,
+              pointsCost: true,
+            },
+          },
+          localAffiliate: {
+            select: {
+              id: true,
+              affiliateCode: true,
+              displayName: true,
+              user: { select: { email: true, firstName: true, lastName: true } },
+            },
+          },
+        },
+      }),
+      this.prisma.affiliateRewardRedemption.count({ where }),
+    ]);
+    return {
+      success: true,
+      data: items,
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    };
+  }
 
-    if (!offer) {
+  /** Affiliate-facing redemption of points for a redemption offer. */
+  async redeemOffer(localAffiliateId: string, input: { offerId: string }) {
+    const offer = await this.prisma.affiliateRedemptionOffer.findUnique({
+      where: { id: input.offerId },
+    });
+    if (!offer || offer.status !== AffiliateOfferStatus.ACTIVE) {
       throw new UnprocessableEntityException(
-        'No redemption option is available right now.',
+        'This reward offer is not available right now.',
       );
     }
 
-    const debit = await this.rewards.debit(localAffiliateId, 'POINTS', input.units, {
-      description: `Reward redemption — ${input.units} points`,
-      idempotencyKey: `redeem:${localAffiliateId}:${input.units}:${Date.now()}`,
-      metadata: { offerId: offer.id },
+    const now = new Date();
+    if (offer.startsAt && offer.startsAt > now) {
+      throw new UnprocessableEntityException('This reward offer has not started yet.');
+    }
+    if (offer.endsAt && offer.endsAt < now) {
+      throw new UnprocessableEntityException('This reward offer has ended.');
+    }
+    if (
+      offer.totalRedemptionLimit !== null &&
+      offer.redemptionCount >= offer.totalRedemptionLimit
+    ) {
+      throw new ConflictException({
+        statusCode: 409,
+        message: 'REDEMPTION_OFFER_FULLY_REDEEMED',
+        errors: ['This reward offer has no redemptions left.'],
+      });
+    }
+
+    const profile = await this.prisma.localAffiliateProfile.findUnique({
+      where: { id: localAffiliateId },
+      select: { id: true, userId: true, status: true },
     });
+    if (!profile) throw new NotFoundException('Affiliate profile not found');
+    if (profile.status !== 'ACTIVE') {
+      throw new ForbiddenException('Only active affiliates can redeem rewards.');
+    }
 
-    const voucher = await this.issueVoucher(
-      {
-        offerId: offer.id,
-        benefit: {
-          type: 'POINTS_REDEMPTION',
-          points: input.units,
-          label: `${input.units} point reward voucher`,
+    if (offer.perAffiliateLimit !== null) {
+      const usedByMe = await this.prisma.affiliateRewardRedemption.count({
+        where: {
+          localAffiliateId,
+          offerId: offer.id,
+          status: { notIn: ['FAILED', 'CANCELLED'] },
         },
-        maxUses: 1,
-        maxUsesPerCustomer: 1,
-      },
-      { localAffiliateId },
-    );
+      });
+      if (usedByMe >= offer.perAffiliateLimit) {
+        throw new ConflictException({
+          statusCode: 409,
+          message: 'REDEMPTION_LIMIT_REACHED',
+          errors: ['You have already redeemed this reward the maximum number of times.'],
+        });
+      }
+    }
 
-    const redemption = await this.prisma.affiliateRewardRedemption.create({
+    const balances = await this.rewards.getBalances(localAffiliateId, 'POINTS');
+    if (balances.available < offer.pointsCost) {
+      throw new UnprocessableEntityException({
+        statusCode: 422,
+        message: 'INSUFFICIENT_REWARD_BALANCE',
+        errors: [
+          `This reward costs ${offer.pointsCost} points; you have ${balances.available} available.`,
+        ],
+      });
+    }
+
+    // Pre-allocate the id so access-pass issuance can use it as the
+    // idempotency key (`sourceApp` + `externalRef`).
+    const redemptionId = crypto.randomUUID();
+    await this.prisma.affiliateRewardRedemption.create({
       data: {
+        id: redemptionId,
         localAffiliateId,
-        rewardType: input.rewardType === 'VOUCHER' ? 'VOUCHER' : 'POINTS',
+        offerId: offer.id,
+        rewardType: 'POINTS',
         unit: 'POINTS',
-        unitsSpent: new Prisma.Decimal(input.units),
-        status: 'FULFILLED',
-        voucherId: voucher.data.id,
-        allocation: {
-          ledgerId: debit.ledgerId,
-          balanceAfter: debit.balanceAfter,
-        },
-        fulfilledAt: new Date(),
+        unitsSpent: new Prisma.Decimal(offer.pointsCost),
+        status: 'PENDING',
       },
     });
+
+    let fulfillment: { code: string | null; redemptionUrl: string | null } | null =
+      null;
+    try {
+      fulfillment = await this.fulfillOffer(offer, redemptionId, profile.userId);
+
+      const debit = await this.rewards.debit(
+        localAffiliateId,
+        'POINTS',
+        offer.pointsCost,
+        {
+          description: `Redeemed ${offer.pointsCost} points — ${offer.title}`,
+          idempotencyKey: `redeem-offer:${redemptionId}`,
+          metadata: { offerId: offer.id, fulfillmentType: offer.fulfillmentType },
+        },
+      );
+
+      const redeemedAt = new Date();
+      const updated = await this.prisma.affiliateRewardRedemption.update({
+        where: { id: redemptionId },
+        data: {
+          status: 'FULFILLED',
+          code: fulfillment.code,
+          redemptionUrl: fulfillment.redemptionUrl,
+          instructions: offer.instructions,
+          instructionSteps: offer.instructionSteps
+            ? (offer.instructionSteps as Prisma.InputJsonValue)
+            : Prisma.DbNull,
+          allocation: {
+            ledgerId: debit.ledgerId,
+            balanceAfter: debit.balanceAfter,
+          },
+          fulfilledAt: redeemedAt,
+        },
+      });
+
+      await this.prisma.affiliateRedemptionOffer
+        .update({
+          where: { id: offer.id },
+          data: { redemptionCount: { increment: 1 } },
+        })
+        .catch(() => undefined);
+
+      return {
+        success: true,
+        data: {
+          redemptionId,
+          offerId: offer.id,
+          offerTitle: offer.title,
+          fulfillmentType: offer.fulfillmentType,
+          code: fulfillment.code,
+          redemptionUrl: fulfillment.redemptionUrl,
+          instructions: updated.instructions,
+          instructionSteps: updated.instructionSteps ?? null,
+          pointsSpent: offer.pointsCost,
+          balanceAfter: debit.balanceAfter,
+          redeemedAt,
+        },
+      };
+    } catch (error) {
+      // Never leave a half-issued coupon or access code behind.
+      await this.cleanupFulfillment(redemptionId);
+      await this.prisma.affiliateRewardRedemption
+        .delete({ where: { id: redemptionId } })
+        .catch(async () => {
+          await this.prisma.affiliateRewardRedemption
+            .update({
+              where: { id: redemptionId },
+              data: {
+                status: 'FAILED',
+                allocation: {
+                  error: error instanceof Error ? error.message : String(error),
+                },
+              },
+            })
+            .catch(() => undefined);
+        });
+      throw error;
+    }
+  }
+
+  // ── Fulfilment helpers ─────────────────────────────────────────────────
+
+  /**
+   * Stores the structured steps and regenerates the legacy text field so old
+   * readers and notifications keep working.
+   */
+  private serializeInstructionSteps(
+    steps?: Array<{ title: string; description?: string | null }> | null,
+  ): { json: Prisma.InputJsonValue | typeof Prisma.DbNull; text: string | null } {
+    const cleaned = (steps ?? [])
+      .map((step) => ({
+        title: step.title.trim(),
+        description: step.description?.trim() || null,
+      }))
+      .filter((step) => step.title.length > 0);
+
+    if (cleaned.length === 0) {
+      return { json: Prisma.DbNull, text: null };
+    }
 
     return {
-      success: true,
-      data: {
-        redemptionId: redemption.id,
-        voucherCode: voucher.data.code,
-        unitsSpent: input.units,
-        balanceAfter: debit.balanceAfter,
-        offerId: offer.id,
-      },
+      json: cleaned as Prisma.InputJsonValue,
+      text: cleaned
+        .map(
+          (step, index) =>
+            `${index + 1}. ${step.title}${
+              step.description ? `\n   ${step.description}` : ''
+            }`,
+        )
+        .join('\n'),
     };
+  }
+
+  private validateOfferShape(input: {
+    fulfillmentType: AffiliateRedemptionFulfillment;
+    destinationUrl?: string | null;
+    accessPlanId?: string | null;
+    productType?: AffiliateRedemptionProduct | null;
+    discountPercent?: number | null;
+  }) {
+    const type = input.fulfillmentType;
+    const destinationUrl = input.destinationUrl ?? null;
+
+    if (
+      (type === AffiliateRedemptionFulfillment.EXTERNAL_LINK ||
+        type === AffiliateRedemptionFulfillment.DISCOUNT_LINK) &&
+      !destinationUrl
+    ) {
+      throw new BadRequestException('destinationUrl is required for this fulfilment type');
+    }
+    if (destinationUrl && !isHttpUrl(destinationUrl)) {
+      throw new BadRequestException('destinationUrl must be an absolute http(s) URL');
+    }
+
+    if (
+      type === AffiliateRedemptionFulfillment.ACCESS_PASS_CODE &&
+      !input.accessPlanId
+    ) {
+      throw new BadRequestException('accessPlanId is required for an access-pass code');
+    }
+
+    if (
+      type === AffiliateRedemptionFulfillment.COUPON_CODE ||
+      type === AffiliateRedemptionFulfillment.DISCOUNT_LINK
+    ) {
+      if (!input.productType) {
+        throw new BadRequestException(
+          'productType is required for coupon and discount rewards',
+        );
+      }
+      if (input.discountPercent === null || input.discountPercent === undefined) {
+        throw new BadRequestException(
+          'discountPercent is required for coupon and discount rewards',
+        );
+      }
+    }
+
+    if (
+      input.discountPercent !== null &&
+      input.discountPercent !== undefined &&
+      (input.discountPercent < 1 || input.discountPercent > 100)
+    ) {
+      throw new BadRequestException(
+        'discountPercent must be between 1 and 100. A 0% discount is not allowed.',
+      );
+    }
+  }
+
+  private async assertPlanReferences(input: {
+    membershipPlanId?: string | null;
+    accessPlanId?: string | null;
+  }) {
+    if (input.membershipPlanId) {
+      const plan = await this.prisma.membershipPlan.findUnique({
+        where: { id: input.membershipPlanId },
+        select: { id: true },
+      });
+      if (!plan) throw new BadRequestException('Membership plan not found');
+    }
+    if (input.accessPlanId) {
+      const plan = await this.prisma.accessPlan.findUnique({
+        where: { id: input.accessPlanId },
+        select: { id: true },
+      });
+      if (!plan) throw new BadRequestException('Access plan not found');
+    }
+  }
+
+  private async fulfillOffer(
+    offer: {
+      id: string;
+      title: string;
+      fulfillmentType: AffiliateRedemptionFulfillment;
+      destinationUrl: string | null;
+      accessPlanId: string | null;
+      membershipPlanId: string | null;
+      productType: AffiliateRedemptionProduct | null;
+      discountPercent: number | null;
+      codePrefix: string | null;
+    },
+    redemptionId: string,
+    userId: string,
+  ): Promise<{ code: string | null; redemptionUrl: string | null }> {
+    switch (offer.fulfillmentType) {
+      case AffiliateRedemptionFulfillment.EXTERNAL_LINK:
+        return { code: null, redemptionUrl: offer.destinationUrl };
+
+      case AffiliateRedemptionFulfillment.COUPON_CODE:
+      case AffiliateRedemptionFulfillment.DISCOUNT_LINK: {
+        const code = await this.allocateRewardCode(offer.codePrefix);
+        await this.createRewardCoupon(offer, redemptionId, userId, code);
+        const redemptionUrl =
+          offer.fulfillmentType === AffiliateRedemptionFulfillment.DISCOUNT_LINK &&
+          offer.destinationUrl
+            ? appendQueryParam(offer.destinationUrl, 'coupon', code)
+            : offer.destinationUrl;
+        return { code, redemptionUrl };
+      }
+
+      case AffiliateRedemptionFulfillment.ACCESS_PASS_CODE: {
+        if (!offer.accessPlanId) {
+          throw new BadRequestException('This reward has no access plan configured.');
+        }
+        const result = await this.access.issuePartnerAccessCode({
+          issuanceId: redemptionId,
+          accessPlanId: offer.accessPlanId,
+          mode: 'CODE',
+          sendEmail: false,
+          sourceApp: 'local-affiliate',
+          note: `Local Affiliate reward — ${offer.title}`,
+        });
+        return {
+          code: result.code,
+          redemptionUrl: offer.destinationUrl,
+        };
+      }
+
+      default:
+        throw new BadRequestException('Unsupported fulfilment type');
+    }
+  }
+
+  private async allocateRewardCode(prefix?: string | null): Promise<string> {
+    const cleanPrefix = (prefix ?? '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 12);
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const candidate = `${cleanPrefix ? `${cleanPrefix}-` : ''}${generateVoucherCode()}`
+        .slice(0, 40)
+        .toUpperCase();
+      const clash = await this.prisma.coupon.findUnique({
+        where: { code: candidate },
+        select: { id: true },
+      });
+      if (!clash) return candidate;
+    }
+    throw new Error('Could not allocate a unique reward code');
+  }
+
+  /**
+   * Creates the CHS coupon directly so a 100% discount is representable.
+   * Coupons are locked to the affiliate and single-use.
+   */
+  private async createRewardCoupon(
+    offer: {
+      title: string;
+      membershipPlanId: string | null;
+      accessPlanId: string | null;
+      productType: AffiliateRedemptionProduct | null;
+      discountPercent: number | null;
+    },
+    redemptionId: string,
+    userId: string,
+    code: string,
+  ) {
+    const productType = offer.productType;
+    if (!productType) {
+      throw new BadRequestException('This reward has no product type configured.');
+    }
+    if (offer.discountPercent === null) {
+      throw new BadRequestException('This reward has no discount configured.');
+    }
+
+    const appliesToAllMemberships =
+      productType === AffiliateRedemptionProduct.MEMBERSHIP &&
+      !offer.membershipPlanId;
+    const appliesToAllAccess =
+      productType === AffiliateRedemptionProduct.ACCESS_PASS &&
+      !offer.accessPlanId;
+
+    await this.prisma.coupon.create({
+      data: {
+        code,
+        description: `Local Affiliate reward — ${offer.title}`,
+        discountType: 'PERCENTAGE',
+        discountValue: offer.discountPercent,
+        appliesToAllMemberships,
+        appliesToAllAccess,
+        maxUses: 1,
+        maxUsesPerUser: 1,
+        isActive: true,
+        source: 'ADMIN',
+        sourceApp: 'local-affiliate',
+        externalRef: redemptionId,
+        lockedToUserId: userId,
+        createdByName: 'Local Affiliate programme',
+        ...(offer.membershipPlanId
+          ? { membershipPlans: { create: { planId: offer.membershipPlanId } } }
+          : {}),
+        ...(offer.accessPlanId
+          ? { accessPlans: { create: { accessPlanId: offer.accessPlanId } } }
+          : {}),
+      },
+    });
+  }
+
+  private async cleanupFulfillment(redemptionId: string) {
+    await this.prisma.coupon
+      .deleteMany({
+        where: { sourceApp: 'local-affiliate', externalRef: redemptionId },
+      })
+      .catch(() => undefined);
+    await this.prisma.accessPassCode
+      .deleteMany({
+        where: { sourceApp: 'local-affiliate', externalRef: redemptionId },
+      })
+      .catch(() => undefined);
   }
 }

@@ -117,6 +117,7 @@ export class LocalAffiliatePublicController {
         slug: true,
         title: true,
         subtitle: true,
+        description: true,
         imageUrl: true,
         customerBenefit: true,
         type: true,

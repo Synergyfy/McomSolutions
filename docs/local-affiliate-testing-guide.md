@@ -181,16 +181,18 @@ Sign in at `/admin/login` with your own ADMIN account, then:
 |---|---|
 | `/admin/local-affiliates` | 4 rows. **View** opens a panel with code, status, balances and recent ledger. **Suspend** flips the status. |
 | `/admin/affiliate-offers` | Create form + offers table + campaigns. Approve/Pause work per row. |
-| `/admin/affiliate-rewards` | Rule publisher, rule versions (with "current" badge), conversions table, vouchers. |
+| `/admin/affiliate-rewards` | Link-click rule publisher, rule versions (with "current" badge), conversions, reward offers and redemptions. |
 | `/admin/affiliate-reconciliation` | Totals, provider split, reward-by-status, and 7 queues. |
 
-**The most important admin test — the verifiability gate:**
+**The most important admin test — only link clicks can earn points:**
 
-1. `/admin/affiliate-rewards` → publish a rule: *Qualifying event = approved purchase*, fixed 50 points.
-2. `/admin/affiliate-offers` → provider **Tamina (REDEMPTION_CODE)**, title "Gate test", destination `https://tamina.example.com/x`, pick that rule → **Create offer**.
-3. Expect: **"This provider cannot verify the event this reward rule pays on. A link-only provider can never promise a sale reward."**
+1. `/admin/affiliate-rewards` → publish a rule: *points per click = 2*.
+2. `/admin/affiliate-offers` → edit the traffic-only offer and attach that rule → **Approve**.
+3. Open the affiliate's tracking link in a browser (or curl it): the click redirects and, within a moment, the affiliate's ledger shows `+2 points` with status `AVAILABLE`.
+4. Try to create a rule for another qualifying event (for example `APPROVED_PURCHASE`) → the API returns `ONLY_LINK_CLICK_RULES_SUPPORTED`.
 
-That is the rule from the source model §16, enforced in code — a provider can never promise what it cannot confirm.
+That is the current release rule: every tracked click can pay points, and no
+other event can be configured yet.
 
 **Other admin checks:**
 

@@ -30,30 +30,45 @@ export default function PublicOffersPage() {
               <Link
                 key={offer.id}
                 to={`/offers/${offer.slug}`}
-                className="flex flex-col rounded-xl border border-slate-200 bg-white p-4 hover:border-orange-300"
+                className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white hover:border-orange-300"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <h2 className="text-sm font-semibold text-slate-900">{offer.title}</h2>
-                  <Gift className="h-4 w-4 shrink-0 text-orange-500" />
-                </div>
-                <p className="mt-0.5 text-[11px] text-slate-500">
-                  {offer.source?.label ?? 'Offer'}
-                  {offer.category?.name ? ` · ${offer.category.name}` : ''}
-                </p>
-                {offer.customerBenefit?.label ? (
-                  <p className="mt-2 text-xs font-medium text-emerald-700">
-                    {String(offer.customerBenefit.label)}
-                  </p>
+                {offer.imageUrl ? (
+                  <img
+                    src={offer.imageUrl}
+                    alt=""
+                    loading="lazy"
+                    className="aspect-[16/9] w-full object-cover"
+                  />
                 ) : null}
-                <p className="mt-2 text-xs text-slate-600">
-                  {offer.reward
-                    ? `Earn ${formatPoints(
-                        offer.reward.calculation === 'FIXED'
-                          ? Number(offer.reward.fixedUnits ?? 0)
-                          : 0,
-                      )} ${offer.reward.unit.toLowerCase()}`
-                    : 'Open the offer to see details'}
-                </p>
+                <div className="flex flex-1 flex-col p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-slate-900">{offer.title}</h2>
+                    <Gift className="h-4 w-4 shrink-0 text-orange-500" />
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    {offer.source?.label ?? 'Offer'}
+                    {offer.category?.name ? ` · ${offer.category.name}` : ''}
+                  </p>
+                  {offer.customerBenefit?.label ? (
+                    <p className="mt-2 text-xs font-medium text-emerald-700">
+                      {String(offer.customerBenefit.label)}
+                    </p>
+                  ) : null}
+                  <p className="mt-2 text-xs text-slate-600">
+                    {offer.reward
+                      ? `Earn ${formatPoints(
+                          offer.reward.calculation === 'FIXED'
+                            ? Number(offer.reward.fixedUnits ?? 0)
+                            : 0,
+                        )} ${offer.reward.unit.toLowerCase()}`
+                      : 'Open the offer to see details'}
+                  </p>
+                  {offer.description ? (
+                    <p className="mt-1.5 line-clamp-2 text-[11px] leading-snug text-slate-500">
+                      {String(offer.description)}
+                    </p>
+                  ) : null}
+                </div>
               </Link>
             ))}
           </div>

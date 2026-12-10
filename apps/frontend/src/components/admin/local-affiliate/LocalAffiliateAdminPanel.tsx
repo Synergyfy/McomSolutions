@@ -1,11 +1,16 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Ban,
   CheckCircle2,
+  ExternalLink,
+  ImageIcon,
+  PauseCircle,
   Pencil,
   Plus,
   RefreshCw,
   ShieldAlert,
+  Ticket,
   XCircle,
 } from 'lucide-react';
 import {
@@ -27,10 +32,13 @@ import {
   useAdminConversions,
   useAdminOffers,
   useAdminReconciliation,
-  useAdminRedemptions,
+  useAdminRedemptionOffers,
+  useAdminRewardRedemptions,
   useAdminRewardRules,
-  useAdminVouchers,
 } from '../../../services/local-affiliate/hooks';
+import type {
+  RedemptionFulfillment,
+} from '../../../services/local-affiliate';
 import { localAffiliateAdminApi } from '../../../services/local-affiliate';
 import { btn, btnDanger, btnPrimary, input, label } from './styles';
 import { Modal, Tabs } from './primitives';
@@ -270,21 +278,11 @@ function AffiliateDetail({ id, onClose }: { id: string; onClose: () => void }) {
 
 // ── 2. Offers & campaigns ────────────────────────────────────────────────
 
-const RULE_EVENTS = [
-  'APPROVED_PURCHASE',
-  'COMPLETED_BOOKING',
-  'VERIFIED_REDEMPTION',
-  'VERIFIED_LEAD',
-  'QUALIFIED_VISIT',
-  'LINK_CLICK',
-];
-
 export function AffiliateOffersAdminPanel() {
   const offers = useAdminOffers({ limit: 25 });
   const campaigns = useAdminCampaigns();
+  const navigate = useNavigate();
   const [tab, setTab] = useState<'offers' | 'campaigns'>('offers');
-  const [creatingOffer, setCreatingOffer] = useState(false);
-  const [editingOfferId, setEditingOfferId] = useState<string | null>(null);
   const [creatingCampaign, setCreatingCampaign] = useState(false);
 
   const approve = useAdminAffiliateMutation((id: string) => localAffiliateAdminApi.approveOffer(id));
@@ -294,9 +292,6 @@ export function AffiliateOffersAdminPanel() {
   const endCampaign = useAdminAffiliateMutation((id: string) => localAffiliateAdminApi.endCampaign(id));
 
   const offerRows = offers.data?.data ?? [];
-  const editingOffer = editingOfferId
-    ? offerRows.find((o: any) => o.id === editingOfferId)
-    : null;
 
   return (
     <div className="space-y-4">
@@ -318,7 +313,10 @@ export function AffiliateOffersAdminPanel() {
               <button className={btn} onClick={() => offers.refetch()}>
                 <RefreshCw className="h-3 w-3" /> Refresh
               </button>
-              <button className={btnPrimary} onClick={() => setCreatingOffer(true)}>
+              <button
+                className={btnPrimary}
+                onClick={() => navigate('/admin/affiliate-offers/new')}
+              >
                 <Plus className="h-3 w-3" /> New offer
               </button>
             </div>
@@ -331,7 +329,10 @@ export function AffiliateOffersAdminPanel() {
               title="No offers yet"
               description="Create the first offer to make it available to affiliates once approved."
               action={
-                <button className={btnPrimary} onClick={() => setCreatingOffer(true)}>
+                <button
+                  className={btnPrimary}
+                  onClick={() => navigate('/admin/affiliate-offers/new')}
+                >
                   <Plus className="h-3 w-3" /> New offer
                 </button>
               }
@@ -351,8 +352,33 @@ export function AffiliateOffersAdminPanel() {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {offerRows.map((o: any) => (
-                    <tr key={o.id} className={editingOfferId === o.id ? 'bg-orange-50/40' : undefined}>
-                      <td className="py-2">{o.title}</td>
+                    <tr key={o.id}>
+                      <td className="py-2">
+                        <div className="flex items-center gap-2">
+                          <span className="flex h-9 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-slate-50">
+                            {o.imageUrl ? (
+                              <img
+                                src={o.imageUrl}
+                                alt=""
+                                className="h-full w-full object-cover"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <ImageIcon className="h-4 w-4 text-slate-300" />
+                            )}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-slate-800">{o.title}</p>
+                            {o.description ? (
+                              <p className="max-w-[18rem] truncate text-[11px] text-slate-500">
+                                {o.description}
+                              </p>
+                            ) : (
+                              <p className="text-[11px] text-amber-600">No description</p>
+                            )}
+                          </div>
+                        </div>
+                      </td>
                       <td className="py-2 text-[10px] text-slate-500">
                         {(o.type ?? 'EXTERNAL').toLowerCase()}
                       </td>
@@ -363,7 +389,10 @@ export function AffiliateOffersAdminPanel() {
                       <td className="py-2"><StatusBadge status={o.status} /></td>
                       <td className="py-2">
                         <div className="flex flex-wrap justify-end gap-1.5">
-                          <button className={btn} onClick={() => setEditingOfferId(o.id)}>
+                          <button
+                            className={btn}
+                            onClick={() => navigate(`/admin/affiliate-offers/${o.id}/edit`)}
+                          >
                             <Pencil className="h-3 w-3" /> Edit
                           </button>
                           {o.status !== 'ACTIVE' ? (
@@ -443,28 +472,6 @@ export function AffiliateOffersAdminPanel() {
         </Section>
       )}
 
-      {creatingOffer ? (
-        <Modal
-          title="Create an offer"
-          description="Paste a link from MCOM Mall. Each local affiliate gets their own tracked share link for it."
-          wide
-          onClose={() => setCreatingOffer(false)}
-        >
-          <CreateOfferForm onClose={() => setCreatingOffer(false)} onDone={() => setCreatingOffer(false)} />
-        </Modal>
-      ) : null}
-
-      {editingOffer ? (
-        <Modal
-          title={`Edit — ${editingOffer.title}`}
-          description="Changing the reward rule is re-checked against what a link-only external offer can verify."
-          wide
-          onClose={() => setEditingOfferId(null)}
-        >
-          <OfferEditorForm offer={editingOffer} onClose={() => setEditingOfferId(null)} />
-        </Modal>
-      ) : null}
-
       {creatingCampaign ? (
         <Modal
           title="Create a campaign"
@@ -475,300 +482,6 @@ export function AffiliateOffersAdminPanel() {
           <CreateCampaignForm onClose={() => setCreatingCampaign(false)} onDone={() => setCreatingCampaign(false)} />
         </Modal>
       ) : null}
-    </div>
-  );
-}
-
-function CreateOfferForm({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const rules = useAdminRewardRules();
-
-  const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    type: 'EXTERNAL' as 'INTERNAL' | 'EXTERNAL',
-    title: '',
-    subtitle: '',
-    destinationUrl: '',
-    rewardRuleId: '',
-    customerBenefitLabel: '',
-  });
-
-  const createOffer = useAdminAffiliateMutation((body: Record<string, unknown>) =>
-    localAffiliateAdminApi.createOffer(body),
-  );
-
-  const submit = async () => {
-    setError(null);
-    try {
-      await createOffer.mutateAsync({
-        type: form.type,
-        title: form.title.trim() || undefined,
-        subtitle: form.subtitle || undefined,
-        destinationUrl: form.destinationUrl,
-        ...(form.rewardRuleId ? { rewardRuleId: form.rewardRuleId } : {}),
-        ...(form.customerBenefitLabel
-          ? { customerBenefit: { type: 'LABEL', label: form.customerBenefitLabel } }
-          : {}),
-      });
-      onDone();
-    } catch (e: any) {
-      const message = e?.response?.data?.message;
-      setError(
-        message === 'REWARD_EVENT_NOT_VERIFIABLE'
-          ? 'A link-only external offer can track clicks, but it cannot verify a sale. Pick a link-click reward rule or none.'
-          : message === 'INTERNAL_OFFERS_NOT_SUPPORTED'
-            ? 'Internal offers are not available yet. Create an external offer from a link.'
-            : message === 'INVALID_DESTINATION_URL'
-              ? 'The offer link must be an absolute http(s) URL.'
-              : errorText(e, 'Could not create the offer.'),
-      );
-    }
-  };
-
-  const linkClickRules = (rules.data?.data ?? []).filter(
-    (r: any) => r.qualifyingEvent === 'LINK_CLICK',
-  );
-
-  return (
-    <div>
-      <div className="mb-3 grid gap-2 sm:grid-cols-2">
-        <button
-          type="button"
-          onClick={() => setForm({ ...form, type: 'EXTERNAL' })}
-          className={`rounded-xl border p-3 text-left transition ${
-            form.type === 'EXTERNAL'
-              ? 'border-orange-400 bg-orange-50'
-              : 'border-slate-200 bg-white hover:border-slate-300'
-          }`}
-        >
-          <p className="text-xs font-semibold text-slate-900">External offer</p>
-          <p className="mt-0.5 text-[11px] text-slate-500">
-            Paste a link to an offer, product or business page on MCOM Mall.
-          </p>
-        </button>
-        <button
-          type="button"
-          disabled
-          className="cursor-not-allowed rounded-xl border border-slate-200 bg-slate-50 p-3 text-left opacity-70"
-        >
-          <p className="text-xs font-semibold text-slate-500">Internal offer</p>
-          <p className="mt-0.5 text-[11px] text-slate-400">
-            Create an offer on CHS — coming soon.
-          </p>
-        </button>
-      </div>
-
-      <div className="grid gap-2 sm:grid-cols-2">
-        <label className={`${label} sm:col-span-2`}>
-          Offer link
-          <input
-            value={form.destinationUrl}
-            onChange={(e) => setForm({ ...form, destinationUrl: e.target.value })}
-            placeholder="https://mall.example.com/offer/…"
-            className={input}
-          />
-        </label>
-        <label className={label}>
-          Title (optional)
-          <input
-            value={form.title}
-            onChange={(e) => setForm({ ...form, title: e.target.value })}
-            placeholder="Derived from the link when blank"
-            className={input}
-          />
-        </label>
-        <label className={label}>
-          Subtitle (optional)
-          <input
-            value={form.subtitle}
-            onChange={(e) => setForm({ ...form, subtitle: e.target.value })}
-            placeholder="MCOM Mall · Food"
-            className={input}
-          />
-        </label>
-        <label className={label}>
-          Customer benefit label (optional)
-          <input
-            value={form.customerBenefitLabel}
-            onChange={(e) => setForm({ ...form, customerBenefitLabel: e.target.value })}
-            placeholder="20% off the bill"
-            className={input}
-          />
-        </label>
-        <label className={label}>
-          Reward rule (optional)
-          <select
-            value={form.rewardRuleId}
-            onChange={(e) => setForm({ ...form, rewardRuleId: e.target.value })}
-            className={input}
-          >
-            <option value="">No affiliate reward</option>
-            {linkClickRules.map((r: any) => (
-              <option key={r.id} value={r.id}>
-                v{r.version} · {r.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-
-      {error ? <div className="mt-2"><ErrorNote message={error} /></div> : null}
-
-      <div className="mt-4 flex justify-end gap-2">
-        <button className={btn} onClick={onClose} disabled={createOffer.isPending}>Cancel</button>
-        <button
-          className={btnPrimary}
-          onClick={submit}
-          disabled={createOffer.isPending || !form.destinationUrl}
-        >
-          <Plus className="h-3 w-3" /> Create offer
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function toDateInput(value?: string | null): string {
-  if (!value) return '';
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
-}
-
-function OfferEditorForm({ offer, onClose }: { offer: any; onClose: () => void }) {
-  const rules = useAdminRewardRules();
-  const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    title: offer.title ?? '',
-    subtitle: offer.subtitle ?? '',
-    destinationUrl: offer.destinationUrl ?? '',
-    rewardRuleId: offer.rewardRuleId ?? '',
-    eligibilityScope: offer.eligibilityScope ?? 'GLOBAL',
-    redemptionMethod: offer.redemptionMethod ?? 'NONE',
-    holdDays: String(offer.holdDays ?? 0),
-    startsAt: toDateInput(offer.startsAt),
-    endsAt: toDateInput(offer.endsAt),
-    allowOwnerPromotion: !!offer.allowOwnerPromotion,
-  });
-
-  const update = useAdminAffiliateMutation((body: Record<string, unknown>) =>
-    localAffiliateAdminApi.updateOffer(offer.id, body),
-  );
-
-  const save = async () => {
-    setError(null);
-    try {
-      await update.mutateAsync({
-        title: form.title,
-        subtitle: form.subtitle,
-        destinationUrl: form.destinationUrl,
-        rewardRuleId: form.rewardRuleId || null,
-        eligibilityScope: form.eligibilityScope,
-        redemptionMethod: form.redemptionMethod,
-        holdDays: Number(form.holdDays) || 0,
-        startsAt: form.startsAt,
-        endsAt: form.endsAt,
-        allowOwnerPromotion: form.allowOwnerPromotion,
-      });
-      onClose();
-    } catch (e: any) {
-      const message = e?.response?.data?.message;
-      setError(
-        message === 'REWARD_EVENT_NOT_VERIFIABLE'
-          ? 'A link-only external offer can track clicks, but it cannot verify a sale. Pick a link-click reward rule or none.'
-          : message === 'INVALID_DESTINATION_URL'
-            ? 'The offer link must be an absolute http(s) URL.'
-            : errorText(e, 'Could not update the offer.'),
-      );
-    }
-  };
-
-  return (
-    <div>
-      <div className="grid gap-2 sm:grid-cols-3">
-        <label className={`${label} sm:col-span-2`}>
-          Title
-          <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className={input} />
-        </label>
-        <label className={label}>
-          Subtitle
-          <input value={form.subtitle} onChange={(e) => setForm({ ...form, subtitle: e.target.value })} className={input} />
-        </label>
-        <label className={`${label} sm:col-span-2`}>
-          Offer link
-          <input value={form.destinationUrl} onChange={(e) => setForm({ ...form, destinationUrl: e.target.value })} className={input} />
-        </label>
-        <label className={label}>
-          Reward rule
-          <select
-            value={form.rewardRuleId}
-            onChange={(e) => setForm({ ...form, rewardRuleId: e.target.value })}
-            className={input}
-          >
-            <option value="">No affiliate reward</option>
-            {(rules.data?.data ?? [])
-              .filter((r: any) => r.qualifyingEvent === 'LINK_CLICK')
-              .map((r: any) => (
-                <option key={r.id} value={r.id}>v{r.version} · {r.name}</option>
-              ))}
-          </select>
-        </label>
-        <label className={label}>
-          Eligibility scope
-          <select
-            value={form.eligibilityScope}
-            onChange={(e) => setForm({ ...form, eligibilityScope: e.target.value })}
-            className={input}
-          >
-            {['GLOBAL', 'CITY', 'BOROUGH', 'HIGH_STREET', 'LOCAL_MALL', 'MEMBERSHIP_TIER', 'AFFILIATE_STATUS'].map((s) => (
-              <option key={s} value={s}>{s.replaceAll('_', ' ').toLowerCase()}</option>
-            ))}
-          </select>
-        </label>
-        <label className={label}>
-          Redemption method
-          <select
-            value={form.redemptionMethod}
-            onChange={(e) => setForm({ ...form, redemptionMethod: e.target.value })}
-            className={input}
-          >
-            {['NONE', 'PLATFORM_CODE', 'PROVIDER_CODE', 'MANUAL'].map((s) => (
-              <option key={s} value={s}>{s.replaceAll('_', ' ').toLowerCase()}</option>
-            ))}
-          </select>
-        </label>
-        <label className={label}>
-          Hold (days)
-          <input type="number" value={form.holdDays} onChange={(e) => setForm({ ...form, holdDays: e.target.value })} className={input} />
-        </label>
-        <label className={label}>
-          Starts
-          <input type="date" value={form.startsAt} onChange={(e) => setForm({ ...form, startsAt: e.target.value })} className={input} />
-        </label>
-        <label className={label}>
-          Ends
-          <input type="date" value={form.endsAt} onChange={(e) => setForm({ ...form, endsAt: e.target.value })} className={input} />
-        </label>
-        <label className="flex items-end gap-2 pb-1.5 text-[11px] text-slate-700 sm:col-span-3">
-          <input
-            type="checkbox"
-            checked={form.allowOwnerPromotion}
-            onChange={(e) => setForm({ ...form, allowOwnerPromotion: e.target.checked })}
-          />
-          Allow the business owner to promote this offer
-        </label>
-      </div>
-
-      {error ? <div className="mt-2"><ErrorNote message={error} /></div> : null}
-
-      <div className="mt-4 flex justify-end gap-2">
-        <button className={btn} onClick={onClose} disabled={update.isPending}>Cancel</button>
-        <button
-          className={btnPrimary}
-          onClick={save}
-          disabled={update.isPending || !form.title || !form.destinationUrl}
-        >
-          Save changes
-        </button>
-      </div>
     </div>
   );
 }
@@ -857,9 +570,11 @@ function CreateCampaignForm({ onClose, onDone }: { onClose: () => void; onDone: 
             className={input}
           >
             <option value="">None</option>
-            {(rules.data?.data ?? []).map((r: any) => (
-              <option key={r.id} value={r.id}>v{r.version} · {r.name}</option>
-            ))}
+            {(rules.data?.data ?? [])
+              .filter((r: any) => r.qualifyingEvent === 'LINK_CLICK')
+              .map((r: any) => (
+                <option key={r.id} value={r.id}>v{r.version} · {r.name}</option>
+              ))}
           </select>
         </label>
         <label className={label}>
@@ -948,218 +663,315 @@ function CreateCampaignForm({ onClose, onDone }: { onClose: () => void; onDone: 
 
 // ── 3. Rewards ───────────────────────────────────────────────────────────
 
+const FULFILLMENT_LABELS: Record<RedemptionFulfillment, string> = {
+  EXTERNAL_LINK: 'Link + steps',
+  COUPON_CODE: 'Coupon code',
+  ACCESS_PASS_CODE: 'Access pass code',
+  DISCOUNT_LINK: 'Discount link',
+};
+
 export function AffiliateRewardsAdminPanel() {
+  const navigate = useNavigate();
   const rules = useAdminRewardRules();
   const conversions = useAdminConversions({ limit: 25 });
-  const vouchers = useAdminVouchers({ limit: 25 });
-  const redemptions = useAdminRedemptions({ limit: 25 });
+  const offers = useAdminRedemptionOffers({ limit: 50 });
+  const redemptions = useAdminRewardRedemptions({ limit: 25 });
 
-  const [tab, setTab] = useState<'rules' | 'conversions' | 'vouchers'>('rules');
+  const [tab, setTab] = useState<'rules' | 'conversions' | 'offers' | 'redemptions'>(
+    'rules',
+  );
   const [creatingRule, setCreatingRule] = useState(false);
-  const [issuingVoucher, setIssuingVoucher] = useState(false);
-  const [previewAmount, setPreviewAmount] = useState('1000');
-  const [previews, setPreviews] = useState<Record<string, string>>({});
-  const [error, setError] = useState<string | null>(null);
 
-  const revokeVoucher = useAdminAffiliateMutation((id: string) =>
-    localAffiliateAdminApi.revokeVoucher(id, 'Revoked by admin'),
+  const activateOffer = useAdminAffiliateMutation((id: string) =>
+    localAffiliateAdminApi.activateRedemptionOffer(id),
+  );
+  const pauseOffer = useAdminAffiliateMutation((id: string) =>
+    localAffiliateAdminApi.pauseRedemptionOffer(id),
+  );
+  const endOffer = useAdminAffiliateMutation((id: string) =>
+    localAffiliateAdminApi.endRedemptionOffer(id),
   );
 
-  const preview = async (ruleId: string) => {
-    setError(null);
-    try {
-      const result: any = await localAffiliateAdminApi.previewRewardRule(
-        ruleId,
-        Number(previewAmount) || 0,
-      );
-      const data = result?.data ?? result;
-      setPreviews((p) => ({
-        ...p,
-        [ruleId]: `${formatPoints(data.units)} ${String(data.unit ?? '').toLowerCase()}`,
-      }));
-    } catch (e: any) {
-      setError(errorText(e, 'Could not preview the rule.'));
-    }
-  };
+  const offerRows = offers.data?.data ?? [];
+  const redemptionRows = redemptions.data?.data ?? [];
 
   return (
     <div className="space-y-4">
       <Tabs
         value={tab}
-        onChange={(id) => setTab(id as 'rules' | 'conversions' | 'vouchers')}
+        onChange={(id) =>
+          setTab(id as 'rules' | 'conversions' | 'offers' | 'redemptions')
+        }
         tabs={[
           { id: 'rules', label: 'Reward rules', count: rules.data?.data.length ?? 0 },
           { id: 'conversions', label: 'Conversions', count: conversions.data?.total ?? 0 },
-          { id: 'vouchers', label: 'Vouchers & redemptions', count: vouchers.data?.total ?? 0 },
+          { id: 'offers', label: 'Offers', count: offers.data?.total ?? 0 },
+          {
+            id: 'redemptions',
+            label: 'Redemptions',
+            count: redemptions.data?.total ?? 0,
+          },
         ]}
       />
 
       {tab === 'rules' ? (
-        <>
-          <Section
-            title="Reward rule versions"
-            description="Rules are versioned and immutable. An offer can only use a rule it can actually verify."
-            action={
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="flex items-center gap-1.5 text-[11px] text-slate-600">
-                  Basket £
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={Number(previewAmount) / 100}
-                    onChange={(e) => setPreviewAmount(String(Math.round(Number(e.target.value) * 100)))}
-                    className="w-20 rounded-lg border border-slate-300 px-2 py-1 text-xs"
-                  />
-                </label>
+        <Section
+          title="Reward rules"
+          description="Only link-click point rules can be created right now. Older versions remain visible so history is never rewritten."
+          action={
+            <button className={btnPrimary} onClick={() => setCreatingRule(true)}>
+              <Plus className="h-3 w-3" /> Publish rule
+            </button>
+          }
+        >
+          {rules.isLoading ? (
+            <Spinner />
+          ) : (rules.data?.data.length ?? 0) === 0 ? (
+            <EmptyState
+              title="No reward rules yet"
+              description="Publish a link-click rule to start paying points for tracked clicks."
+              action={
                 <button className={btnPrimary} onClick={() => setCreatingRule(true)}>
                   <Plus className="h-3 w-3" /> Publish rule
                 </button>
-              </div>
-            }
-          >
-            {error ? <div className="mb-2"><ErrorNote message={error} /></div> : null}
-            {rules.isLoading ? (
-              <Spinner />
-            ) : (rules.data?.data.length ?? 0) === 0 ? (
-              <EmptyState
-                title="No reward rules yet"
-                action={
-                  <button className={btnPrimary} onClick={() => setCreatingRule(true)}>
-                    <Plus className="h-3 w-3" /> Publish rule
-                  </button>
-                }
-              />
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {rules.data!.data.map((r: any) => (
-                  <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
-                    <div>
-                      <p className="font-medium text-slate-900">
-                        v{r.version} · {r.name}
-                        {r.isCurrent ? <span className="ml-2 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">current</span> : null}
-                      </p>
-                      <p className="text-[11px] text-slate-500">
-                        {r.qualifyingEvent} · {r.calculation} · {r.approvalMode} · expiry{' '}
-                        {r.expiryDays ?? 'never'}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="tabular-nums text-slate-700">
-                        {r.calculation === 'FIXED'
-                          ? `${formatPoints(r.fixedUnits)} ${r.unit.toLowerCase()}`
-                          : `${Number(r.percentage)}% → ${formatPoints(r.pointsPerCurrencyUnit)} pts/£1`}
-                      </span>
-                      <button className={btn} onClick={() => preview(r.id)}>Preview</button>
-                      {previews[r.id] ? (
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
-                          {previews[r.id]}
+              }
+            />
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {rules.data!.data.map((r: any) => (
+                <div
+                  key={r.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
+                >
+                  <div>
+                    <p className="font-medium text-slate-900">
+                      v{r.version} · {r.name}
+                      {r.isCurrent ? (
+                        <span className="ml-2 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          current
                         </span>
                       ) : null}
-                    </div>
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {r.qualifyingEvent.replaceAll('_', ' ').toLowerCase()} ·{' '}
+                      {r.rewardType.toLowerCase()} · {r.calculation.toLowerCase()} ·{' '}
+                      {r.approvalMode.replaceAll('_', ' ').toLowerCase()} · expiry{' '}
+                      {r.expiryDays ?? 'never'}
+                    </p>
                   </div>
-                ))}
-              </div>
-            )}
-          </Section>
-        </>
+                  <span className="tabular-nums font-medium text-slate-700">
+                    {r.qualifyingEvent === 'LINK_CLICK' && r.calculation === 'FIXED'
+                      ? `${formatPoints(r.fixedUnits)} points / click`
+                      : r.calculation === 'FIXED'
+                        ? `${formatPoints(r.fixedUnits)} ${String(r.unit).toLowerCase()}`
+                        : `${Number(r.percentage)}% → ${formatPoints(r.pointsPerCurrencyUnit)} pts/£1`}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </Section>
       ) : null}
 
-      {tab === 'conversions' ? (
-        <ConversionsTable conversions={conversions} />
-      ) : null}
+      {tab === 'conversions' ? <ConversionsTable conversions={conversions} /> : null}
 
-      {tab === 'vouchers' ? (
-        <>
-          <Section
-            title="Vouchers"
-            description="Codes the referred customer presents. Distinct from the affiliate's own reward."
-            action={
-              <button className={btnPrimary} onClick={() => setIssuingVoucher(true)}>
-                <Plus className="h-3 w-3" /> Issue voucher
-              </button>
-            }
-          >
-            {vouchers.isLoading ? (
-              <Spinner />
-            ) : (vouchers.data?.data.length ?? 0) === 0 ? (
-              <EmptyState title="No vouchers issued" />
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {vouchers.data!.data.map((v: any) => (
-                  <div key={v.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
-                    <div>
-                      <p className="font-mono text-[11px] font-semibold">{v.code}</p>
-                      <p className="text-[11px] text-slate-500">
-                        {v.offer?.title ?? 'Offer'} · {v.usedCount}/{v.maxUses} used
-                        {v.expiresAt ? ` · expires ${formatDate(v.expiresAt)}` : ''}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <StatusBadge status={v.status} />
-                      {v.status === 'ISSUED' || v.status === 'PARTIALLY_REDEEMED' ? (
-                        <button className={btn} onClick={() => revokeVoucher.mutate(v.id)}>
-                          Revoke
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Section>
-
-          <Section title="Redemptions" description="Every validated presentation of a voucher across all businesses.">
-            {redemptions.isLoading ? (
-              <Spinner />
-            ) : (redemptions.data?.data.length ?? 0) === 0 ? (
-              <EmptyState title="No redemptions yet" />
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="text-[10px] uppercase tracking-wide text-slate-500">
-                    <tr>
-                      <th className="py-2">Voucher</th>
-                      <th className="py-2">Offer</th>
-                      <th className="py-2">Channel</th>
-                      <th className="py-2">Status</th>
-                      <th className="py-2">Validated</th>
+      {tab === 'offers' ? (
+        <Section
+          title="Reward offers"
+          description="What affiliates can spend points on: a link with steps, a generated coupon or access-pass code, or a discounted purchase link."
+          action={
+            <button
+              className={btnPrimary}
+              onClick={() => navigate('/admin/affiliate-rewards/new')}
+            >
+              <Plus className="h-3 w-3" /> New offer
+            </button>
+          }
+        >
+          {offers.isLoading ? (
+            <Spinner />
+          ) : offerRows.length === 0 ? (
+            <EmptyState
+              title="No reward offers yet"
+              description="Create something affiliates can redeem their points for."
+              action={
+                <button
+                  className={btnPrimary}
+                  onClick={() => navigate('/admin/affiliate-rewards/new')}
+                >
+                  <Plus className="h-3 w-3" /> New offer
+                </button>
+              }
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="text-[10px] uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="py-2">Offer</th>
+                    <th className="py-2">Type</th>
+                    <th className="py-2">Cost</th>
+                    <th className="py-2">Redeemed</th>
+                    <th className="py-2">Status</th>
+                    <th className="py-2 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {offerRows.map((o) => (
+                    <tr key={o.id}>
+                      <td className="py-2">
+                        <div className="flex items-center gap-2">
+                          <span className="flex h-9 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-slate-50">
+                            {o.imageUrl ? (
+                              <img
+                                src={o.imageUrl}
+                                alt=""
+                                className="h-full w-full object-cover"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <Ticket className="h-4 w-4 text-slate-300" />
+                            )}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="truncate font-medium text-slate-800">{o.title}</p>
+                            {o.subtitle ? (
+                              <p className="max-w-[18rem] truncate text-[11px] text-slate-500">
+                                {o.subtitle}
+                              </p>
+                            ) : null}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-2 text-[11px] text-slate-600">
+                        {FULFILLMENT_LABELS[o.fulfillmentType] ?? o.fulfillmentType}
+                        {o.discountPercent ? (
+                          <span className="ml-1 text-slate-400">
+                            · {o.discountPercent}% off
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="py-2 tabular-nums text-slate-700">
+                        {formatPoints(o.pointsCost)} pts
+                      </td>
+                      <td className="py-2 tabular-nums">{o._count?.redemptions ?? o.redemptionCount}</td>
+                      <td className="py-2">
+                        <StatusBadge status={o.status} />
+                      </td>
+                      <td className="py-2">
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          <button
+                            className={btn}
+                            onClick={() => navigate(`/admin/affiliate-rewards/${o.id}/edit`)}
+                          >
+                            <Pencil className="h-3 w-3" /> Edit
+                          </button>
+                          {o.status !== 'ACTIVE' ? (
+                            <button className={btnPrimary} onClick={() => activateOffer.mutate(o.id)}>
+                              <CheckCircle2 className="h-3 w-3" /> Activate
+                            </button>
+                          ) : (
+                            <button className={btn} onClick={() => pauseOffer.mutate(o.id)}>
+                              <PauseCircle className="h-3 w-3" /> Pause
+                            </button>
+                          )}
+                          {o.status !== 'ENDED' ? (
+                            <button className={btnDanger} onClick={() => endOffer.mutate(o.id)}>
+                              <Ban className="h-3 w-3" /> End
+                            </button>
+                          ) : null}
+                        </div>
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {redemptions.data!.data.map((r: any) => (
-                      <tr key={r.id}>
-                        <td className="py-2 font-mono text-[11px]">{r.voucher?.code ?? '—'}</td>
-                        <td className="py-2 text-slate-600">{r.voucher?.offer?.title ?? '—'}</td>
-                        <td className="py-2 text-[11px] text-slate-600">{r.channel}</td>
-                        <td className="py-2"><StatusBadge status={r.status} /></td>
-                        <td className="py-2 text-slate-500">{formatDate(r.validatedAt)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Section>
-        </>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Section>
+      ) : null}
+
+      {tab === 'redemptions' ? (
+        <Section
+          title="Redemptions"
+          description="Every time an affiliate spends points on a reward offer."
+          action={
+            <button className={btn} onClick={() => redemptions.refetch()}>
+              <RefreshCw className="h-3 w-3" /> Refresh
+            </button>
+          }
+        >
+          {redemptions.isLoading ? (
+            <Spinner />
+          ) : redemptionRows.length === 0 ? (
+            <EmptyState title="No redemptions yet" />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="text-[10px] uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="py-2">Date</th>
+                    <th className="py-2">Affiliate</th>
+                    <th className="py-2">Offer</th>
+                    <th className="py-2">Points</th>
+                    <th className="py-2">Fulfilment</th>
+                    <th className="py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {redemptionRows.map((r) => (
+                    <tr key={r.id}>
+                      <td className="py-2 text-slate-500">{formatDate(r.createdAt)}</td>
+                      <td className="py-2">
+                        <p className="font-mono text-[11px]">
+                          {r.localAffiliate?.affiliateCode ?? '—'}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {r.localAffiliate?.displayName ??
+                            r.localAffiliate?.user?.email ??
+                            '—'}
+                        </p>
+                      </td>
+                      <td className="py-2 text-slate-700">{r.offer?.title ?? '—'}</td>
+                      <td className="py-2 tabular-nums">{formatPoints(r.unitsSpent)}</td>
+                      <td className="py-2 text-[11px] text-slate-600">
+                        {r.code ? (
+                          <span className="font-mono font-semibold">{r.code}</span>
+                        ) : r.redemptionUrl ? (
+                          <a
+                            href={r.redemptionUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-orange-700 hover:underline"
+                          >
+                            Open link <ExternalLink className="h-3 w-3" />
+                          </a>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="py-2">
+                        <StatusBadge status={r.status} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Section>
       ) : null}
 
       {creatingRule ? (
         <Modal
-          title="Publish a reward rule"
-          description="Rules are versioned and immutable. Existing conversions keep the version that was current when they happened."
+          title="Publish a link-click rule"
+          description="Each tracked click on an offer using this rule earns a fixed number of points. Rules are versioned and immutable."
           onClose={() => setCreatingRule(false)}
         >
-          <CreateRewardRuleForm onClose={() => setCreatingRule(false)} onDone={() => setCreatingRule(false)} />
-        </Modal>
-      ) : null}
-
-      {issuingVoucher ? (
-        <Modal
-          title="Issue a voucher"
-          description="A code the referred customer presents at the business."
-          onClose={() => setIssuingVoucher(false)}
-        >
-          <IssueVoucherForm onClose={() => setIssuingVoucher(false)} onDone={() => setIssuingVoucher(false)} />
+          <CreateRewardRuleForm
+            onClose={() => setCreatingRule(false)}
+            onDone={() => setCreatingRule(false)}
+          />
         </Modal>
       ) : null}
     </div>
@@ -1294,14 +1106,9 @@ function CreateRewardRuleForm({ onClose, onDone }: { onClose: () => void; onDone
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
     name: '',
-    qualifyingEvent: 'APPROVED_PURCHASE',
-    calculation: 'FIXED',
-    unit: 'POINTS',
-    fixedUnits: '100',
-    percentage: '',
-    pointsPerCurrencyUnit: '10',
-    approvalMode: 'ADMIN_CONFIRMATION',
-    expiryDays: '180',
+    pointsPerClick: '2',
+    expiryDays: '365',
+    capPerAffiliateUnits: '',
   });
 
   const createRule = useAdminAffiliateMutation((body: Record<string, unknown>) =>
@@ -1312,22 +1119,18 @@ function CreateRewardRuleForm({ onClose, onDone }: { onClose: () => void; onDone
     setError(null);
     try {
       await createRule.mutateAsync({
-        name: form.name,
-        qualifyingEvent: form.qualifyingEvent,
+        name: form.name.trim(),
+        qualifyingEvent: 'LINK_CLICK',
         rewardType: 'POINTS',
-        calculation: form.calculation,
-        unit: form.unit,
-        ...(form.calculation === 'FIXED' ? { fixedUnits: Number(form.fixedUnits) } : {}),
-        ...(form.calculation === 'PERCENTAGE'
-          ? {
-              percentage: Number(form.percentage),
-              ...(form.unit === 'POINTS'
-                ? { pointsPerCurrencyUnit: Number(form.pointsPerCurrencyUnit) }
-                : {}),
-            }
+        calculation: 'FIXED',
+        unit: 'POINTS',
+        fixedUnits: Number(form.pointsPerClick),
+        approvalMode: 'AUTOMATIC',
+        reversalPolicy: 'NO_REVERSAL',
+        ...(form.expiryDays ? { expiryDays: Number(form.expiryDays) } : {}),
+        ...(form.capPerAffiliateUnits
+          ? { capPerAffiliateUnits: Number(form.capPerAffiliateUnits) }
           : {}),
-        approvalMode: form.approvalMode,
-        expiryDays: Number(form.expiryDays),
       });
       onDone();
     } catch (e: any) {
@@ -1337,186 +1140,64 @@ function CreateRewardRuleForm({ onClose, onDone }: { onClose: () => void; onDone
 
   return (
     <div>
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className="grid gap-2 sm:grid-cols-2">
         <label className={`${label} sm:col-span-2`}>
           Name
-          <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={input} />
-        </label>
-        <label className={label}>
-          Qualifying event
-          <select
-            value={form.qualifyingEvent}
-            onChange={(e) => setForm({ ...form, qualifyingEvent: e.target.value })}
+          <input
+            value={form.name}
+            onChange={(e) => setForm({ ...form, name: e.target.value })}
+            placeholder="Link click — 2 points"
             className={input}
-          >
-            {RULE_EVENTS.map((e) => (
-              <option key={e} value={e}>{e.replaceAll('_', ' ').toLowerCase()}</option>
-            ))}
-          </select>
+          />
         </label>
         <label className={label}>
-          Calculation
-          <select
-            value={form.calculation}
-            onChange={(e) => setForm({ ...form, calculation: e.target.value })}
+          Points per click
+          <input
+            type="number"
+            min={1}
+            value={form.pointsPerClick}
+            onChange={(e) => setForm({ ...form, pointsPerClick: e.target.value })}
             className={input}
-          >
-            <option value="FIXED">Fixed</option>
-            <option value="PERCENTAGE">Percentage</option>
-          </select>
+          />
         </label>
-        {form.calculation === 'FIXED' ? (
-          <label className={label}>
-            Points
-            <input type="number" value={form.fixedUnits} onChange={(e) => setForm({ ...form, fixedUnits: e.target.value })} className={input} />
-          </label>
-        ) : (
-          <>
-            <label className={label}>
-              Percentage
-              <input type="number" value={form.percentage} onChange={(e) => setForm({ ...form, percentage: e.target.value })} className={input} />
-            </label>
-            <label className={label}>
-              Points per £1
-              <input type="number" value={form.pointsPerCurrencyUnit} onChange={(e) => setForm({ ...form, pointsPerCurrencyUnit: e.target.value })} className={input} />
-            </label>
-          </>
-        )}
         <label className={label}>
-          Approval basis
-          <select
-            value={form.approvalMode}
-            onChange={(e) => setForm({ ...form, approvalMode: e.target.value })}
+          Expiry (days, optional)
+          <input
+            type="number"
+            min={1}
+            value={form.expiryDays}
+            onChange={(e) => setForm({ ...form, expiryDays: e.target.value })}
             className={input}
-          >
-            <option value="AUTOMATIC">Automatic</option>
-            <option value="REDEMPTION_VALIDATION">Redemption validation</option>
-            <option value="PROVIDER_CONFIRMATION">Provider confirmation</option>
-            <option value="ADMIN_CONFIRMATION">Admin confirmation</option>
-          </select>
+          />
         </label>
         <label className={label}>
-          Expiry (days)
-          <input type="number" value={form.expiryDays} onChange={(e) => setForm({ ...form, expiryDays: e.target.value })} className={input} />
+          Cap per affiliate (points, optional)
+          <input
+            type="number"
+            min={1}
+            value={form.capPerAffiliateUnits}
+            onChange={(e) => setForm({ ...form, capPerAffiliateUnits: e.target.value })}
+            placeholder="No cap"
+            className={input}
+          />
         </label>
       </div>
+
+      <p className="mt-2 text-[11px] text-slate-500">
+        Link click is the only rule available right now. Points are credited automatically the
+        moment a tracked link is clicked.
+      </p>
 
       {error ? <div className="mt-2"><ErrorNote message={error} /></div> : null}
 
       <div className="mt-4 flex justify-end gap-2">
         <button className={btn} onClick={onClose} disabled={createRule.isPending}>Cancel</button>
-        <button className={btnPrimary} onClick={submit} disabled={createRule.isPending || !form.name}>
+        <button
+          className={btnPrimary}
+          onClick={submit}
+          disabled={createRule.isPending || !form.name.trim() || Number(form.pointsPerClick) <= 0}
+        >
           Publish version
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function IssueVoucherForm({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const offers = useAdminOffers({ limit: 100 });
-  const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    offerId: '',
-    benefitType: 'PERCENTAGE_DISCOUNT',
-    benefitValue: '10',
-    benefitLabel: '',
-    maxUses: '1',
-    maxUsesPerCustomer: '1',
-    expiresAt: '',
-  });
-
-  const issueVoucher = useAdminAffiliateMutation((body: Record<string, unknown>) =>
-    localAffiliateAdminApi.issueVoucher(body),
-  );
-
-  const submit = async () => {
-    setError(null);
-    try {
-      await issueVoucher.mutateAsync({
-        offerId: form.offerId,
-        benefit: {
-          type: form.benefitType,
-          ...(form.benefitType === 'LABEL' ? {} : { value: Number(form.benefitValue) || 0 }),
-          ...(form.benefitLabel ? { label: form.benefitLabel } : {}),
-        },
-        maxUses: Number(form.maxUses) || 1,
-        maxUsesPerCustomer: Number(form.maxUsesPerCustomer) || 1,
-        ...(form.expiresAt ? { expiresAt: form.expiresAt } : {}),
-      });
-      onDone();
-    } catch (e: any) {
-      setError(errorText(e, 'Could not issue the voucher.'));
-    }
-  };
-
-  return (
-    <div>
-      <div className="grid gap-2 sm:grid-cols-2">
-        <label className={label}>
-          Offer
-          <select
-            value={form.offerId}
-            onChange={(e) => setForm({ ...form, offerId: e.target.value })}
-            className={input}
-          >
-            <option value="">Select an offer…</option>
-            {(offers.data?.data ?? []).map((o: any) => (
-              <option key={o.id} value={o.id}>{o.title}</option>
-            ))}
-          </select>
-        </label>
-        <label className={label}>
-          Benefit type
-          <select
-            value={form.benefitType}
-            onChange={(e) => setForm({ ...form, benefitType: e.target.value })}
-            className={input}
-          >
-            {['PERCENTAGE_DISCOUNT', 'FIXED_DISCOUNT', 'FREE_ITEM', 'LABEL'].map((t) => (
-              <option key={t} value={t}>{t.replaceAll('_', ' ').toLowerCase()}</option>
-            ))}
-          </select>
-        </label>
-        <label className={label}>
-          Value
-          <input
-            type="number"
-            value={form.benefitValue}
-            onChange={(e) => setForm({ ...form, benefitValue: e.target.value })}
-            disabled={form.benefitType === 'LABEL'}
-            className={input}
-          />
-        </label>
-        <label className={label}>
-          Benefit label (optional)
-          <input
-            value={form.benefitLabel}
-            onChange={(e) => setForm({ ...form, benefitLabel: e.target.value })}
-            placeholder="10% off the bill"
-            className={input}
-          />
-        </label>
-        <label className={label}>
-          Max uses
-          <input type="number" value={form.maxUses} onChange={(e) => setForm({ ...form, maxUses: e.target.value })} className={input} />
-        </label>
-        <label className={label}>
-          Max uses per customer
-          <input type="number" value={form.maxUsesPerCustomer} onChange={(e) => setForm({ ...form, maxUsesPerCustomer: e.target.value })} className={input} />
-        </label>
-        <label className={label}>
-          Expires
-          <input type="date" value={form.expiresAt} onChange={(e) => setForm({ ...form, expiresAt: e.target.value })} className={input} />
-        </label>
-      </div>
-
-      {error ? <div className="mt-2"><ErrorNote message={error} /></div> : null}
-
-      <div className="mt-4 flex justify-end gap-2">
-        <button className={btn} onClick={onClose} disabled={issueVoucher.isPending}>Cancel</button>
-        <button className={btnPrimary} onClick={submit} disabled={issueVoucher.isPending || !form.offerId}>
-          <Plus className="h-3 w-3" /> Issue voucher
         </button>
       </div>
     </div>

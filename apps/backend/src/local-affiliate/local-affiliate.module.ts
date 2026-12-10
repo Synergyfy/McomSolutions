@@ -4,6 +4,7 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { AuthModule } from '../auth/auth.module';
 import { GeographyModule } from '../geography/geography.module';
 import { MeshInboundModule } from '../mesh-inbound/mesh-inbound.module';
+import { AccessModule } from '../access/access.module';
 
 import { LocalAffiliateService } from './local-affiliate.service';
 import { AffiliateCatalogueService } from './affiliate-catalogue.service';
@@ -35,6 +36,7 @@ import { LocalAffiliateJobs } from './local-affiliate.jobs';
     AuthModule,
     GeographyModule,
     MeshInboundModule,
+    AccessModule,
     ScheduleModule,
   ],
   controllers: [

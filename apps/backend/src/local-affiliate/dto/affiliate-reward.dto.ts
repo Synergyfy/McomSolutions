@@ -2,31 +2,11 @@ import { Type } from 'class-transformer';
 import {
   IsIn,
   IsInt,
-  IsNumber,
   IsOptional,
   IsString,
-  MaxLength,
   Min,
 } from 'class-validator';
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-
-export class RedeemRewardDto {
-  @ApiProperty({ example: 'VOUCHER', enum: ['VOUCHER', 'POINTS'] })
-  @IsIn(['VOUCHER', 'POINTS'])
-  rewardType: 'VOUCHER' | 'POINTS';
-
-  @ApiProperty({ example: 100, description: 'Units to spend (points)' })
-  @Type(() => Number)
-  @IsNumber()
-  @Min(1)
-  units: number;
-
-  @ApiPropertyOptional({ example: 'clxoffer', description: 'Optional offer the voucher is for' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  offerId?: string;
-}
+import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class RewardLedgerQueryDto {
   @ApiPropertyOptional({ example: 'AVAILABLE' })

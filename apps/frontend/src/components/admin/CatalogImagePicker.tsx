@@ -16,14 +16,20 @@ interface CatalogImagePickerProps {
   value?: string | null;
   onChange: (url: string | null) => void;
   label?: string;
+  /** Optional extra control rendered next to the label (e.g. an info tooltip). */
+  labelAddon?: React.ReactNode;
   helperText?: string;
+  /** Override the upload endpoint. Defaults to the admin catalog uploader. */
+  uploadFile?: (file: File) => Promise<{ url: string }>;
 }
 
 export default function CatalogImagePicker({
   value,
   onChange,
   label = 'Image / Icon',
+  labelAddon,
   helperText = 'Upload an image or paste a valid image URL',
+  uploadFile,
 }: CatalogImagePickerProps) {
   const [activeTab, setActiveTab] = useState<'upload' | 'url'>('upload');
   const [pastedUrl, setPastedUrl] = useState('');
@@ -32,10 +38,19 @@ export default function CatalogImagePicker({
   const [urlVerified, setUrlVerified] = useState(false);
 
   const [fileError, setFileError] = useState<string | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const uploadMutation = useUploadCatalogImage();
+  const uploading = isUploading || uploadMutation.isPending;
+
+  /** Runs the configured uploader and reports the resulting URL. */
+  const runUpload = async (file: File): Promise<{ url: string }> => {
+    if (uploadFile) return uploadFile(file);
+    const result = await uploadMutation.mutateAsync(file);
+    return { url: result?.url };
+  };
 
   // Validate uploaded file integrity
   const validateAndUploadFile = (file: File) => {
@@ -65,20 +80,23 @@ export default function CatalogImagePicker({
         return;
       }
 
-      // Image is non-corrupt and valid! Proceed to upload to Cloudinary
-      uploadMutation.mutate(file, {
-        onSuccess: (res) => {
+      // Image is non-corrupt and valid! Proceed to upload.
+      setIsUploading(true);
+      runUpload(file)
+        .then((res) => {
           if (res?.url) {
             onChange(res.url);
             setFileError(null);
           } else {
             setFileError('Upload succeeded but no URL was returned.');
           }
-        },
-        onError: (err: any) => {
-          setFileError(err?.response?.data?.message || err?.message || 'Failed to upload to Cloudinary');
-        },
-      });
+        })
+        .catch((err: any) => {
+          setFileError(
+            err?.response?.data?.message || err?.message || 'Failed to upload the image',
+          );
+        })
+        .finally(() => setIsUploading(false));
     };
 
     testImg.onerror = () => {
@@ -175,9 +193,12 @@ export default function CatalogImagePicker({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-          {label}
-        </label>
+        <span className="flex items-center gap-1">
+          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            {label}
+          </label>
+          {labelAddon}
+        </span>
         {value && (
           <button
             type="button"
@@ -279,14 +300,14 @@ export default function CatalogImagePicker({
                   }}
                   onDragLeave={() => setIsDragOver(false)}
                   onDrop={handleDrop}
-                  onClick={() => !uploadMutation.isPending && fileInputRef.current?.click()}
+                  onClick={() => !uploading && fileInputRef.current?.click()}
                   className={`border-2 border-dashed rounded-lg p-5 text-center cursor-pointer transition ${
                     isDragOver
                       ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-950/30'
                       : 'border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-600 bg-slate-50/40 dark:bg-slate-800/30'
-                  } ${uploadMutation.isPending ? 'opacity-60 cursor-not-allowed' : ''}`}
+                  } ${uploading ? 'opacity-60 cursor-not-allowed' : ''}`}
                 >
-                  {uploadMutation.isPending ? (
+                  {uploading ? (
                     <div className="flex flex-col items-center gap-2 py-2">
                       <Loader2 className="w-6 h-6 text-blue-500 animate-spin" />
                       <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
