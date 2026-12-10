@@ -5,7 +5,9 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
+  AffiliateAttributionMethod,
   AffiliateConversion,
+  AffiliateConversionStatus,
   AffiliateIntegrationLevel,
   AffiliateLedgerEntryType,
   AffiliateQualifyingEvent,
@@ -158,6 +160,100 @@ export class AffiliateRewardService {
     }
 
     return { units, meta };
+  }
+
+  // ── Link-click rewards ─────────────────────────────────────────────────
+
+  /**
+   * Awards points for a tracked link click.
+   *
+   * A click is a first-class conversion (`LINK_CLICK`) so the same cap,
+   * idempotency and campaign-budget rules apply as for any other qualifying
+   * event. Only an offer explicitly wired to a LINK_CLICK rule earns points;
+   * clicks on every other offer are recorded but never rewarded.
+   */
+  async awardLinkClick(input: {
+    localAffiliateId: string;
+    trackingLinkId: string;
+    offerId: string;
+    clickId: string;
+    campaignId?: string | null;
+    occurredAt?: Date;
+  }): Promise<{ conversionId: string; ledgerId?: string } | null> {
+    const offer = await this.prisma.affiliateOffer.findUnique({
+      where: { id: input.offerId },
+      select: {
+        rewardRuleId: true,
+        status: true,
+        integrationLevel: true,
+      },
+    });
+    if (!offer?.rewardRuleId || offer.status !== 'ACTIVE') return null;
+
+    const rule = await this.prisma.affiliateRewardRule.findUnique({
+      where: { id: offer.rewardRuleId },
+    });
+    if (!rule || rule.qualifyingEvent !== AffiliateQualifyingEvent.LINK_CLICK) {
+      return null;
+    }
+    if (rule.rewardType !== 'POINTS') return null;
+
+    const source = 'platform';
+    const externalTransactionId = `click:${input.clickId}`;
+    const eventType = AffiliateQualifyingEvent.LINK_CLICK;
+
+    let conversion = await this.prisma.affiliateConversion.findUnique({
+      where: {
+        source_externalTransactionId_eventType: {
+          source,
+          externalTransactionId,
+          eventType,
+        },
+      },
+    });
+
+    if (!conversion) {
+      try {
+        conversion = await this.prisma.affiliateConversion.create({
+          data: {
+            source,
+            externalTransactionId,
+            externalOrderRef: externalTransactionId,
+            eventType,
+            occurredAt: input.occurredAt ?? new Date(),
+            status: AffiliateConversionStatus.ATTRIBUTED,
+            trackingLinkId: input.trackingLinkId,
+            localAffiliateId: input.localAffiliateId,
+            offerId: input.offerId,
+            campaignId: input.campaignId ?? null,
+            attributionMethod: AffiliateAttributionMethod.INTERNAL_LAST_CLICK,
+            attributionWindowDays: 0,
+          },
+        });
+      } catch (error) {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2002'
+        ) {
+          conversion = await this.prisma.affiliateConversion.findUnique({
+            where: {
+              source_externalTransactionId_eventType: {
+                source,
+                externalTransactionId,
+                eventType,
+              },
+            },
+          });
+        } else {
+          throw error;
+        }
+      }
+    }
+
+    if (!conversion) return null;
+
+    const applied = await this.applyToConversion(conversion.id);
+    return { conversionId: conversion.id, ledgerId: applied?.ledgerId };
   }
 
   // ── Apply a rule to a conversion ───────────────────────────────────────

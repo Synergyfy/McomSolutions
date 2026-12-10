@@ -48,25 +48,44 @@ export class AffiliateAdminService {
   /**
    * Publishes a new immutable rule version. Existing conversions keep pointing
    * at the version that was current when they happened.
+   *
+   * Only link-click point rules can be created today. Older rule versions
+   * (purchase/redemption-based) remain readable so history is never rewritten,
+   * but no new ones can be published.
    */
   async createRewardRule(dto: CreateRewardRuleDto, adminUserId: string) {
-    if (dto.calculation === 'PERCENTAGE') {
-      if (dto.percentage === undefined) {
-        throw new BadRequestException('percentage is required for PERCENTAGE rules');
-      }
-      if (dto.unit === AffiliateRewardUnit.POINTS && dto.pointsPerCurrencyUnit === undefined) {
-        throw new BadRequestException(
-          'pointsPerCurrencyUnit is required when unit=POINTS and calculation=PERCENTAGE',
-        );
-      }
+    if (dto.qualifyingEvent !== 'LINK_CLICK') {
+      throw new BadRequestException({
+        statusCode: 400,
+        message: 'ONLY_LINK_CLICK_RULES_SUPPORTED',
+        errors: [
+          'Reward rules can only be created for link clicks right now. Existing rules for other events remain available for history.',
+        ],
+      });
     }
-    if (dto.calculation === 'FIXED' && dto.fixedUnits === undefined) {
-      throw new BadRequestException('fixedUnits is required for FIXED rules');
+    if (dto.rewardType !== 'POINTS') {
+      throw new BadRequestException({
+        statusCode: 400,
+        message: 'ONLY_POINTS_REWARDS_SUPPORTED',
+        errors: ['Link-click rewards can only pay points — not discounts, vouchers or credit.'],
+      });
     }
-    if (dto.rewardType === 'CREDIT' && process.env.AFFILIATE_CASHBACK_ENABLED !== 'true') {
-      throw new BadRequestException(
-        'Cashback rewards are not enabled in this release. Use POINTS or VOUCHER.',
-      );
+    if (dto.calculation && dto.calculation !== 'FIXED') {
+      throw new BadRequestException({
+        statusCode: 400,
+        message: 'ONLY_FIXED_POINTS_SUPPORTED',
+        errors: ['Link-click rewards must use a fixed number of points.'],
+      });
+    }
+    if (dto.unit && dto.unit !== 'POINTS') {
+      throw new BadRequestException({
+        statusCode: 400,
+        message: 'ONLY_POINTS_UNIT_SUPPORTED',
+        errors: ['Link-click rewards can only be denominated in points.'],
+      });
+    }
+    if (dto.fixedUnits === undefined || dto.fixedUnits <= 0) {
+      throw new BadRequestException('fixedUnits must be greater than zero');
     }
 
     const latest = await this.prisma.affiliateRewardRule.findFirst({
@@ -85,26 +104,19 @@ export class AffiliateAdminService {
           version,
           isCurrent: true,
           name: dto.name,
-          qualifyingEvent: dto.qualifyingEvent,
-          rewardType: dto.rewardType,
-          calculation: dto.calculation ?? 'FIXED',
-          unit: dto.unit ?? 'POINTS',
-          fixedUnits:
-            dto.fixedUnits !== undefined ? new Prisma.Decimal(dto.fixedUnits) : null,
-          percentage:
-            dto.percentage !== undefined ? new Prisma.Decimal(dto.percentage) : null,
-          pointsPerCurrencyUnit:
-            dto.pointsPerCurrencyUnit !== undefined
-              ? new Prisma.Decimal(dto.pointsPerCurrencyUnit)
-              : null,
-          tiers: (dto.tiers ?? null) as Prisma.InputJsonValue | null,
-          maxRewardUnits:
-            dto.maxRewardUnits !== undefined
-              ? new Prisma.Decimal(dto.maxRewardUnits)
-              : null,
-          minPurchaseMinor: dto.minPurchaseMinor ?? null,
-          approvalMode: dto.approvalMode ?? 'ADMIN_CONFIRMATION',
-          reversalPolicy: dto.reversalPolicy ?? 'REVERSE_ON_REFUND',
+          qualifyingEvent: 'LINK_CLICK',
+          rewardType: 'POINTS',
+          calculation: 'FIXED',
+          unit: 'POINTS',
+          fixedUnits: new Prisma.Decimal(dto.fixedUnits),
+          percentage: null,
+          pointsPerCurrencyUnit: null,
+          tiers: null,
+          maxRewardUnits: null,
+          minPurchaseMinor: null,
+          // A click is observed by us, so it is verified immediately.
+          approvalMode: 'AUTOMATIC',
+          reversalPolicy: dto.reversalPolicy ?? 'NO_REVERSAL',
           expiryDays: dto.expiryDays ?? null,
           capPerAffiliateUnits:
             dto.capPerAffiliateUnits !== undefined
@@ -171,6 +183,18 @@ export class AffiliateAdminService {
       limit,
       totalPages: Math.max(1, Math.ceil(total / limit)),
     };
+  }
+
+  async getOfferAdmin(id: string) {
+    const offer = await this.prisma.affiliateOffer.findUnique({
+      where: { id },
+      include: {
+        category: { select: { id: true, slug: true, name: true } },
+        _count: { select: { trackingLinks: true, campaignLinks: true } },
+      },
+    });
+    if (!offer) throw new NotFoundException('Offer not found');
+    return { success: true, data: offer };
   }
 
   async createOffer(dto: CreateOfferDto, adminUserId: string) {

@@ -173,7 +173,19 @@ export class CouponService {
     return { originalAmount, discountAmount, finalAmount };
   }
 
-  private assertPayable(finalAmount: number): void {
+  private assertPayable(
+    finalAmount: number,
+    coupon?: CouponWithRelations,
+  ): void {
+    // Local Affiliate reward coupons may be configured at 100%. That is an
+    // intentional zero-total reward, so it is allowed through; every other
+    // coupon still has to leave the minimum charge payable.
+    const fullyDiscountedAffiliateCoupon =
+      coupon?.sourceApp === 'local-affiliate' &&
+      coupon.discountType === CouponDiscountType.PERCENTAGE &&
+      Number(coupon.discountValue) >= 100;
+    if (fullyDiscountedAffiliateCoupon && finalAmount === 0) return;
+
     if (finalAmount < MINIMUM_CHARGE_GBP) {
       throw new BadRequestException(
         `This coupon leaves less than £${MINIMUM_CHARGE_GBP.toFixed(2)} to pay. Please use a smaller discount for this membership.`,
@@ -319,7 +331,7 @@ export class CouponService {
       coupon.discountType,
       Number(coupon.discountValue),
     );
-    this.assertPayable(amounts.finalAmount);
+    this.assertPayable(amounts.finalAmount, coupon);
 
     return {
       coupon: this.serializeCoupon(coupon),

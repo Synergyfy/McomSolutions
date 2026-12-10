@@ -21,9 +21,22 @@ describe('AffiliateRedemptionService', () => {
     affiliateConversion: { findFirst: jest.fn() },
     affiliateRewardRedemption: {
       create: jest.fn(),
+      update: jest.fn(),
+      delete: jest.fn(),
       findMany: jest.fn(),
       count: jest.fn(),
     },
+    affiliateRedemptionOffer: {
+      findUnique: jest.fn(),
+      findMany: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
+    membershipPlan: { findUnique: jest.fn() },
+    accessPlan: { findUnique: jest.fn() },
+    localAffiliateProfile: { findUnique: jest.fn() },
+    coupon: { findUnique: jest.fn(), create: jest.fn(), deleteMany: jest.fn() },
+    accessPassCode: { deleteMany: jest.fn() },
     affiliateTrackingLink: { findFirst: jest.fn() },
     $transaction: jest.fn(),
     $queryRawUnsafe: jest.fn(),
@@ -35,6 +48,10 @@ describe('AffiliateRedemptionService', () => {
   } as any;
   const rewards = {
     debit: jest.fn(),
+    getBalances: jest.fn(),
+  } as any;
+  const access = {
+    issuePartnerAccessCode: jest.fn(),
   } as any;
 
   let service: AffiliateRedemptionService;
@@ -64,7 +81,7 @@ describe('AffiliateRedemptionService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    service = new AffiliateRedemptionService(prisma, conversions, rewards);
+    service = new AffiliateRedemptionService(prisma, conversions, rewards, access);
     prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
     prisma.$queryRawUnsafe.mockResolvedValue([{ id: 'vou-1' }]);
     prisma.affiliateVoucher.findUnique.mockResolvedValue(voucher);
@@ -315,23 +332,117 @@ describe('AffiliateRedemptionService', () => {
     });
   });
 
+  // ── Redemption offers: admin validation ────────────────────────────────
+
+  describe('createOffer', () => {
+    const base = {
+      title: '10% off membership',
+      pointsCost: 500,
+      fulfillmentType: 'COUPON_CODE' as const,
+      productType: 'MEMBERSHIP' as const,
+      discountPercent: 10,
+    };
+
+    beforeEach(() => {
+      prisma.affiliateRedemptionOffer.create.mockImplementation(
+        async ({ data }: any) => ({ id: 'ro-new', ...data }),
+      );
+    });
+
+    it('rejects a 0% discount', async () => {
+      await expect(
+        service.createOffer({ ...base, discountPercent: 0 }, 'admin-1'),
+      ).rejects.toThrow(/between 1 and 100/);
+      expect(prisma.affiliateRedemptionOffer.create).not.toHaveBeenCalled();
+    });
+
+    it('accepts a 100% discount', async () => {
+      const result: any = await service.createOffer(
+        { ...base, discountPercent: 100 },
+        'admin-1',
+      );
+      expect(result.data.discountPercent).toBe(100);
+      expect(result.data.status).toBe('DRAFT');
+    });
+
+    it('requires a destination link for a discount link', async () => {
+      await expect(
+        service.createOffer(
+          { ...base, fulfillmentType: 'DISCOUNT_LINK' },
+          'admin-1',
+        ),
+      ).rejects.toThrow(/destinationUrl is required/);
+    });
+
+    it('stores structured claim steps and derives the legacy text', async () => {
+      await service.createOffer(
+        {
+          ...base,
+          instructionSteps: [
+            { title: 'Click on the See more button', description: 'Expand the offer.' },
+            { title: 'Copy your code', description: '' },
+          ],
+        },
+        'admin-1',
+      );
+
+      const data = prisma.affiliateRedemptionOffer.create.mock.calls.at(-1)[0]
+        .data;
+      expect(data.instructionSteps).toEqual([
+        { title: 'Click on the See more button', description: 'Expand the offer.' },
+        { title: 'Copy your code', description: null },
+      ]);
+      expect(data.instructions).toContain('1. Click on the See more button');
+      expect(data.instructions).toContain('2. Copy your code');
+    });
+  });
+
   // ── Reward redemption ──────────────────────────────────────────────────
 
-  describe('redeemReward', () => {
-    it('debits points and issues a voucher', async () => {
-      prisma.affiliateOffer.findFirst.mockResolvedValue({ id: 'offer-1', status: 'ACTIVE' });
-      rewards.debit.mockResolvedValue({ ledgerId: 'debit-1', balanceAfter: 400 });
-      prisma.affiliateTrackingLink.findFirst.mockResolvedValue(null);
-      prisma.affiliateVoucher.findUnique.mockResolvedValue(null);
-      prisma.affiliateVoucher.create.mockResolvedValue({ id: 'vou-9', code: 'WXYZ-2345' });
-      prisma.affiliateRewardRedemption.create.mockResolvedValue({ id: 'rr-1' });
+  describe('redeemOffer', () => {
+    const redemptionOffer = {
+      id: 'ro-1',
+      title: 'Local partner reward',
+      fulfillmentType: 'EXTERNAL_LINK',
+      destinationUrl: 'https://partner.test/redeem',
+      instructions: 'Show this page at reception.',
+      productType: null,
+      membershipPlanId: null,
+      accessPlanId: null,
+      discountPercent: null,
+      codePrefix: null,
+      pointsCost: 100,
+      perAffiliateLimit: null,
+      totalRedemptionLimit: null,
+      redemptionCount: 0,
+      status: 'ACTIVE',
+      startsAt: null,
+      endsAt: null,
+    };
 
-      const result: any = await service.redeemReward('aff-1', {
-        rewardType: 'VOUCHER',
-        units: 100,
+    beforeEach(() => {
+      prisma.affiliateRedemptionOffer.findUnique.mockResolvedValue(redemptionOffer);
+      prisma.affiliateRedemptionOffer.update.mockResolvedValue({});
+      prisma.localAffiliateProfile.findUnique.mockResolvedValue({
+        id: 'aff-1',
+        userId: 'user-1',
+        status: 'ACTIVE',
       });
+      prisma.affiliateRewardRedemption.create.mockResolvedValue({ id: 'rr-1' });
+      prisma.affiliateRewardRedemption.update.mockResolvedValue({
+        id: 'rr-1',
+        instructions: redemptionOffer.instructions,
+      });
+      prisma.affiliateRewardRedemption.delete.mockResolvedValue({});
+      rewards.getBalances.mockResolvedValue({ available: 500 });
+      rewards.debit.mockResolvedValue({ ledgerId: 'debit-1', balanceAfter: 400 });
+    });
 
-      expect(result.data.voucherCode).toBe('WXYZ-2345');
+    it('debits points and returns the fulfilment for a link reward', async () => {
+      const result: any = await service.redeemOffer('aff-1', { offerId: 'ro-1' });
+
+      expect(result.data.redemptionUrl).toBe('https://partner.test/redeem');
+      expect(result.data.code).toBeNull();
       expect(result.data.balanceAfter).toBe(400);
       expect(rewards.debit).toHaveBeenCalledWith(
         'aff-1',
@@ -339,13 +450,32 @@ describe('AffiliateRedemptionService', () => {
         100,
         expect.objectContaining({}),
       );
+      expect(prisma.affiliateRewardRedemption.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: expect.any(String) },
+          data: expect.objectContaining({ status: 'FULFILLED' }),
+        }),
+      );
     });
 
-    it('fails when no redemption option exists', async () => {
-      prisma.affiliateOffer.findFirst.mockResolvedValue(null);
+    it('rejects when the affiliate does not have enough points', async () => {
+      rewards.getBalances.mockResolvedValue({ available: 10 });
       await expect(
-        service.redeemReward('aff-1', { rewardType: 'VOUCHER', units: 10 }),
-      ).rejects.toThrow(/No redemption option/);
+        service.redeemOffer('aff-1', { offerId: 'ro-1' }),
+      ).rejects.toMatchObject({
+        response: { message: 'INSUFFICIENT_REWARD_BALANCE' },
+      });
+      expect(rewards.debit).not.toHaveBeenCalled();
+    });
+
+    it('rejects when the offer is not active', async () => {
+      prisma.affiliateRedemptionOffer.findUnique.mockResolvedValue({
+        ...redemptionOffer,
+        status: 'DRAFT',
+      });
+      await expect(
+        service.redeemOffer('aff-1', { offerId: 'ro-1' }),
+      ).rejects.toThrow(/not available/i);
     });
   });
 });

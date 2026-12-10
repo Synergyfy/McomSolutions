@@ -29,9 +29,9 @@ import {
   VerifyAffiliateEmailDto,
 } from './dto/local-affiliate.dto';
 import {
-  RedeemRewardDto,
   RewardLedgerQueryDto,
 } from './dto/affiliate-reward.dto';
+import { RedeemRedemptionOfferDto } from './dto/affiliate-redemption-offer.dto';
 import { AffiliateRewardService } from './affiliate-reward.service';
 
 @ApiTags('Local Affiliate')
@@ -175,13 +175,26 @@ export class LocalAffiliateController {
     return this.rewards.listLedger(profile.id, query);
   }
 
+  @Get('rewards/offers')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Reward offers I can redeem my points for',
+    description:
+      'Only active offers inside their window are returned, annotated with what I have already redeemed and whether any redemptions remain.',
+  })
+  async rewardOffers(@Req() req: any) {
+    const profile = await this.affiliates.requireProfile(req.user.userId);
+    return this.redemptions.listAvailableOffers(profile.id);
+  }
+
   @Post('rewards/redeem')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Redeem available points for a voucher' })
-  async redeem(@Req() req: any, @Body() dto: RedeemRewardDto) {
+  @ApiOperation({ summary: 'Redeem points for a reward offer' })
+  async redeem(@Req() req: any, @Body() dto: RedeemRedemptionOfferDto) {
     const profile = await this.affiliates.requireActiveProfile(req.user.userId);
-    return this.redemptions.redeemReward(profile.id, dto);
+    return this.redemptions.redeemOffer(profile.id, dto);
   }
 
   @Get('rewards/redemptions')

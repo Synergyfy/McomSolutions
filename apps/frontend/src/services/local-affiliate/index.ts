@@ -90,6 +90,95 @@ export interface RewardLedgerRow {
   expiresAt: string | null;
 }
 
+export type RedemptionFulfillment =
+  | 'EXTERNAL_LINK'
+  | 'COUPON_CODE'
+  | 'ACCESS_PASS_CODE'
+  | 'DISCOUNT_LINK';
+
+export type RedemptionProduct = 'MEMBERSHIP' | 'ACCESS_PASS';
+
+export interface InstructionStep {
+  title: string;
+  description?: string | null;
+}
+
+export interface RedemptionOffer {
+  id: string;
+  slug: string;
+  title: string;
+  subtitle: string | null;
+  description: string | null;
+  imageUrl: string | null;
+  pointsCost: number;
+  fulfillmentType: RedemptionFulfillment;
+  destinationUrl: string | null;
+  instructions: string | null;
+  instructionSteps: InstructionStep[] | null;
+  productType: RedemptionProduct | null;
+  membershipPlanId: string | null;
+  accessPlanId: string | null;
+  discountPercent: number | null;
+  codePrefix: string | null;
+  perAffiliateLimit: number | null;
+  totalRedemptionLimit: number | null;
+  redemptionCount: number;
+  status: string;
+  startsAt: string | null;
+  endsAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Affiliate catalogue annotations. */
+  available?: boolean;
+  redeemedByMe?: number;
+  remainingForMe?: number | null;
+  totalRemaining?: number | null;
+  _count?: { redemptions: number };
+}
+
+export interface RewardRedemption {
+  id: string;
+  localAffiliateId: string;
+  offerId: string | null;
+  rewardType: string;
+  unit: RewardUnit;
+  unitsSpent: string | number;
+  status: string;
+  code: string | null;
+  redemptionUrl: string | null;
+  instructions: string | null;
+  instructionSteps: InstructionStep[] | null;
+  createdAt: string;
+  fulfilledAt: string | null;
+  offer?: {
+    id: string;
+    title: string;
+    imageUrl?: string | null;
+    fulfillmentType?: RedemptionFulfillment;
+    pointsCost?: number;
+  } | null;
+  localAffiliate?: {
+    id: string;
+    affiliateCode: string;
+    displayName: string | null;
+    user?: { email?: string | null; firstName?: string | null; lastName?: string | null } | null;
+  } | null;
+}
+
+export interface RedeemOfferResult {
+  redemptionId: string;
+  offerId: string;
+  offerTitle: string;
+  fulfillmentType: RedemptionFulfillment;
+  code: string | null;
+  redemptionUrl: string | null;
+  instructions: string | null;
+  instructionSteps: InstructionStep[] | null;
+  pointsSpent: number;
+  balanceAfter: number;
+  redeemedAt: string;
+}
+
 export interface Paginated<T> {
   success: boolean;
   data: T[];
@@ -183,19 +272,16 @@ export const localAffiliateApi = {
     unwrap<Paginated<RewardLedgerRow>>(
       apiClient.get('/local-affiliate/rewards/ledger', { params }),
     ),
-  redeem: (body: { rewardType: 'VOUCHER' | 'POINTS'; units: number; offerId?: string }) =>
-    unwrap<{
-      success: boolean;
-      data: {
-        redemptionId: string;
-        voucherCode: string;
-        unitsSpent: number;
-        balanceAfter: number;
-        offerId: string;
-      };
-    }>(apiClient.post('/local-affiliate/rewards/redeem', body)),
+  redemptionOffers: () =>
+    unwrap<{ success: boolean; data: RedemptionOffer[] }>(
+      apiClient.get('/local-affiliate/rewards/offers'),
+    ),
+  redeemOffer: (offerId: string) =>
+    unwrap<{ success: boolean; data: RedeemOfferResult }>(
+      apiClient.post('/local-affiliate/rewards/redeem', { offerId }),
+    ),
   redemptions: (params?: Record<string, unknown>) =>
-    unwrap<Paginated<any>>(
+    unwrap<Paginated<RewardRedemption>>(
       apiClient.get('/local-affiliate/rewards/redemptions', { params }),
     ),
 
@@ -246,8 +332,19 @@ export const localAffiliateAdminApi = {
 
   listOffers: (params?: Record<string, unknown>) =>
     unwrap<Paginated<any>>(apiClient.get('/admin/affiliate-offers', { params })),
+  offerDetail: (id: string) =>
+    unwrap<{ success: boolean; data: any }>(apiClient.get(`/admin/affiliate-offers/${id}`)),
   createOffer: (body: Record<string, unknown>) =>
     unwrap<{ success: boolean; data: any }>(apiClient.post('/admin/affiliate-offers', body)),
+  uploadOfferImage: (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    return unwrap<{ success: boolean; url: string; width?: number; height?: number }>(
+      apiClient.post('/admin/affiliate-offers/upload-image', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      }),
+    );
+  },
   updateOffer: (id: string, body: Record<string, unknown>) =>
     unwrap<{ success: boolean; data: any }>(apiClient.patch(`/admin/affiliate-offers/${id}`, body)),
   approveOffer: (id: string) =>
@@ -299,16 +396,38 @@ export const localAffiliateAdminApi = {
       apiClient.post(`/admin/affiliate-conversions/${id}/attribute`, { trackingCode, reason }),
     ),
 
-  listVouchers: (params?: Record<string, unknown>) =>
-    unwrap<Paginated<any>>(apiClient.get('/admin/affiliate-vouchers', { params })),
-  issueVoucher: (body: Record<string, unknown>) =>
-    unwrap<{ success: boolean; data: any }>(apiClient.post('/admin/affiliate-vouchers', body)),
-  revokeVoucher: (id: string, reason?: string) =>
-    unwrap<{ success: boolean; data: any }>(
-      apiClient.post(`/admin/affiliate-vouchers/${id}/revoke`, { reason }),
+  listRedemptionOffers: (params?: Record<string, unknown>) =>
+    unwrap<Paginated<RedemptionOffer>>(
+      apiClient.get('/admin/affiliate-redemption-offers', { params }),
     ),
-  listRedemptions: (params?: Record<string, unknown>) =>
-    unwrap<Paginated<any>>(apiClient.get('/admin/affiliate-redemptions', { params })),
+  redemptionOffer: (id: string) =>
+    unwrap<{ success: boolean; data: RedemptionOffer }>(
+      apiClient.get(`/admin/affiliate-redemption-offers/${id}`),
+    ),
+  createRedemptionOffer: (body: Record<string, unknown>) =>
+    unwrap<{ success: boolean; data: RedemptionOffer }>(
+      apiClient.post('/admin/affiliate-redemption-offers', body),
+    ),
+  updateRedemptionOffer: (id: string, body: Record<string, unknown>) =>
+    unwrap<{ success: boolean; data: RedemptionOffer }>(
+      apiClient.patch(`/admin/affiliate-redemption-offers/${id}`, body),
+    ),
+  activateRedemptionOffer: (id: string) =>
+    unwrap<{ success: boolean; data: RedemptionOffer }>(
+      apiClient.post(`/admin/affiliate-redemption-offers/${id}/activate`),
+    ),
+  pauseRedemptionOffer: (id: string) =>
+    unwrap<{ success: boolean; data: RedemptionOffer }>(
+      apiClient.post(`/admin/affiliate-redemption-offers/${id}/pause`),
+    ),
+  endRedemptionOffer: (id: string) =>
+    unwrap<{ success: boolean; data: RedemptionOffer }>(
+      apiClient.post(`/admin/affiliate-redemption-offers/${id}/end`),
+    ),
+  listRewardRedemptions: (params?: Record<string, unknown>) =>
+    unwrap<Paginated<RewardRedemption>>(
+      apiClient.get('/admin/affiliate-reward-redemptions', { params }),
+    ),
 
   reconciliation: (queue?: string) =>
     unwrap<{ success: boolean; data: Record<string, { count: number; items: any[] }> }>(

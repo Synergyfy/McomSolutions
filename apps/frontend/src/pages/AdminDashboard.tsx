@@ -26,6 +26,8 @@ import AdminAccessEditor from './AdminAccessEditor';
 import AdminUserDetail from './AdminUserDetail';
 import AccessPlansPanel from '../components/admin/AccessPlansPanel';
 import AdminCouponEditor from './AdminCouponEditor';
+import AdminOfferEditor from './AdminOfferEditor';
+import AdminRedemptionOfferEditor from './AdminRedemptionOfferEditor';
 import DashboardAccessPanel from '../components/admin/DashboardAccessPanel';
 import AffiliateTaskAdminPanel from '../components/admin/AffiliateTaskAdminPanel';
 import AdminTaskComposer from '../components/admin/task-composer/AdminTaskComposer';
@@ -92,6 +94,20 @@ export default function AdminDashboard() {
   const adminTaskNewMatch = useMatch('/admin/affiliate-tasks/new');
   const isAdminTaskComposer = !!adminTaskNewMatch;
 
+  // Full-page offer editor: /admin/affiliate-offers/new and /admin/affiliate-offers/:id/edit
+  const offerNewMatch = useMatch('/admin/affiliate-offers/new');
+  const offerEditMatch = useMatch('/admin/affiliate-offers/:id/edit');
+  const isOfferEditor = !!(offerNewMatch || offerEditMatch);
+  const offerEditorTitle = offerNewMatch ? 'New Offer' : 'Edit Offer';
+
+  // Full-page reward-offer editor: /admin/affiliate-rewards/new and /admin/affiliate-rewards/:id/edit
+  const rewardOfferNewMatch = useMatch('/admin/affiliate-rewards/new');
+  const rewardOfferEditMatch = useMatch('/admin/affiliate-rewards/:id/edit');
+  const isRewardOfferEditor = !!(rewardOfferNewMatch || rewardOfferEditMatch);
+  const rewardOfferEditorTitle = rewardOfferNewMatch
+    ? 'New Reward Offer'
+    : 'Edit Reward Offer';
+
   const handleTabChange = (tab: AdminTab) => {
     navigate(tab === 'dashboard' ? '/admin' : `/admin/${tab}`);
   };
@@ -132,7 +148,7 @@ export default function AdminDashboard() {
       referrals: { title: 'Referral Rewards', subtitle: 'Configure commissions by role, qualifying plans and recurrence; audit every referrer' },
       'local-affiliates': { title: 'Local Affiliates', subtitle: 'Consumer affiliate profiles, CHS identity links, status and activity' },
       'affiliate-offers': { title: 'Offers & Campaigns', subtitle: 'External offers created from a copied link, affiliate tracking and campaign caps' },
-      'affiliate-rewards': { title: 'Rewards & Redemptions', subtitle: 'Versioned reward rules, conversions, vouchers and ledger actions' },
+      'affiliate-rewards': { title: 'Rewards & Redemptions', subtitle: 'Link-click rules, conversions, reward offers and points redemptions' },
       'affiliate-reconciliation': { title: 'Affiliate Reconciliation', subtitle: 'Unmatched conversions, duplicates, budget issues and negative balances' },
     };
     return map[tab] || { title: tab, subtitle: '' };
@@ -143,24 +159,32 @@ export default function AdminDashboard() {
     ? 'User Profile'
     : isAdminTaskComposer
       ? 'New Affiliate Task'
-      : isMembershipEditor
-        ? editorTitle
-        : isAccessEditor
-          ? accessEditorTitle
-          : isCouponEditor
-            ? couponEditorTitle
-            : tabInfo.title;
+      : isOfferEditor
+        ? offerEditorTitle
+        : isRewardOfferEditor
+          ? rewardOfferEditorTitle
+          : isMembershipEditor
+            ? editorTitle
+            : isAccessEditor
+              ? accessEditorTitle
+              : isCouponEditor
+                ? couponEditorTitle
+                : tabInfo.title;
   const subtitle = isUserDetail
     ? 'Complete account, membership, subscription, programme and payment history'
     : isAdminTaskComposer
       ? 'Create a delegated task on behalf of a business — brief, dispatch and price it in one flow'
-      : isMembershipEditor
-        ? 'Step-by-step setup — tiers, splits, features, limits and bundles'
-        : isAccessEditor
-          ? 'One-time pass — price, fixed duration, platform plans and variants'
-          : isCouponEditor
-            ? 'Discount, membership/access scope, validity and redemption limits'
-            : tabInfo.subtitle;
+      : isOfferEditor
+        ? 'Offer details, image, description, destination link and affiliate reward'
+        : isRewardOfferEditor
+          ? 'What the affiliate gets, how it is fulfilled, and who can claim it'
+          : isMembershipEditor
+            ? 'Step-by-step setup — tiers, splits, features, limits and bundles'
+            : isAccessEditor
+              ? 'One-time pass — price, fixed duration, platform plans and variants'
+              : isCouponEditor
+                ? 'Discount, membership/access scope, validity and redemption limits'
+                : tabInfo.subtitle;
 
   const renderPanel = () => {
     switch (activeTab) {
@@ -240,6 +264,10 @@ export default function AdminDashboard() {
         <AdminUserDetail userId={userDetailMatch!.params.userId as string} />
       ) : isAdminTaskComposer ? (
         <AdminTaskComposer />
+      ) : isOfferEditor ? (
+        <AdminOfferEditor offerId={offerEditMatch?.params.id} />
+      ) : isRewardOfferEditor ? (
+        <AdminRedemptionOfferEditor offerId={rewardOfferEditMatch?.params.id} />
       ) : isMembershipEditor ? (
         <AdminMembershipEditor />
       ) : isAccessEditor ? (

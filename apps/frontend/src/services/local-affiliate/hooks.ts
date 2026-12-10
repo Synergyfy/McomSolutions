@@ -12,6 +12,7 @@ export const affiliateQueryKeys = {
   ledger: (params?: Record<string, unknown>) =>
     [...affiliateQueryKeys.all, 'ledger', params] as const,
   redemptions: () => [...affiliateQueryKeys.all, 'redemptions'] as const,
+  redemptionOffers: () => [...affiliateQueryKeys.all, 'redemption-offers'] as const,
   offers: (params?: Record<string, unknown>) =>
     [...affiliateQueryKeys.all, 'offers', params] as const,
   offer: (slug: string) => [...affiliateQueryKeys.all, 'offer', slug] as const,
@@ -36,6 +37,12 @@ export const affiliateQueryKeys = {
     [...affiliateQueryKeys.admin, 'vouchers', params] as const,
   adminRedemptions: (params?: Record<string, unknown>) =>
     [...affiliateQueryKeys.admin, 'redemptions', params] as const,
+  adminRedemptionOffers: (params?: Record<string, unknown>) =>
+    [...affiliateQueryKeys.admin, 'redemption-offers', params] as const,
+  adminRedemptionOffer: (id: string) =>
+    [...affiliateQueryKeys.admin, 'redemption-offer', id] as const,
+  adminRewardRedemptions: (params?: Record<string, unknown>) =>
+    [...affiliateQueryKeys.admin, 'reward-redemptions', params] as const,
   adminReconciliation: (queue?: string) =>
     [...affiliateQueryKeys.admin, 'reconciliation', queue] as const,
   adminOverview: () => [...affiliateQueryKeys.admin, 'overview'] as const,
@@ -164,14 +171,30 @@ export const useCreateAffiliateLink = () => {
   });
 };
 
-export const useRedeemReward = () => {
+export const useMyRedemptions = (params?: Record<string, unknown>) =>
+  useQuery({
+    queryKey: affiliateQueryKeys.redemptions(),
+    queryFn: () => localAffiliateApi.redemptions(params),
+    staleTime: 30_000,
+  });
+
+export const useRedemptionOffers = (enabled = true) =>
+  useQuery({
+    queryKey: affiliateQueryKeys.redemptionOffers(),
+    queryFn: () => localAffiliateApi.redemptionOffers(),
+    enabled,
+    staleTime: 30_000,
+  });
+
+export const useRedeemOffer = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: { rewardType: 'VOUCHER' | 'POINTS'; units: number; offerId?: string }) =>
-      localAffiliateApi.redeem(body),
+    mutationFn: (offerId: string) => localAffiliateApi.redeemOffer(offerId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: affiliateQueryKeys.rewards() });
       queryClient.invalidateQueries({ queryKey: affiliateQueryKeys.ledger() });
+      queryClient.invalidateQueries({ queryKey: affiliateQueryKeys.redemptions() });
+      queryClient.invalidateQueries({ queryKey: affiliateQueryKeys.redemptionOffers() });
     },
   });
 };
@@ -197,6 +220,13 @@ export const useAdminOffers = (params?: Record<string, unknown>) =>
     queryFn: () => localAffiliateAdminApi.listOffers(params),
   });
 
+export const useAdminOffer = (id: string) =>
+  useQuery({
+    queryKey: [...affiliateQueryKeys.admin, 'offer', id] as const,
+    queryFn: () => localAffiliateAdminApi.offerDetail(id),
+    enabled: !!id,
+  });
+
 export const useAdminCampaigns = () =>
   useQuery({
     queryKey: affiliateQueryKeys.adminCampaigns(),
@@ -215,16 +245,23 @@ export const useAdminConversions = (params?: Record<string, unknown>) =>
     queryFn: () => localAffiliateAdminApi.listConversions(params),
   });
 
-export const useAdminVouchers = (params?: Record<string, unknown>) =>
+export const useAdminRedemptionOffers = (params?: Record<string, unknown>) =>
   useQuery({
-    queryKey: affiliateQueryKeys.adminVouchers(params),
-    queryFn: () => localAffiliateAdminApi.listVouchers(params),
+    queryKey: affiliateQueryKeys.adminRedemptionOffers(params),
+    queryFn: () => localAffiliateAdminApi.listRedemptionOffers(params),
   });
 
-export const useAdminRedemptions = (params?: Record<string, unknown>) =>
+export const useAdminRedemptionOffer = (id: string) =>
   useQuery({
-    queryKey: affiliateQueryKeys.adminRedemptions(params),
-    queryFn: () => localAffiliateAdminApi.listRedemptions(params),
+    queryKey: affiliateQueryKeys.adminRedemptionOffer(id),
+    queryFn: () => localAffiliateAdminApi.redemptionOffer(id),
+    enabled: !!id,
+  });
+
+export const useAdminRewardRedemptions = (params?: Record<string, unknown>) =>
+  useQuery({
+    queryKey: affiliateQueryKeys.adminRewardRedemptions(params),
+    queryFn: () => localAffiliateAdminApi.listRewardRedemptions(params),
   });
 
 export const useAdminReconciliation = (queue?: string) =>

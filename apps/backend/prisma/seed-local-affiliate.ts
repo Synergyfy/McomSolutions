@@ -15,6 +15,8 @@ import {
   AffiliateLedgerEntryType,
   AffiliateOfferStatus,
   AffiliateOfferType,
+  AffiliateRedemptionFulfillment,
+  AffiliateRedemptionProduct,
   AffiliateRewardStatus,
   AffiliateRewardUnit,
   AffiliateVoucherStatus,
@@ -242,13 +244,30 @@ async function main() {
     approvalMode: 'PROVIDER_CONFIRMATION',
     expiryDays: 365,
   });
-  await ensureRule({
+  const ruleClick = await ensureRule({
     id: 'la-demo-rule-4',
     version: 4,
-    name: 'Traffic only — no reward',
+    name: 'Link click — 2 points per click',
     event: 'LINK_CLICK',
-    fixedUnits: 0,
+    fixedUnits: 2,
     approvalMode: 'AUTOMATIC',
+    expiryDays: 365,
+  });
+  // Keep an existing demo database in sync with the current click rule.
+  await prisma.affiliateRewardRule.update({
+    where: { version: 4 },
+    data: {
+      name: 'Link click — 2 points per click',
+      qualifyingEvent: 'LINK_CLICK',
+      rewardType: 'POINTS',
+      calculation: 'FIXED',
+      unit: AffiliateRewardUnit.POINTS,
+      fixedUnits: new Prisma.Decimal(2),
+      percentage: null,
+      pointsPerCurrencyUnit: null,
+      approvalMode: 'AUTOMATIC',
+      expiryDays: 365,
+    },
   });
 
   // ── Offers (one per integration level) ─────────────────────────────────
@@ -323,10 +342,16 @@ async function main() {
     subtitle: 'MCOM Mall · Link only',
     destinationUrl: 'https://mall.example.com/offers/link-only',
     integrationLevel: AffiliateIntegrationLevel.LINK_ONLY,
+    rewardRuleId: ruleClick.id,
     redemptionMethod: 'NONE',
   });
 
   void offerTamina;
+  // Attach the click rule to the traffic-only demo offer (also on re-seed).
+  await prisma.affiliateOffer.update({
+    where: { id: offerTraffic.id },
+    data: { rewardRuleId: ruleClick.id },
+  });
 
   // ── Campaigns ──────────────────────────────────────────────────────────
   const campaigns: Array<{ code: string; name: string; status: AffiliateCampaignStatus }> = [
@@ -713,12 +738,183 @@ async function main() {
     });
   }
 
+  // ── Reward redemption offers ───────────────────────────────────────────
+  const accessPlan = await prisma.accessPlan.findFirst({
+    where: { deletedAt: null },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true },
+  });
+
+  const redemptionOffers: Array<{
+    id: string;
+    slug: string;
+    title: string;
+    subtitle: string;
+    description: string;
+    pointsCost: number;
+    fulfillmentType: AffiliateRedemptionFulfillment;
+    destinationUrl?: string;
+    instructions?: string;
+    instructionSteps?: Array<{ title: string; description: string }>;
+    productType?: AffiliateRedemptionProduct;
+    accessPlanId?: string;
+    discountPercent?: number;
+    codePrefix?: string;
+    perAffiliateLimit?: number;
+    totalRedemptionLimit?: number;
+  }> = [
+    {
+      id: 'la-demo-redeem-external',
+      slug: 'local-partner-reward',
+      title: 'Local partner — free taster session',
+      subtitle: 'External partner offer',
+      description: 'Redeem 250 points for a free taster session with a local partner.',
+      pointsCost: 250,
+      fulfillmentType: AffiliateRedemptionFulfillment.EXTERNAL_LINK,
+      destinationUrl: 'https://partner.example.com/redeem/taster',
+      instructionSteps: [
+        {
+          title: 'Click on the See more button',
+          description: 'Open the partner page and expand the offer details.',
+        },
+        {
+          title: 'Show this page at reception',
+          description: 'Tell the partner you are claiming the Local Affiliate reward.',
+        },
+        {
+          title: 'Quote your affiliate code',
+          description: 'Your code is LAF-000125. It lets the partner record the reward.',
+        },
+      ],
+      perAffiliateLimit: 1,
+    },
+    {
+      id: 'la-demo-redeem-coupon',
+      slug: 'membership-10-percent-off',
+      title: '10% off any membership',
+      subtitle: 'Central Hub Solution · Membership',
+      description: 'Redeem 500 points for a single-use 10% membership coupon.',
+      pointsCost: 500,
+      fulfillmentType: AffiliateRedemptionFulfillment.COUPON_CODE,
+      productType: AffiliateRedemptionProduct.MEMBERSHIP,
+      discountPercent: 10,
+      codePrefix: 'LAF',
+      instructionSteps: [
+        {
+          title: 'Copy the coupon code',
+          description: 'Your code appears next to this reward after you redeem it.',
+        },
+        {
+          title: 'Open your membership checkout',
+          description: 'Choose the membership you want and continue to payment.',
+        },
+        {
+          title: 'Apply the code before paying',
+          description: 'Paste the code into the coupon field and check the discount appears.',
+        },
+      ],
+      perAffiliateLimit: 2,
+    },
+    {
+      id: 'la-demo-redeem-discount-link',
+      slug: 'membership-100-percent-off',
+      title: '100% off one month of membership',
+      subtitle: 'Central Hub Solution · Membership',
+      description:
+        'Redeem 5,000 points for a fully discounted month. Click through to checkout with the coupon pre-filled.',
+      pointsCost: 5000,
+      fulfillmentType: AffiliateRedemptionFulfillment.DISCOUNT_LINK,
+      destinationUrl: 'https://app.247gbs.com/memberships',
+      productType: AffiliateRedemptionProduct.MEMBERSHIP,
+      discountPercent: 100,
+      codePrefix: 'LAF',
+      instructionSteps: [
+        {
+          title: 'Click on the purchase link',
+          description: 'The link opens checkout with your coupon already attached.',
+        },
+        {
+          title: 'Confirm the discount',
+          description: 'Check the total shows the full discount before completing checkout.',
+        },
+      ],
+      perAffiliateLimit: 1,
+    },
+  ];
+
+  if (accessPlan) {
+    redemptionOffers.push({
+      id: 'la-demo-redeem-access-code',
+      slug: 'free-access-pass',
+      title: 'Free access pass code',
+      subtitle: 'Central Hub Solution · Access pass',
+      description: 'Redeem 1,500 points for an access pass code.',
+      pointsCost: 1500,
+      fulfillmentType: AffiliateRedemptionFulfillment.ACCESS_PASS_CODE,
+      productType: AffiliateRedemptionProduct.ACCESS_PASS,
+      accessPlanId: accessPlan.id,
+      codePrefix: 'LAF',
+      instructionSteps: [
+        {
+          title: 'Copy the access pass code',
+          description: 'Your code is generated as soon as you redeem this reward.',
+        },
+        {
+          title: 'Open the access pass page',
+          description: 'Go to the access pass page linked from the reward.',
+        },
+        {
+          title: 'Enter the code',
+          description: 'Paste the code to activate the pass on your account.',
+        },
+      ],
+      perAffiliateLimit: 1,
+    });
+  }
+
+  for (const offer of redemptionOffers) {
+    const instructionSteps = offer.instructionSteps ?? null;
+    const instructions = instructionSteps
+      ? instructionSteps
+          .map(
+            (step, index) =>
+              `${index + 1}. ${step.title}${step.description ? `\n   ${step.description}` : ''}`,
+          )
+          .join('\n')
+      : offer.instructions ?? null;
+
+    await prisma.affiliateRedemptionOffer.upsert({
+      where: { slug: offer.slug },
+      update: { instructionSteps: instructionSteps as any, instructions },
+      create: {
+        id: offer.id,
+        slug: offer.slug,
+        title: offer.title,
+        subtitle: offer.subtitle,
+        description: offer.description,
+        pointsCost: offer.pointsCost,
+        fulfillmentType: offer.fulfillmentType,
+        destinationUrl: offer.destinationUrl ?? null,
+        instructions,
+        instructionSteps: instructionSteps as any,
+        productType: offer.productType ?? null,
+        accessPlanId: offer.accessPlanId ?? null,
+        discountPercent: offer.discountPercent ?? null,
+        codePrefix: offer.codePrefix ?? null,
+        perAffiliateLimit: offer.perAffiliateLimit ?? null,
+        totalRedemptionLimit: offer.totalRedemptionLimit ?? null,
+        status: AffiliateOfferStatus.ACTIVE,
+      },
+    });
+  }
+
   void offerFashion;
 
   console.log('✅ Local Affiliate demo seed complete.');
   console.log('   Affiliates: LAF-000125 (John), LAF-000126 (Mary), LAF-000127 (Peter, pending), LAF-000128 (Sarah)');
   console.log(`   Demo login password for all seeded users: ${PASSWORD}`);
-  console.log('   Voucher codes: DEMO-2345 (valid), DEMO-6789 (expired), DEMO-3456 (revoked)');
+  console.log('   Reward offers: 4 active (link, coupon, discount link and access pass)');
+  console.log('   Voucher codes (legacy business flow): DEMO-2345, DEMO-6789, DEMO-3456');
 }
 
 main()

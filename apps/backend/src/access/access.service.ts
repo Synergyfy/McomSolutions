@@ -1442,30 +1442,34 @@ export class AccessService {
       redemptionId = reservation.redemptionId;
     }
 
-    let walletReceipt: Awaited<ReturnType<WalletService['debitWallet']>>;
-    try {
-      walletReceipt = await this.walletService.debitWallet(
-        ACCESS_WALLET_PARTNER as any,
-        {
-          userId,
-          amount: quote.walletCredits,
-          category: 'PURCHASE' as any,
-          description: `MCOM Access Pass — ${quote.accessPlan.name} (${quote.accessPlan.durationDays} days)`,
-          reference: providerPaymentId,
-          metadata: {
-            accessPlanId: quote.accessPlan.id,
-            businessId,
-            couponCode: couponCode ?? null,
-            providerPaymentId,
+    const isFreeCheckout = quote.walletCredits === 0;
+    let walletReceipt: Awaited<ReturnType<WalletService['debitWallet']>> | null =
+      null;
+    if (!isFreeCheckout) {
+      try {
+        walletReceipt = await this.walletService.debitWallet(
+          ACCESS_WALLET_PARTNER as any,
+          {
+            userId,
+            amount: quote.walletCredits,
+            category: 'PURCHASE' as any,
+            description: `MCOM Access Pass — ${quote.accessPlan.name} (${quote.accessPlan.durationDays} days)`,
+            reference: providerPaymentId,
+            metadata: {
+              accessPlanId: quote.accessPlan.id,
+              businessId,
+              couponCode: couponCode ?? null,
+              providerPaymentId,
+            },
           },
-        },
-        idempotencyKey.trim(),
-      );
-    } catch (err) {
-      if (redemptionId) {
-        await this.couponService.releaseReservation(redemptionId).catch(() => undefined);
+          idempotencyKey.trim(),
+        );
+      } catch (err) {
+        if (redemptionId) {
+          await this.couponService.releaseReservation(redemptionId).catch(() => undefined);
+        }
+        throw err;
       }
-      throw err;
     }
 
     try {
@@ -1488,37 +1492,39 @@ export class AccessService {
           discountAmount: quote.discountAmount,
           finalAmount: quote.finalAmount,
           currency: 'GBP' as const,
-          walletDebited: walletReceipt.amount,
-          walletCurrency: walletReceipt.currency,
-          walletTransactionId: walletReceipt.transactionId,
+          walletDebited: walletReceipt?.amount ?? 0,
+          walletCurrency: walletReceipt?.currency ?? 'GBP',
+          walletTransactionId: walletReceipt?.transactionId ?? null,
         },
       };
     } catch (err) {
       // The wallet was already debited but activation failed. Refund with a
       // deterministic key so retries cannot double-refund.
-      await this.walletService
-        .creditWallet(
-          ACCESS_WALLET_PARTNER as any,
-          {
-            userId,
-            amount: walletReceipt.amount,
-            category: 'REFUND' as any,
-            description: `Refund — ${quote.accessPlan.name} access pass`,
-            reference: providerPaymentId,
-            metadata: {
-              accessPlanId: quote.accessPlan.id,
-              businessId,
-              providerPaymentId,
-              reason: 'access_activation_failed',
+      if (walletReceipt) {
+        await this.walletService
+          .creditWallet(
+            ACCESS_WALLET_PARTNER as any,
+            {
+              userId,
+              amount: walletReceipt.amount,
+              category: 'REFUND' as any,
+              description: `Refund — ${quote.accessPlan.name} access pass`,
+              reference: providerPaymentId,
+              metadata: {
+                accessPlanId: quote.accessPlan.id,
+                businessId,
+                providerPaymentId,
+                reason: 'access_activation_failed',
+              },
             },
-          },
-          `access-refund:${idempotencyKey.trim()}`,
-        )
-        .catch((refundErr: any) => {
-          this.logger.error(
-            `Wallet refund failed for ${providerPaymentId}: ${refundErr?.message ?? refundErr}`,
-          );
-        });
+            `access-refund:${idempotencyKey.trim()}`,
+          )
+          .catch((refundErr: any) => {
+            this.logger.error(
+              `Wallet refund failed for ${providerPaymentId}: ${refundErr?.message ?? refundErr}`,
+            );
+          });
+      }
       if (redemptionId) {
         await this.couponService.releaseReservation(redemptionId).catch(() => undefined);
       }
