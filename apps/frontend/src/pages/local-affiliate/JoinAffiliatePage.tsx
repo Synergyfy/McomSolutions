@@ -140,14 +140,15 @@ export default function JoinAffiliatePage() {
             Earn by sharing what you already recommend
           </h1>
           <p className="mt-2 text-sm text-slate-600">
-            Local Affiliates share offers from MCOM Mall, local businesses and approved partners.
-            You keep one CHS account — this adds an affiliate profile, not a second login.
+            Customers, businesses and partners can share offers from MCOM Mall, local businesses
+            and approved partners. You keep one CHS account — this adds an affiliate profile, not a
+            second login.
           </p>
           <ul className="mt-5 space-y-3">
             {[
               'Points and vouchers, with a clear pending → available history.',
               'One dashboard for every product source.',
-              'No agency recruitment process — this is a consumer programme.',
+              'No agency recruitment process — this is for customers and businesses alike.',
             ].map((item) => (
               <li key={item} className="flex items-start gap-2 text-sm text-slate-700">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />

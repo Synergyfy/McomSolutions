@@ -42,7 +42,7 @@ export default function PublicAffiliatePage() {
               {data.offers?.map((offer: any) => (
                 <Link
                   key={offer.slug}
-                  to={`/offers/${offer.slug}`}
+                  to={`/offers/${offer.slug}?aff=${encodeURIComponent(affiliateCode)}`}
                   className="flex flex-col rounded-xl border border-slate-200 bg-white p-4 hover:border-orange-300"
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -50,7 +50,7 @@ export default function PublicAffiliatePage() {
                     <Gift className="h-4 w-4 shrink-0 text-orange-500" />
                   </div>
                   <p className="mt-0.5 text-[11px] text-slate-500">
-                    {offer.provider?.name ?? 'Offer'}
+                    {offer.type === 'INTERNAL' ? 'MCOM Mall' : 'External offer'}
                   </p>
                   {offer.customerBenefit?.label ? (
                     <p className="mt-2 text-xs font-medium text-emerald-700">

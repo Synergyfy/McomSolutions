@@ -580,11 +580,7 @@ describe('SsoService - Entitlement & Trial Protocol', () => {
         expect(result.permissions.canAccess_247gbs_rewards).toBeUndefined();
       });
 
-      it('denies non-business roles with WHITELABEL_BUSINESS_ONLY even if a grant exists', async () => {
-        mockPrisma.whitelabelAccess.findUnique.mockResolvedValue({
-          createdAt: new Date('2026-10-30T10:00:00.000Z'),
-        });
-
+      it('admits a customer when the platform serves the CUSTOMER role', async () => {
         const customer: EntitlementUser = {
           id: 'usr_wl_2',
           email: 'customer@whitelabel.test',
@@ -592,10 +588,36 @@ describe('SsoService - Entitlement & Trial Protocol', () => {
           businessProfile: null,
         };
 
-        const result = await service.resolveEntitlements(customer, whitelabelClient);
+        const result = await service.resolveEntitlements(customer, {
+          ...whitelabelClient,
+          supportedRoles: ['BUSINESS', 'CUSTOMER'],
+        });
+
+        expect(result.entitlement?.access.hasAccess).toBe(true);
+        expect(result.entitlement?.access.accessType).toBe('WHITELABEL');
+        expect(result.entitlement?.plan?.source).toBe('whitelabel');
+        expect(result.entitlement?.whitelabel?.granted).toBe(true);
+        expect(result.entitlement?.whitelabel?.roleEligible).toBe(true);
+        expect(result.permissions.canAccess_247gbs_rewards).toBe(true);
+        // Customers never need a business grant lookup.
+        expect(mockPrisma.whitelabelAccess.findUnique).not.toHaveBeenCalled();
+      });
+
+      it('denies roles the platform does not serve with WHITELABEL_ROLE_NOT_SUPPORTED', async () => {
+        const customer: EntitlementUser = {
+          id: 'usr_wl_3',
+          email: 'customer2@whitelabel.test',
+          role: 'CUSTOMER',
+          businessProfile: null,
+        };
+
+        const result = await service.resolveEntitlements(customer, {
+          ...whitelabelClient,
+          supportedRoles: ['BUSINESS'],
+        });
 
         expect(result.entitlement?.access.hasAccess).toBe(false);
-        expect(result.entitlement?.access.reason).toBe('WHITELABEL_BUSINESS_ONLY');
+        expect(result.entitlement?.access.reason).toBe('WHITELABEL_ROLE_NOT_SUPPORTED');
         expect(result.entitlement?.whitelabel?.granted).toBe(false);
         expect(result.entitlement?.whitelabel?.roleEligible).toBe(false);
       });
@@ -642,7 +664,7 @@ describe('SsoService - Entitlement & Trial Protocol', () => {
       ).rejects.toThrow('White-label access has not been granted');
     });
 
-    it('rejects non-business roles', async () => {
+    it('admits a customer when the platform serves the CUSTOMER role', async () => {
       mockPrisma.user.findUnique.mockResolvedValue({
         role: 'CUSTOMER',
         businessProfile: null,
@@ -652,8 +674,42 @@ describe('SsoService - Entitlement & Trial Protocol', () => {
         service.assertWhitelabelAccess('usr_customer_1', {
           clientId: '247gbs-rewards',
           allowWhitelabel: true,
+          supportedRoles: ['BUSINESS', 'CUSTOMER'],
         }),
-      ).rejects.toThrow('business accounts only');
+      ).resolves.toBeUndefined();
+      // Customers do not require a business grant lookup.
+      expect(mockPrisma.whitelabelAccess.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('rejects a customer when the platform does not serve the CUSTOMER role', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        role: 'CUSTOMER',
+        businessProfile: null,
+      });
+
+      await expect(
+        service.assertWhitelabelAccess('usr_customer_1', {
+          clientId: '247gbs-rewards',
+          allowWhitelabel: true,
+          supportedRoles: ['BUSINESS'],
+        }),
+      ).rejects.toThrow('not enabled for your account type');
+      expect(mockPrisma.whitelabelAccess.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('rejects a business when the platform does not serve the BUSINESS role', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        role: 'BUSINESS',
+        businessProfile: { id: 'biz_wl_1' },
+      });
+
+      await expect(
+        service.assertWhitelabelAccess('usr_wl_1', {
+          clientId: '247gbs-rewards',
+          allowWhitelabel: true,
+          supportedRoles: ['CUSTOMER'],
+        }),
+      ).rejects.toThrow('not enabled for your account type');
       expect(mockPrisma.whitelabelAccess.findUnique).not.toHaveBeenCalled();
     });
   });

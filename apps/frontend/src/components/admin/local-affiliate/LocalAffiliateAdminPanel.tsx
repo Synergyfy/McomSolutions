@@ -25,9 +25,7 @@ import {
   useAdminAffiliates,
   useAdminCampaigns,
   useAdminConversions,
-  useAdminExternalBusinesses,
   useAdminOffers,
-  useAdminProviders,
   useAdminReconciliation,
   useAdminRedemptions,
   useAdminRewardRules,
@@ -43,6 +41,15 @@ function errorText(error: any, fallback: string): string {
   if (typeof data?.message === 'string') return data.message;
   if (typeof data?.message === 'object' && data.message?.message) return String(data.message.message);
   return fallback;
+}
+
+function hostLabel(url?: string | null): string {
+  if (!url) return '—';
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
+  }
 }
 
 // ── 1. Affiliates ────────────────────────────────────────────────────────
@@ -305,7 +312,7 @@ export function AffiliateOffersAdminPanel() {
       {tab === 'offers' ? (
         <Section
           title="Offers"
-          description="Only ACTIVE offers appear in the marketplace. Create one only when you are ready to configure it."
+          description="Create an external offer by pasting a link from MCOM Mall. Only ACTIVE offers appear in the marketplace, and every affiliate gets their own tracked share link."
           action={
             <div className="flex flex-wrap gap-2">
               <button className={btn} onClick={() => offers.refetch()}>
@@ -335,9 +342,9 @@ export function AffiliateOffersAdminPanel() {
                 <thead className="text-[10px] uppercase tracking-wide text-slate-500">
                   <tr>
                     <th className="py-2">Title</th>
-                    <th className="py-2">Provider</th>
-                    <th className="py-2">Business</th>
-                    <th className="py-2">Level</th>
+                    <th className="py-2">Type</th>
+                    <th className="py-2">Offer link</th>
+                    <th className="py-2">Affiliate links</th>
                     <th className="py-2">Status</th>
                     <th className="py-2 text-right">Actions</th>
                   </tr>
@@ -346,9 +353,13 @@ export function AffiliateOffersAdminPanel() {
                   {offerRows.map((o: any) => (
                     <tr key={o.id} className={editingOfferId === o.id ? 'bg-orange-50/40' : undefined}>
                       <td className="py-2">{o.title}</td>
-                      <td className="py-2 text-slate-600">{o.provider?.name}</td>
-                      <td className="py-2 text-slate-600">{o.externalBusiness?.name ?? '—'}</td>
-                      <td className="py-2 text-[10px] text-slate-500">{o.integrationLevel.replaceAll('_', ' ').toLowerCase()}</td>
+                      <td className="py-2 text-[10px] text-slate-500">
+                        {(o.type ?? 'EXTERNAL').toLowerCase()}
+                      </td>
+                      <td className="max-w-[16rem] truncate py-2 text-slate-600" title={o.destinationUrl}>
+                        {hostLabel(o.destinationUrl)}
+                      </td>
+                      <td className="py-2 tabular-nums">{o._count?.trackingLinks ?? 0}</td>
                       <td className="py-2"><StatusBadge status={o.status} /></td>
                       <td className="py-2">
                         <div className="flex flex-wrap justify-end gap-1.5">
@@ -381,7 +392,7 @@ export function AffiliateOffersAdminPanel() {
       ) : (
         <Section
           title="Campaigns"
-          description="A campaign groups offers from any providers that share a valid tracking mechanism."
+          description="A campaign groups offers with shared dates, caps and eligibility."
           action={
             <div className="flex flex-wrap gap-2">
               <button className={btn} onClick={() => campaigns.refetch()}>
@@ -435,7 +446,7 @@ export function AffiliateOffersAdminPanel() {
       {creatingOffer ? (
         <Modal
           title="Create an offer"
-          description="Offers reference a provider product; the provider keeps ownership."
+          description="Paste a link from MCOM Mall. Each local affiliate gets their own tracked share link for it."
           wide
           onClose={() => setCreatingOffer(false)}
         >
@@ -446,7 +457,7 @@ export function AffiliateOffersAdminPanel() {
       {editingOffer ? (
         <Modal
           title={`Edit — ${editingOffer.title}`}
-          description="Changing the reward rule is re-checked against the provider's verifiable events."
+          description="Changing the reward rule is re-checked against what a link-only external offer can verify."
           wide
           onClose={() => setEditingOfferId(null)}
         >
@@ -469,15 +480,13 @@ export function AffiliateOffersAdminPanel() {
 }
 
 function CreateOfferForm({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const providers = useAdminProviders();
   const rules = useAdminRewardRules();
-  const businesses = useAdminExternalBusinesses({ limit: 100 });
 
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
-    providerId: '',
-    externalBusinessId: '',
+    type: 'EXTERNAL' as 'INTERNAL' | 'EXTERNAL',
     title: '',
+    subtitle: '',
     destinationUrl: '',
     rewardRuleId: '',
     customerBenefitLabel: '',
@@ -491,10 +500,10 @@ function CreateOfferForm({ onClose, onDone }: { onClose: () => void; onDone: () 
     setError(null);
     try {
       await createOffer.mutateAsync({
-        providerId: form.providerId,
-        title: form.title,
+        type: form.type,
+        title: form.title.trim() || undefined,
+        subtitle: form.subtitle || undefined,
         destinationUrl: form.destinationUrl,
-        ...(form.externalBusinessId ? { externalBusinessId: form.externalBusinessId } : {}),
         ...(form.rewardRuleId ? { rewardRuleId: form.rewardRuleId } : {}),
         ...(form.customerBenefitLabel
           ? { customerBenefit: { type: 'LABEL', label: form.customerBenefitLabel } }
@@ -505,72 +514,74 @@ function CreateOfferForm({ onClose, onDone }: { onClose: () => void; onDone: () 
       const message = e?.response?.data?.message;
       setError(
         message === 'REWARD_EVENT_NOT_VERIFIABLE'
-          ? 'This provider cannot verify the event this reward rule pays on. A link-only provider can never promise a sale reward.'
-          : message === 'INVALID_DESTINATION_URL'
-            ? 'The destination URL must be an absolute http(s) URL.'
-            : errorText(e, 'Could not create the offer.'),
+          ? 'A link-only external offer can track clicks, but it cannot verify a sale. Pick a link-click reward rule or none.'
+          : message === 'INTERNAL_OFFERS_NOT_SUPPORTED'
+            ? 'Internal offers are not available yet. Create an external offer from a link.'
+            : message === 'INVALID_DESTINATION_URL'
+              ? 'The offer link must be an absolute http(s) URL.'
+              : errorText(e, 'Could not create the offer.'),
       );
     }
   };
 
+  const linkClickRules = (rules.data?.data ?? []).filter(
+    (r: any) => r.qualifyingEvent === 'LINK_CLICK',
+  );
+
   return (
     <div>
+      <div className="mb-3 grid gap-2 sm:grid-cols-2">
+        <button
+          type="button"
+          onClick={() => setForm({ ...form, type: 'EXTERNAL' })}
+          className={`rounded-xl border p-3 text-left transition ${
+            form.type === 'EXTERNAL'
+              ? 'border-orange-400 bg-orange-50'
+              : 'border-slate-200 bg-white hover:border-slate-300'
+          }`}
+        >
+          <p className="text-xs font-semibold text-slate-900">External offer</p>
+          <p className="mt-0.5 text-[11px] text-slate-500">
+            Paste a link to an offer, product or business page on MCOM Mall.
+          </p>
+        </button>
+        <button
+          type="button"
+          disabled
+          className="cursor-not-allowed rounded-xl border border-slate-200 bg-slate-50 p-3 text-left opacity-70"
+        >
+          <p className="text-xs font-semibold text-slate-500">Internal offer</p>
+          <p className="mt-0.5 text-[11px] text-slate-400">
+            Create an offer on CHS — coming soon.
+          </p>
+        </button>
+      </div>
+
       <div className="grid gap-2 sm:grid-cols-2">
-        <label className={label}>
-          Provider
-          <select
-            value={form.providerId}
-            onChange={(e) => setForm({ ...form, providerId: e.target.value })}
-            className={input}
-          >
-            <option value="">Select a provider…</option>
-            {(providers.data?.data ?? []).map((p: any) => (
-              <option key={p.id} value={p.id}>
-                {p.name} · {p.integrationLevel}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className={label}>
-          External business (optional)
-          <select
-            value={form.externalBusinessId}
-            onChange={(e) => setForm({ ...form, externalBusinessId: e.target.value })}
-            className={input}
-          >
-            <option value="">Not an external business</option>
-            {(businesses.data?.data ?? []).map((b: any) => (
-              <option key={b.id} value={b.id}>
-                {b.name} · {b.verificationStatus}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className={label}>
-          Reward rule (optional)
-          <select
-            value={form.rewardRuleId}
-            onChange={(e) => setForm({ ...form, rewardRuleId: e.target.value })}
-            className={input}
-          >
-            <option value="">No affiliate reward</option>
-            {(rules.data?.data ?? []).map((r: any) => (
-              <option key={r.id} value={r.id}>
-                v{r.version} · {r.name} · {r.qualifyingEvent}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className={label}>
-          Title
-          <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className={input} />
-        </label>
-        <label className={label}>
-          Destination URL
+        <label className={`${label} sm:col-span-2`}>
+          Offer link
           <input
             value={form.destinationUrl}
             onChange={(e) => setForm({ ...form, destinationUrl: e.target.value })}
-            placeholder="https://…"
+            placeholder="https://mall.example.com/offer/…"
+            className={input}
+          />
+        </label>
+        <label className={label}>
+          Title (optional)
+          <input
+            value={form.title}
+            onChange={(e) => setForm({ ...form, title: e.target.value })}
+            placeholder="Derived from the link when blank"
+            className={input}
+          />
+        </label>
+        <label className={label}>
+          Subtitle (optional)
+          <input
+            value={form.subtitle}
+            onChange={(e) => setForm({ ...form, subtitle: e.target.value })}
+            placeholder="MCOM Mall · Food"
             className={input}
           />
         </label>
@@ -583,6 +594,21 @@ function CreateOfferForm({ onClose, onDone }: { onClose: () => void; onDone: () 
             className={input}
           />
         </label>
+        <label className={label}>
+          Reward rule (optional)
+          <select
+            value={form.rewardRuleId}
+            onChange={(e) => setForm({ ...form, rewardRuleId: e.target.value })}
+            className={input}
+          >
+            <option value="">No affiliate reward</option>
+            {linkClickRules.map((r: any) => (
+              <option key={r.id} value={r.id}>
+                v{r.version} · {r.name}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
 
       {error ? <div className="mt-2"><ErrorNote message={error} /></div> : null}
@@ -592,7 +618,7 @@ function CreateOfferForm({ onClose, onDone }: { onClose: () => void; onDone: () 
         <button
           className={btnPrimary}
           onClick={submit}
-          disabled={createOffer.isPending || !form.providerId || !form.title || !form.destinationUrl}
+          disabled={createOffer.isPending || !form.destinationUrl}
         >
           <Plus className="h-3 w-3" /> Create offer
         </button>
@@ -609,7 +635,6 @@ function toDateInput(value?: string | null): string {
 
 function OfferEditorForm({ offer, onClose }: { offer: any; onClose: () => void }) {
   const rules = useAdminRewardRules();
-  const businesses = useAdminExternalBusinesses({ limit: 100 });
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
     title: offer.title ?? '',
@@ -617,7 +642,6 @@ function OfferEditorForm({ offer, onClose }: { offer: any; onClose: () => void }
     destinationUrl: offer.destinationUrl ?? '',
     rewardRuleId: offer.rewardRuleId ?? '',
     eligibilityScope: offer.eligibilityScope ?? 'GLOBAL',
-    externalBusinessId: offer.externalBusinessId ?? '',
     redemptionMethod: offer.redemptionMethod ?? 'NONE',
     holdDays: String(offer.holdDays ?? 0),
     startsAt: toDateInput(offer.startsAt),
@@ -638,7 +662,6 @@ function OfferEditorForm({ offer, onClose }: { offer: any; onClose: () => void }
         destinationUrl: form.destinationUrl,
         rewardRuleId: form.rewardRuleId || null,
         eligibilityScope: form.eligibilityScope,
-        externalBusinessId: form.externalBusinessId || null,
         redemptionMethod: form.redemptionMethod,
         holdDays: Number(form.holdDays) || 0,
         startsAt: form.startsAt,
@@ -650,9 +673,9 @@ function OfferEditorForm({ offer, onClose }: { offer: any; onClose: () => void }
       const message = e?.response?.data?.message;
       setError(
         message === 'REWARD_EVENT_NOT_VERIFIABLE'
-          ? 'This provider cannot verify the event this reward rule pays on.'
+          ? 'A link-only external offer can track clicks, but it cannot verify a sale. Pick a link-click reward rule or none.'
           : message === 'INVALID_DESTINATION_URL'
-            ? 'The destination URL must be an absolute http(s) URL.'
+            ? 'The offer link must be an absolute http(s) URL.'
             : errorText(e, 'Could not update the offer.'),
       );
     }
@@ -670,7 +693,7 @@ function OfferEditorForm({ offer, onClose }: { offer: any; onClose: () => void }
           <input value={form.subtitle} onChange={(e) => setForm({ ...form, subtitle: e.target.value })} className={input} />
         </label>
         <label className={`${label} sm:col-span-2`}>
-          Destination URL
+          Offer link
           <input value={form.destinationUrl} onChange={(e) => setForm({ ...form, destinationUrl: e.target.value })} className={input} />
         </label>
         <label className={label}>
@@ -681,22 +704,11 @@ function OfferEditorForm({ offer, onClose }: { offer: any; onClose: () => void }
             className={input}
           >
             <option value="">No affiliate reward</option>
-            {(rules.data?.data ?? []).map((r: any) => (
-              <option key={r.id} value={r.id}>v{r.version} · {r.name} · {r.qualifyingEvent}</option>
-            ))}
-          </select>
-        </label>
-        <label className={label}>
-          External business
-          <select
-            value={form.externalBusinessId}
-            onChange={(e) => setForm({ ...form, externalBusinessId: e.target.value })}
-            className={input}
-          >
-            <option value="">Not an external business</option>
-            {(businesses.data?.data ?? []).map((b: any) => (
-              <option key={b.id} value={b.id}>{b.name}</option>
-            ))}
+            {(rules.data?.data ?? [])
+              .filter((r: any) => r.qualifyingEvent === 'LINK_CLICK')
+              .map((r: any) => (
+                <option key={r.id} value={r.id}>v{r.version} · {r.name}</option>
+              ))}
           </select>
         </label>
         <label className={label}>
@@ -986,7 +998,7 @@ export function AffiliateRewardsAdminPanel() {
         <>
           <Section
             title="Reward rule versions"
-            description="Rules are versioned and immutable. An offer can only use a rule whose event its provider can verify."
+            description="Rules are versioned and immutable. An offer can only use a rule it can actually verify."
             action={
               <div className="flex flex-wrap items-center gap-2">
                 <label className="flex items-center gap-1.5 text-[11px] text-slate-600">
@@ -1192,7 +1204,7 @@ function ConversionsTable({
   return (
     <Section
       title="Conversions"
-      description="Provider events awaiting a decision. Unmatched rows can be attributed by tracking code."
+      description="Conversions awaiting a decision. Unmatched rows can be attributed by tracking code."
       action={
         <button className={btn} onClick={() => conversions.refetch()}>
           <RefreshCw className="h-3 w-3" /> Refresh
@@ -1516,10 +1528,8 @@ function IssueVoucherForm({ onClose, onDone }: { onClose: () => void; onDone: ()
 const QUEUE_LABELS: Record<string, string> = {
   unmatched_conversions: 'Unmatched conversions',
   duplicate_transactions: 'Duplicate transactions',
-  failed_syncs: 'Failed provider syncs',
   negative_balances: 'Negative balances',
   over_budget_campaigns: 'Over-budget campaigns',
-  stale_providers: 'Stale providers',
   identity_unverifiable: 'Offers with unverifiable identity',
 };
 
@@ -1532,7 +1542,7 @@ export function AffiliateReconciliationAdminPanel() {
     <div className="space-y-4">
       <Section
         title="Programme overview"
-        description="Totals and provider splits."
+        description="Totals and source splits."
         action={
           <button className={btn} onClick={() => { overview.refetch(); reconciliation.refetch(); }}>
             <RefreshCw className="h-3 w-3" /> Refresh
@@ -1558,11 +1568,11 @@ export function AffiliateReconciliationAdminPanel() {
             </div>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <div>
-                <p className="mb-1 text-[10px] uppercase tracking-wide text-slate-500">By provider</p>
+                <p className="mb-1 text-[10px] uppercase tracking-wide text-slate-500">By source</p>
                 <div className="divide-y divide-slate-100">
-                  {overview.data.data.byProvider.map((row: any) => (
-                    <div key={row.provider.id} className="flex justify-between py-1.5 text-xs">
-                      <span>{row.provider.name ?? row.provider.code}</span>
+                  {(overview.data.data.bySource ?? []).map((row: any) => (
+                    <div key={row.source} className="flex justify-between py-1.5 text-xs">
+                      <span>{row.source}</span>
                       <span className="tabular-nums text-slate-600">
                         {row.count} · {formatMoneyMinor(row.amountMinor)}
                       </span>

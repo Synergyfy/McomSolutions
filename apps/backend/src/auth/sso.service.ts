@@ -1,10 +1,11 @@
 import { Injectable, UnauthorizedException, BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { Prisma, SsoClient, MembershipTier, PlanTier } from '@prisma/client';
+import { Prisma, SsoClient, MembershipTier, PlanTier, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { calculatePermissions } from '../data-sharing/permissions.util';
+import { appSupportsRole } from '../common/profile-sync/profile-sync.constants';
 import { ssoEntitlementClientSelect, ssoUserInfoSelect } from './profile-selects';
 import { buildSsoIdentity, SsoIdentity } from './sso-identity';
 import { ensureUserReferralCode } from '../common/referral/referral.util';
@@ -75,7 +76,8 @@ export interface PlatformEntitlement {
       | 'MEMBERSHIP_EXPIRED'
       | 'NO_ACTIVE_ENTITLEMENT'
       | 'WHITELABEL_ACCESS_DENIED'
-      | 'WHITELABEL_BUSINESS_ONLY';
+      | 'WHITELABEL_BUSINESS_ONLY'
+      | 'WHITELABEL_ROLE_NOT_SUPPORTED';
     upgradeUrl: string;
   };
   plan: {
@@ -157,6 +159,7 @@ export interface EntitlementClient {
   platformSlug?: string | null;
   name?: string;
   allowWhitelabel?: boolean;
+  supportedRoles?: string[] | null;
   [key: string]: unknown;
 }
 
@@ -301,16 +304,20 @@ export class SsoService {
    * so a business cannot obtain tokens for a platform it was never granted.
    *
    * Rules:
-   *  - Only BUSINESS accounts (with a business profile) are eligible.
-   *  - An explicit admin grant, an active membership variant, or an active
-   *    access pass that includes the platform must exist.
-   *  - Membership tier / packages / access passes are checked only through the
-   *    configured white-label bundles, never through the normal entitlement
-   *    pipeline.
+   *  - The account's role must be one the app serves (`supportedRoles`).
+   *    An empty list means "all profile-sync roles", matching profile sync.
+   *  - BUSINESS accounts additionally need a grant (explicit admin grant, an
+   *    active membership variant, or an active access pass that includes the
+   *    platform). Businesses use the platform to serve customers, so they are
+   *    the only role that must be granted.
+   *  - Non-business roles (CUSTOMER, AGENT, CONSULTANT, ACCOUNT_MANAGER,
+   *    PARTNER) are admitted by role selection alone — they never need a grant.
+   *  - Membership tier / packages / access passes are checked only for the
+   *    business grant, never through the normal entitlement pipeline.
    */
   async assertWhitelabelAccess(
     userId: string,
-    client: { clientId: string; allowWhitelabel?: boolean | null },
+    client: { clientId: string; allowWhitelabel?: boolean | null; supportedRoles?: string[] | null },
   ): Promise<void> {
     if (!client.allowWhitelabel) return;
 
@@ -321,7 +328,17 @@ export class SsoService {
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
-    if (user.role !== 'BUSINESS' || !user.businessProfile?.id) {
+
+    if (!appSupportsRole(client.supportedRoles as Role[] | undefined, user.role)) {
+      throw new ForbiddenException(
+        'This white-label platform is not enabled for your account type',
+      );
+    }
+
+    // Non-business roles are role-gated only; only businesses need a grant.
+    if (user.role !== Role.BUSINESS) return;
+
+    if (!user.businessProfile?.id) {
       throw new ForbiddenException(
         'White-label platforms are available to business accounts only',
       );
@@ -569,7 +586,9 @@ export class SsoService {
     const hashedToken = this.hashToken(refreshToken);
     let session = await this.prisma.ssoSession.findUnique({
       where: { refreshToken: hashedToken },
-      include: { client: { select: { clientId: true, allowWhitelabel: true } } },
+      include: {
+        client: { select: { clientId: true, allowWhitelabel: true, supportedRoles: true } },
+      },
     });
 
     // TODO: Remove after migration — run hash-sessions script
@@ -577,7 +596,9 @@ export class SsoService {
     if (!session) {
       session = await this.prisma.ssoSession.findUnique({
         where: { refreshToken },
-        include: { client: { select: { clientId: true, allowWhitelabel: true } } },
+        include: {
+          client: { select: { clientId: true, allowWhitelabel: true, supportedRoles: true } },
+        },
       });
       if (session) {
         this.logger.warn(`Legacy plaintext refresh token detected for session ${session.id}; upgrading to SHA-256 hash.`);
@@ -854,17 +875,26 @@ export class SsoService {
     let appPlan: AppPlanView | null = null;
     const targetPlatformIdent = targetClient?.clientId || targetClient?.platformSlug || targetClient?.name || explicitPlatform;
 
-    // White-label admission: business-only, sourced from an explicit admin
-    // grant, an active membership variant, or an active access pass. This
-    // verdict overrides the normal package/membership resolution below.
+    // White-label admission. Roles the app serves are admitted directly;
+    // only BUSINESS accounts must hold a grant (explicit admin grant, active
+    // membership variant, or active access pass that includes the platform).
+    // This verdict overrides the normal package/membership resolution below.
     const isWhitelabelPlatform = Boolean(targetClient?.allowWhitelabel);
     const whitelabelBusinessId = businessProfile?.id ?? null;
-    const whitelabelRoleEligible = user?.role === 'BUSINESS' && Boolean(whitelabelBusinessId);
+    const whitelabelRole = (user?.role ?? null) as Role | null;
+    const whitelabelRoleSupported =
+      isWhitelabelPlatform && whitelabelRole
+        ? appSupportsRole(targetClient?.supportedRoles as Role[] | undefined, whitelabelRole)
+        : false;
+    const whitelabelBusinessRole = whitelabelRole === Role.BUSINESS;
     const whitelabelGrant =
-      isWhitelabelPlatform && whitelabelRoleEligible
+      isWhitelabelPlatform && whitelabelBusinessRole && whitelabelBusinessId
         ? await this.findWhitelabelGrant(whitelabelBusinessId, targetClient?.clientId)
         : null;
-    const hasWhitelabelAccess = isWhitelabelPlatform && whitelabelRoleEligible && Boolean(whitelabelGrant);
+    const hasWhitelabelAccess =
+      isWhitelabelPlatform &&
+      whitelabelRoleSupported &&
+      (whitelabelBusinessRole ? Boolean(whitelabelGrant) : true);
 
     // 1. Check for active direct package
     const directPackageMatch = targetPlatformIdent
@@ -1078,6 +1108,7 @@ export class SsoService {
       | 'NO_ACTIVE_ENTITLEMENT'
       | 'WHITELABEL_ACCESS_DENIED'
       | 'WHITELABEL_BUSINESS_ONLY'
+      | 'WHITELABEL_ROLE_NOT_SUPPORTED'
       | undefined;
     let upgradeUrl = `${frontendUrl}/dashboard/memberships`;
 
@@ -1103,7 +1134,9 @@ export class SsoService {
         hasAccess = false;
         accessType = 'NONE';
         appPlan = null;
-        accessReason = whitelabelRoleEligible ? 'WHITELABEL_ACCESS_DENIED' : 'WHITELABEL_BUSINESS_ONLY';
+        accessReason = whitelabelRoleSupported
+          ? 'WHITELABEL_ACCESS_DENIED'
+          : 'WHITELABEL_ROLE_NOT_SUPPORTED';
         upgradeUrl = `${frontendUrl}/dashboard`;
       }
     } else if (membershipAppPlanMatch) {
@@ -1243,7 +1276,7 @@ export class SsoService {
                     enabled: true,
                     granted: hasWhitelabelAccess,
                     grantedAt: whitelabelGrant?.createdAt ?? null,
-                    roleEligible: whitelabelRoleEligible,
+                    roleEligible: whitelabelRoleSupported,
                   },
                 }
               : {}),

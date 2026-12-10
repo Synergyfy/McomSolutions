@@ -825,7 +825,9 @@ function ConfigTab({ detail }: { detail: SsoClientDetail }) {
           <p className="text-[10px] text-gray-400 mt-1 max-w-lg">
             Choose which roles this app serves. When a matching profile changes in Central, a signed{' '}
             <code>profile.updated</code> event is POSTed to the single profile endpoint below with the
-            central <code>userId</code>. Other roles are never sent to this app.
+            central <code>userId</code>. Other roles are never sent to this app. On white-label
+            platforms these roles also decide which accounts may sign in — businesses always also
+            need an admin grant.
           </p>
         </div>
 
@@ -913,7 +915,8 @@ function ConfigTab({ detail }: { detail: SsoClientDetail }) {
               Allow White-Label Access
             </h5>
             <p className="text-[10px] text-gray-400 mt-1 max-w-lg">
-              White-label platforms admit only businesses an admin explicitly grants in{' '}
+              White-label platforms are role-gated. Customers and every other role selected above
+              sign in directly; <b>business accounts</b> additionally need an explicit admin grant in{' '}
               <b>/admin/users → Businesses → Give Access</b>. Membership tier, packages and access
               passes are ignored for granted businesses. Turning this off revokes all grants and
               live SSO sessions for this platform.
@@ -939,9 +942,9 @@ function ConfigTab({ detail }: { detail: SsoClientDetail }) {
 
         {allowWhitelabel && (
           <div className="p-3.5 bg-emerald-50/70 rounded-2xl border border-emerald-100 text-[11px] text-emerald-800 leading-relaxed">
-            <b>White-label mode is on.</b> Business-only SSO is grant-gated. Grant or revoke access
-            per business from the Users panel. No membership or access-pass entitlement is checked
-            for this platform.
+            <b>White-label mode is on.</b> Customers and every other selected role sign in
+            directly. Business accounts are grant-gated — grant or revoke access per business from
+            the Users panel. No membership or access-pass entitlement is checked for this platform.
           </div>
         )}
       </div>

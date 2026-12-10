@@ -30,12 +30,6 @@ export class OfferQueryDto {
   @MaxLength(80)
   category?: string;
 
-  @ApiPropertyOptional({ example: 'mcom_mall', description: 'Provider code' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(80)
-  provider?: string;
-
   @ApiPropertyOptional({
     example: 'POINTS',
     description: 'Reward unit filter',

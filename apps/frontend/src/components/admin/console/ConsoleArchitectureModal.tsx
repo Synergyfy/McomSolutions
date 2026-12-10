@@ -459,8 +459,8 @@ function WhitelabelTab() {
               White-Label SSO AI Agent Skill
             </h4>
             <p className="text-xs text-gray-600 mt-0.5">
-              Copy this into the white-label platform’s repository. It implements business-only,
-              grant-gated SSO with no membership or access-pass checks.
+              Copy this into the white-label platform’s repository. It implements role-aware SSO:
+              customers by role, businesses grant-gated, with no membership or access-pass checks.
             </p>
           </div>
         </div>
@@ -489,19 +489,20 @@ function WhitelabelTab() {
         </h4>
         <p className="text-xs text-gray-500 leading-relaxed">
           A platform becomes white-label when <b>Allow White-Label Access</b> is enabled in the
-          registration wizard or its Configuration tab. Access is then <b>grant-only</b>: an admin
-          grants a business access in{' '}
-          <code>/admin/users → Businesses → Give Access</code>. Central enforces the grant at
-          authorization-code issuance, token exchange and refresh — the platform never checks
-          membership tiers, packages or access passes.
+          registration wizard or its Configuration tab. Access is then <b>role-aware</b>: customers
+          and every other role selected in Console sign in directly, while a <b>business</b> needs
+          an admin grant in <code>/admin/users → Businesses → Give Access</code>. Central enforces
+          this at authorization-code issuance, token exchange and refresh — the platform never
+          checks membership tiers, packages or access passes.
         </p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
         <div className="p-3.5 bg-emerald-50/70 rounded-2xl border border-emerald-100">
-          <span className="font-bold text-emerald-900 block mb-1">1. Business only</span>
+          <span className="font-bold text-emerald-900 block mb-1">1. Roles decide</span>
           <p className="text-[11px] text-emerald-800">
-            Customers, agents, consultants and account managers can never use white-label SSO.
+            Customers and other selected roles sign in directly; only businesses need an admin
+            grant.
           </p>
         </div>
         <div className="p-3.5 bg-blue-50/70 rounded-2xl border border-blue-100">
@@ -552,10 +553,10 @@ function WhitelabelTab() {
 
       <div className="bg-gray-900 rounded-2xl p-3.5 text-emerald-300 font-mono text-[11px] space-y-1 overflow-x-auto">
         <p className="text-gray-400">// The platform’s only admission gate</p>
-        <p>user.profileType === 'BUSINESS'</p>
-        <p>&amp;&amp; user.entitlement.access.hasAccess === true</p>
+        <p>user.entitlement.access.hasAccess === true</p>
         <p>&amp;&amp; user.entitlement.access.accessType === 'WHITELABEL'</p>
         <p>&amp;&amp; user.entitlement.whitelabel.granted === true</p>
+        <p className="text-gray-500">{'// granted folds in role support + business grant'}</p>
       </div>
 
       <pre className="p-4 bg-gray-900 rounded-2xl font-mono text-[11px] text-emerald-300 leading-relaxed overflow-x-auto whitespace-pre border border-gray-800 shadow-inner max-h-[320px] overflow-y-auto">
@@ -1144,12 +1145,14 @@ function QuickstartTab() {
             6
           </div>
           <div>
-            <p className="font-bold text-gray-900">White-Label Platforms (grant-only)</p>
+            <p className="font-bold text-gray-900">White-Label Platforms (role-aware)</p>
             <p className="text-gray-500 text-[11px]">
               If this app has <b>Allow White-Label Access</b> enabled, gate entry on{' '}
               <code>user.entitlement.access.accessType === 'WHITELABEL'</code> and{' '}
-              <code>user.entitlement.whitelabel.granted === true</code>. Do not check membership,
-              packages or access passes. Copy the full skill from the <b>White-Label Access</b> tab.
+              <code>user.entitlement.whitelabel.granted === true</code>. Customers and other
+              selected roles are admitted by role; only businesses need a grant. Do not check
+              membership, packages or access passes. Copy the full skill from the{' '}
+              <b>White-Label Access</b> tab.
             </p>
           </div>
         </div>

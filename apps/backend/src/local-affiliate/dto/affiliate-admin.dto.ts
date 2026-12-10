@@ -2,7 +2,6 @@ import { Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
-  IsEmail,
   IsEnum,
   IsInt,
   IsNumber,
@@ -19,8 +18,7 @@ import {
   AffiliateApprovalMode,
   AffiliateCampaignStatus,
   AffiliateEligibilityScope,
-  AffiliateIntegrationLevel,
-  AffiliateProviderType,
+  AffiliateOfferType,
   AffiliateQualifyingEvent,
   AffiliateReversalPolicy,
   AffiliateRewardCalculation,
@@ -67,201 +65,13 @@ export class AdminPageQueryDto {
   to?: string;
 }
 
-// ── Providers ────────────────────────────────────────────────────────────
-
-export class CreateProviderDto {
-  @ApiProperty({ example: 'tamina' })
-  @IsString()
-  @MinLength(2)
-  @MaxLength(60)
-  code: string;
-
-  @ApiProperty({ example: 'Tamina' })
-  @IsString()
-  @MaxLength(120)
-  name: string;
-
-  @ApiProperty({ enum: AffiliateProviderType })
-  @IsEnum(AffiliateProviderType)
-  type: AffiliateProviderType;
-
-  @ApiProperty({ enum: AffiliateIntegrationLevel })
-  @IsEnum(AffiliateIntegrationLevel)
-  integrationLevel: AffiliateIntegrationLevel;
-
-  @ApiPropertyOptional({ example: ['APPROVED_PURCHASE', 'VERIFIED_REDEMPTION'] })
-  @IsOptional()
-  @IsArray()
-  @IsEnum(AffiliateQualifyingEvent, { each: true })
-  supportedEvents?: AffiliateQualifyingEvent[];
-
-  @ApiPropertyOptional({ example: ['POINTS', 'VOUCHER'] })
-  @IsOptional()
-  @IsArray()
-  @IsEnum(AffiliateRewardType, { each: true })
-  supportedRewardTypes?: AffiliateRewardType[];
-
-  @ApiPropertyOptional({ example: false })
-  @IsOptional()
-  @IsBoolean()
-  requiresManualApproval?: boolean;
-
-  @ApiPropertyOptional({ example: 'AFFILIATE_PROVIDER_TAMINA_ENABLED' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(120)
-  featureFlag?: string;
-
-  @ApiPropertyOptional({ example: 'Level 2 redemption-code provider.' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(2000)
-  notes?: string;
-}
-
-export class UpdateProviderDto {
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  @MaxLength(120)
-  name?: string;
-
-  @ApiPropertyOptional({ enum: AffiliateIntegrationLevel })
-  @IsOptional()
-  @IsEnum(AffiliateIntegrationLevel)
-  integrationLevel?: AffiliateIntegrationLevel;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  status?: string;
-
-  @ApiPropertyOptional({ example: ['APPROVED_PURCHASE'] })
-  @IsOptional()
-  @IsArray()
-  @IsEnum(AffiliateQualifyingEvent, { each: true })
-  supportedEvents?: AffiliateQualifyingEvent[];
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  @MaxLength(2000)
-  notes?: string;
-}
-
-export class CreateProviderAccountDto {
-  @ApiProperty()
-  @IsString()
-  @MaxLength(120)
-  label: string;
-
-  @ApiProperty({ example: 'publisher-12345', description: 'Awin publisher id, ThriveCart account, etc.' })
-  @IsString()
-  @MaxLength(160)
-  externalAccountId: string;
-
-  @ApiPropertyOptional({ example: { publisherId: '12345' }, description: 'Non-secret configuration' })
-  @IsOptional()
-  @IsObject()
-  config?: Record<string, unknown>;
-
-  @ApiPropertyOptional({ description: 'Secret material. Encrypted at rest; never returned.' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(4000)
-  credentials?: string;
-}
-
-// ── External businesses ──────────────────────────────────────────────────
-
-export class CreateExternalBusinessDto {
-  @ApiProperty({ example: 'Tamina' })
-  @IsString()
-  @MinLength(2)
-  @MaxLength(160)
-  name: string;
-
-  @ApiPropertyOptional({ example: 'https://tamina.example.com' })
-  @IsOptional()
-  @IsUrl({ require_tld: false })
-  @MaxLength(500)
-  website?: string;
-
-  @ApiPropertyOptional({ example: 'Tamina Owner' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(120)
-  contactName?: string;
-
-  @ApiPropertyOptional({ example: 'owner@tamina.example.com' })
-  @IsOptional()
-  @IsEmail()
-  @MaxLength(200)
-  contactEmail?: string;
-
-  @ApiPropertyOptional({ example: '+447911123456' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(30)
-  contactPhone?: string;
-
-  @ApiPropertyOptional({ example: '12 High Street' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(300)
-  address?: string;
-
-  @ApiPropertyOptional({ example: 'B1 1AA' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(12)
-  postcode?: string;
-
-  @ApiPropertyOptional({ example: 'Hospitality' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(120)
-  category?: string;
-
-  @ApiPropertyOptional({ example: 'clxcity' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  cityId?: string;
-
-  @ApiPropertyOptional({ example: 'clxborough' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  boroughId?: string;
-
-  @ApiPropertyOptional({ example: 'clxmall' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  localMallId?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  @MaxLength(2000)
-  notes?: string;
-}
-
 // ── Offers ───────────────────────────────────────────────────────────────
 
 export class CreateOfferDto {
-  @ApiProperty({ example: 'clxprovider' })
-  @IsString()
-  @MaxLength(40)
-  providerId: string;
-
-  @ApiPropertyOptional({ example: 'clxproduct' })
+  @ApiPropertyOptional({ enum: AffiliateOfferType, default: AffiliateOfferType.EXTERNAL })
   @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  productId?: string;
+  @IsEnum(AffiliateOfferType)
+  type?: AffiliateOfferType;
 
   @ApiPropertyOptional({ example: 'clxbusiness' })
   @IsOptional()
@@ -269,23 +79,21 @@ export class CreateOfferDto {
   @MaxLength(40)
   businessId?: string;
 
-  @ApiPropertyOptional({ example: 'clxexternalbusiness' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  externalBusinessId?: string;
-
   @ApiPropertyOptional({ example: 'clxcategory' })
   @IsOptional()
   @IsString()
   @MaxLength(40)
   categoryId?: string;
 
-  @ApiProperty({ example: 'Restaurant Meal — 20% off' })
+  @ApiPropertyOptional({
+    example: 'Restaurant Meal — 20% off',
+    description: 'Optional. Derived from the pasted link when omitted.',
+  })
+  @IsOptional()
   @IsString()
   @MinLength(3)
   @MaxLength(200)
-  title: string;
+  title?: string;
 
   @ApiPropertyOptional({ example: 'Local Restaurant · Food' })
   @IsOptional()
@@ -305,7 +113,10 @@ export class CreateOfferDto {
   @MaxLength(1000)
   imageUrl?: string;
 
-  @ApiProperty({ example: 'https://tamina.example.com/offer/meal' })
+  @ApiProperty({
+    example: 'https://mall.example.com/product/barber-premium-cut',
+    description: 'The offer link copied from MCOM Mall (or another source).',
+  })
   @IsUrl({ require_tld: false })
   @MaxLength(2000)
   destinationUrl: string;
@@ -369,12 +180,6 @@ export class CreateOfferDto {
 }
 
 export class UpdateOfferDto extends CreateOfferDto {
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  declare providerId: string;
-
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
@@ -644,10 +449,8 @@ export class ReconciliationQueryDto {
     enum: [
       'unmatched_conversions',
       'duplicate_transactions',
-      'failed_syncs',
       'negative_balances',
       'over_budget_campaigns',
-      'stale_providers',
       'identity_unverifiable',
     ],
   })

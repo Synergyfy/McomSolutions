@@ -406,7 +406,8 @@ export default function RegisterAppModal({ onClose, onRegistered }: RegisterAppM
                   <div>
                     <label className={labelCls}>Allow White-Label Access</label>
                     <p className="text-[11px] text-gray-500 mt-0.5 max-w-lg leading-relaxed">
-                      Businesses only get in when an admin grants them access in{' '}
+                      Customers and other selected roles sign in directly. Businesses only get in
+                      when an admin grants them access in{' '}
                       <b>/admin/users → Businesses → Give Access</b>. Granted businesses skip
                       membership and access-pass checks and land straight on the platform
                       dashboard.
@@ -437,7 +438,8 @@ export default function RegisterAppModal({ onClose, onRegistered }: RegisterAppM
                   <div>
                     <label className={labelCls}>Who uses this app? *</label>
                     <p className="text-[11px] text-gray-500">
-                      Pick the roles this app serves. Only their profile changes are sent to it.
+                      Pick the roles this app serves. Only their profile changes are sent to it. On
+                      white-label platforms these roles also decide who can sign in.
                     </p>
                   </div>
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-brand-blue border border-blue-100">
@@ -852,7 +854,7 @@ export default function RegisterAppModal({ onClose, onRegistered }: RegisterAppM
                 {allowWhitelabel && (
                   <div className="pt-2 border-t border-gray-200/60 flex items-center gap-2 text-[11px] font-bold text-emerald-700">
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    White-label mode enabled — business access is grant-only
+                    White-label mode enabled — customers sign in by role, business access is grant-only
                   </div>
                 )}
 

@@ -43,41 +43,22 @@ describe('AffiliateCatalogueService', () => {
     prisma.affiliateOffer.count.mockResolvedValue(0);
   });
 
-  // ── Provider URL building (PRD §8) ─────────────────────────────────────
+  // ── Tracking destination building ──────────────────────────────────────
 
-  describe('buildProviderUrl', () => {
-    it('appends an opaque `laf` param for an internal/Mall offer', () => {
-      const url = service.buildProviderUrl('k7Qm2xR9pA', {
-        destinationUrl: 'https://mall.test/product/abc',
-        provider: { code: 'mcom_mall', type: 'INTERNAL_PLATFORM' },
-      });
+  describe('buildTrackingDestination', () => {
+    it('appends exactly one opaque `laf` param', () => {
+      const url = service.buildTrackingDestination(
+        'k7Qm2xR9pA',
+        'https://mall.test/product/abc',
+      );
       expect(url).toBe('https://mall.test/product/abc?laf=k7Qm2xR9pA');
     });
 
-    it('uses ThriveCart passthrough variables', () => {
-      const url = service.buildProviderUrl('k7Qm2xR9pA', {
-        destinationUrl: 'https://vendor.thrivecart.com/product/',
-        provider: { code: 'thrivecart', type: 'EXTERNAL_CHECKOUT' },
-      });
-      expect(url).toContain('passthrough%5Bla_tracking_id%5D=k7Qm2xR9pA');
-    });
-
-    it('uses Awin clickRef — the only field a publisher can always read back', () => {
-      const url = service.buildProviderUrl('k7Qm2xR9pA', {
-        destinationUrl: 'https://advertiser.test/offer',
-        provider: { code: 'awin', type: 'AFFILIATE_NETWORK' },
-      });
-      expect(url).toBe('https://advertiser.test/offer?clickref=k7Qm2xR9pA');
-      expect(url).not.toContain('orderRef');
-    });
-
     it('never includes the affiliate code, offer id or campaign id', () => {
-      const url = service.buildProviderUrl('k7Qm2xR9pA', {
-        destinationUrl: 'https://ext.test/x',
-        provider: { code: 'tamina', type: 'EXTERNAL_BUSINESS' },
-      });
+      const url = service.buildTrackingDestination('k7Qm2xR9pA', 'https://ext.test/x');
       expect(url).not.toContain('LAF-');
       expect(url).not.toContain('offer');
+      expect(url).not.toContain('campaign');
     });
   });
 
@@ -102,9 +83,8 @@ describe('AffiliateCatalogueService', () => {
       endsAt: null,
       businessId: null,
       allowOwnerPromotion: false,
-      provider: { code: 'mcom_mall', name: 'MCOM Mall', type: 'INTERNAL_PLATFORM' },
+      type: 'EXTERNAL',
       category: { slug: 'local-businesses', name: 'Local Businesses' },
-      externalBusiness: null,
     };
 
     it('hides a city-scoped offer from an affiliate in another city', async () => {
@@ -155,17 +135,69 @@ describe('AffiliateCatalogueService', () => {
     });
   });
 
+  // ── Public share-page links ────────────────────────────────────────────
+
+  describe('getPublicTrackingLink', () => {
+    beforeEach(() => {
+      prisma.localAffiliateProfile.findUnique.mockResolvedValue({
+        id: 'aff-1',
+        status: 'ACTIVE',
+      });
+      prisma.affiliateOffer.findUnique.mockResolvedValue({
+        id: 'offer-1',
+        status: 'ACTIVE',
+        destinationUrl: 'https://mall.test/p/1',
+      });
+      prisma.affiliateTrackingLink.findUnique.mockResolvedValue(null);
+      prisma.affiliateTrackingLink.create.mockImplementation(async ({ data }: any) => ({
+        id: 'link-1',
+        ...data,
+      }));
+    });
+
+    it('creates the affiliate link for the shared offer once', async () => {
+      const result: any = await service.getPublicTrackingLink('LAF-000132', 'haircut');
+
+      expect(result.data.trackingCode).toMatch(/^[0-9a-zA-Z]{10}$/);
+      expect(result.data.trackingUrl).toContain('/r/');
+      expect(result.data.offerId).toBe('offer-1');
+      const created = prisma.affiliateTrackingLink.create.mock.calls[0][0].data;
+      expect(created.localAffiliateId).toBe('aff-1');
+      expect(created.offerId).toBe('offer-1');
+    });
+
+    it('reuses an existing link rather than creating a duplicate', async () => {
+      prisma.affiliateTrackingLink.findUnique.mockResolvedValue({
+        id: 'link-1',
+        code: 'existing12',
+      });
+
+      const result: any = await service.getPublicTrackingLink('LAF-000132', 'haircut');
+
+      expect(result.data.trackingCode).toBe('existing12');
+      expect(prisma.affiliateTrackingLink.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects an inactive affiliate page', async () => {
+      prisma.localAffiliateProfile.findUnique.mockResolvedValue({
+        id: 'aff-1',
+        status: 'PENDING',
+      });
+      await expect(
+        service.getPublicTrackingLink('LAF-000132', 'haircut'),
+      ).rejects.toThrow(/not available/);
+    });
+  });
+
   // ── Link creation (FR-2, FR-5.2) ───────────────────────────────────────
 
   describe('createLink', () => {
     const offer = {
       id: 'offer-1',
       status: 'ACTIVE',
-      providerId: 'prov-1',
       destinationUrl: 'https://mall.test/p/1',
       businessId: null,
       allowOwnerPromotion: false,
-      provider: { code: 'mcom_mall', type: 'INTERNAL_PLATFORM' },
     };
 
     beforeEach(() => {
@@ -179,7 +211,6 @@ describe('AffiliateCatalogueService', () => {
       prisma.affiliateTrackingLink.create.mockImplementation(async ({ data }: any) => ({
         id: 'link-1',
         ...data,
-        providerLinkUrl: null,
       }));
       prisma.affiliateTrackingLink.update.mockResolvedValue({});
     });
@@ -197,7 +228,6 @@ describe('AffiliateCatalogueService', () => {
       prisma.affiliateTrackingLink.findUnique.mockResolvedValue({
         id: 'link-1',
         code: 'existing12',
-        providerLinkUrl: 'https://mall.test/p/1?laf=existing12',
       });
 
       const result: any = await service.createLink('user-1', 'offer-1', {});

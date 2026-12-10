@@ -34,6 +34,7 @@ import AffiliateCheckEmail from './pages/AffiliateCheckEmail';
 import AffiliateVerifyEmail from './pages/AffiliateVerifyEmail';
 import ProtectedBusinessRoute from './components/auth/ProtectedBusinessRoute';
 import ProtectedCustomerRoute from './components/auth/ProtectedCustomerRoute';
+import ProtectedAffiliateRoute from './components/auth/ProtectedAffiliateRoute';
 import LocalAffiliateDashboard, { OfferDetailRoute } from './pages/local-affiliate/LocalAffiliateDashboard';
 import PublicOffersPage from './pages/local-affiliate/PublicOffersPage';
 import PublicAffiliatePage from './pages/local-affiliate/PublicAffiliatePage';
@@ -299,11 +300,11 @@ function AnimatedRoutes() {
           <Route
             path="/affiliate-hub/*"
             element={
-              <ProtectedCustomerRoute>
+              <ProtectedAffiliateRoute>
                 <PageWrapper>
                   <LocalAffiliateDashboard />
                 </PageWrapper>
-              </ProtectedCustomerRoute>
+              </ProtectedAffiliateRoute>
             }
           />
           <Route 

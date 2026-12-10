@@ -3,13 +3,6 @@ import { Prisma, AffiliateRewardUnit } from '@prisma/client';
 
 describe('AffiliateAdminService', () => {
   const prisma: any = {
-    affiliateProvider: {
-      findMany: jest.fn(),
-      findUnique: jest.fn(),
-      create: jest.fn(),
-      update: jest.fn(),
-    },
-    affiliateProviderAccount: { create: jest.fn() },
     affiliateOffer: {
       create: jest.fn(),
       update: jest.fn(),
@@ -33,14 +26,12 @@ describe('AffiliateAdminService', () => {
       create: jest.fn(),
       updateMany: jest.fn(),
     },
-    affiliateSyncLog: { findMany: jest.fn() },
     affiliateConversion: {
       findMany: jest.fn(),
       count: jest.fn(),
       groupBy: jest.fn(),
     },
     affiliateRewardLedger: { groupBy: jest.fn(), aggregate: jest.fn() },
-    externalBusiness: { create: jest.fn(), findUnique: jest.fn(), update: jest.fn(), findMany: jest.fn(), count: jest.fn() },
     $transaction: jest.fn(),
   };
 
@@ -50,36 +41,15 @@ describe('AffiliateAdminService', () => {
     getBalances: jest.fn(),
   } as any;
 
-  const config = {
-    get: jest.fn().mockReturnValue(
-      '86d3b8c8ad1519806cd90234050daebe4d2dc95f1ea9d83d780cc73ebed00a3b',
-    ),
-  } as any;
-
   let service: AffiliateAdminService;
-
-  const provider = {
-    id: 'prov-1',
-    code: 'tamina',
-    name: 'Tamina',
-    integrationLevel: 'REDEMPTION_CODE',
-    supportedEvents: ['VERIFIED_REDEMPTION'],
-    accounts: [],
-    status: 'CONNECTED',
-  };
 
   beforeEach(() => {
     jest.clearAllMocks();
-    config.get.mockReturnValue(
-      '86d3b8c8ad1519806cd90234050daebe4d2dc95f1ea9d83d780cc73ebed00a3b',
-    );
-    service = new AffiliateAdminService(prisma, rewards, config);
+    service = new AffiliateAdminService(prisma, rewards);
     prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
-    prisma.affiliateProvider.findUnique.mockResolvedValue(provider);
     prisma.affiliateOffer.create.mockImplementation(async ({ data }: any) => ({ id: 'offer-1', ...data }));
     prisma.affiliateOffer.findUnique.mockResolvedValue({
       id: 'offer-1',
-      providerId: 'prov-1',
       destinationUrl: 'https://tamina.test/x',
       rewardRuleId: null,
       status: 'DRAFT',
@@ -93,12 +63,11 @@ describe('AffiliateAdminService', () => {
 
   describe('createOffer', () => {
     const dto: any = {
-      providerId: 'prov-1',
       title: 'Restaurant Meal',
       destinationUrl: 'https://tamina.test/offer',
     };
 
-    it('rejects a reward rule the provider cannot verify', async () => {
+    it('rejects a reward rule the integration cannot verify', async () => {
       prisma.affiliateRewardRule.findUnique.mockResolvedValue({
         id: 'rule-1',
         qualifyingEvent: 'APPROVED_PURCHASE',
@@ -120,23 +89,30 @@ describe('AffiliateAdminService', () => {
       expect(prisma.affiliateOffer.create).not.toHaveBeenCalled();
     });
 
-    it('inherits the integration level from the provider', async () => {
+    it('creates a link-only external offer', async () => {
       await service.createOffer(dto, 'admin-1');
       const created = prisma.affiliateOffer.create.mock.calls[0][0].data;
-      expect(created.integrationLevel).toBe('REDEMPTION_CODE');
+      expect(created.integrationLevel).toBe('LINK_ONLY');
+      expect(created.type).toBe('EXTERNAL');
       expect(created.status).toBe('DRAFT');
       expect(created.createdByUserId).toBe('admin-1');
     });
 
-    it('flags LINK_ONLY offers as identity-unverifiable for reconciliation', async () => {
-      prisma.affiliateProvider.findUnique.mockResolvedValue({
-        ...provider,
-        integrationLevel: 'LINK_ONLY',
-      });
+    it('flags external offers as identity-unverifiable for reconciliation', async () => {
       await service.createOffer(dto, 'admin-1');
       const created = prisma.affiliateOffer.create.mock.calls[0][0].data;
       expect(created.identityUnverifiable).toBe(true);
       expect(created.rewardRuleId ?? null).toBeNull();
+    });
+
+    it('derives a title from the pasted link when none is supplied', async () => {
+      await service.createOffer(
+        { destinationUrl: 'https://mall.test/product/barber-premium-cut' },
+        'admin-1',
+      );
+      const created = prisma.affiliateOffer.create.mock.calls[0][0].data;
+      expect(created.title).toBe('Barber Premium Cut');
+      expect(created.slug).toMatch(/^barber-premium-cut-[0-9a-f]{6}$/);
     });
 
     it('generates a unique slug', async () => {
@@ -150,7 +126,6 @@ describe('AffiliateAdminService', () => {
     it('re-checks verifiability before publishing', async () => {
       prisma.affiliateOffer.findUnique.mockResolvedValue({
         id: 'offer-1',
-        providerId: 'prov-1',
         destinationUrl: 'https://tamina.test/x',
         rewardRuleId: 'rule-1',
         status: 'DRAFT',
@@ -245,59 +220,6 @@ describe('AffiliateAdminService', () => {
         expect.objectContaining({ id: 'rule-1' }),
         5000,
       );
-    });
-  });
-
-  // ── Providers ──────────────────────────────────────────────────────────
-
-  describe('providers', () => {
-    it('never selects encrypted credentials from the list endpoint', async () => {
-      prisma.affiliateProvider.findMany.mockResolvedValue([provider]);
-      await service.listProviders();
-
-      const args = prisma.affiliateProvider.findMany.mock.calls[0][0];
-      const accountSelect = args.include.accounts.select;
-      expect(accountSelect.credentialsEncrypted).toBeUndefined();
-      expect(accountSelect).toEqual(
-        expect.objectContaining({
-          id: true,
-          label: true,
-          externalAccountId: true,
-          status: true,
-          lastSyncedAt: true,
-          lastSyncError: true,
-        }),
-      );
-    });
-
-    it('refuses to store credentials when no encryption key is configured', async () => {
-      config.get.mockReturnValue(undefined);
-      await expect(
-        service.createProviderAccount('prov-1', {
-          label: 'Awin',
-          externalAccountId: '12345',
-          credentials: 'token',
-        }),
-      ).rejects.toThrow(/CONSOLE_ENCRYPTION_KEY/);
-      expect(prisma.affiliateProviderAccount.create).not.toHaveBeenCalled();
-    });
-
-    it('encrypts credentials at rest', async () => {
-      prisma.affiliateProviderAccount.create.mockImplementation(async ({ data }: any) => data);
-      await service.createProviderAccount('prov-1', {
-        label: 'Awin',
-        externalAccountId: '12345',
-        credentials: 'super-secret-token',
-      });
-      const created = prisma.affiliateProviderAccount.create.mock.calls[0][0].data;
-      expect(created.credentialsEncrypted).toBeDefined();
-      expect(created.credentialsEncrypted).not.toContain('super-secret-token');
-    });
-
-    it('reports structural checks and degrades honestly when nothing is configured', async () => {
-      const result: any = await service.testProvider('prov-1');
-      expect(result.data.passed).toBe(false);
-      expect(result.data.checks.find((c: any) => c.name === 'Account configured').passed).toBe(false);
     });
   });
 
@@ -399,25 +321,22 @@ describe('AffiliateAdminService', () => {
   // ── Reports ────────────────────────────────────────────────────────────
 
   describe('reportOverview', () => {
-    it('reports totals and per-provider splits', async () => {
+    it('reports totals and per-source splits', async () => {
       prisma.localAffiliateProfile = { count: jest.fn().mockResolvedValue(4) };
       prisma.affiliateOffer.count.mockResolvedValue(6);
       prisma.affiliateCampaign.count.mockResolvedValue(2);
       prisma.affiliateConversion.count.mockResolvedValue(15);
       prisma.affiliateConversion.groupBy
-        .mockResolvedValueOnce([{ providerId: 'prov-1', _count: { _all: 15 }, _sum: { amountMinor: 50000 } }])
+        .mockResolvedValueOnce([{ source: 'mcom_mall', _count: { _all: 15 }, _sum: { amountMinor: 50000 } }])
         .mockResolvedValueOnce([{ status: 'ATTRIBUTED', _count: { _all: 12 } }]);
       prisma.affiliateRewardLedger.groupBy.mockResolvedValue([
         { status: 'AVAILABLE', _sum: { units: new Prisma.Decimal(1200) } },
-      ]);
-      prisma.affiliateProvider.findMany.mockResolvedValue([
-        { id: 'prov-1', code: 'mcom_mall', name: 'MCOM Mall' },
       ]);
 
       const result: any = await service.reportOverview();
 
       expect(result.data.totals.affiliates).toBe(4);
-      expect(result.data.byProvider[0].provider.code).toBe('mcom_mall');
+      expect(result.data.bySource[0].source).toBe('mcom_mall');
       expect(result.data.rewardsByStatus.AVAILABLE).toBe(1200);
     });
   });

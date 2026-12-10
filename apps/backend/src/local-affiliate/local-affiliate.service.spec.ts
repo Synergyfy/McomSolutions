@@ -106,6 +106,20 @@ describe('LocalAffiliateService', () => {
       });
     });
 
+    it('allows a business account to activate an affiliate profile', async () => {
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-1',
+        role: 'BUSINESS',
+        deletedAt: null,
+        customerProfile: { id: 'cp-1', status: 'ACTIVE' },
+      });
+
+      const result: any = await service.activate('user-1', dto);
+
+      expect(result.data.alreadyActive).toBe(false);
+      expect(prisma.localAffiliateProfile.create).toHaveBeenCalled();
+    });
+
     it('requires explicit terms acceptance', async () => {
       await expect(
         service.activate('user-1', { ...dto, acceptTerms: false }),

@@ -205,4 +205,5 @@ export const ssoEntitlementClientSelect = {
   platformSlug: true,
   name: true,
   allowWhitelabel: true,
+  supportedRoles: true,
 } satisfies Prisma.SsoClientSelect;

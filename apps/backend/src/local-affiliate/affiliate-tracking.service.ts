@@ -44,7 +44,7 @@ export class AffiliateTrackingService {
       link = await this.prisma.affiliateTrackingLink.findUnique({
         where: { code },
         include: {
-          offer: { include: { provider: true } },
+          offer: true,
         },
       });
     } catch (error) {
@@ -59,15 +59,10 @@ export class AffiliateTrackingService {
     if (!link || !link.isActive || !link.offer) return null;
     if (link.offer.status !== 'ACTIVE') return null;
 
-    const destination =
-      link.providerLinkUrl ??
-      this.catalogue.buildProviderUrl(link.code, {
-        destinationUrl: link.offer.destinationUrl,
-        provider: {
-          code: link.offer.provider.code,
-          type: link.offer.provider.type,
-        },
-      });
+    const destination = this.catalogue.buildTrackingDestination(
+      link.code,
+      link.offer.destinationUrl,
+    );
 
     // Click persistence is best-effort. A failure must not block the visitor.
     try {
