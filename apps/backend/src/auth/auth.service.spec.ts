@@ -801,6 +801,48 @@ describe('AuthService', () => {
       });
     });
 
+    it('issues the legacy launch token for a customer when the platform serves CUSTOMER', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: '1',
+        email: 'customer@test.com',
+        role: Role.CUSTOMER,
+        firstName: 'Shopper',
+        lastName: 'Person',
+        referralCode: 'A1B2C3D4',
+        businessProfile: null,
+      });
+      mockPrisma.ssoClient.findUnique.mockResolvedValue({
+        clientId: '247gbs-rewards',
+        allowWhitelabel: true,
+        supportedRoles: ['BUSINESS', 'CUSTOMER'],
+      });
+
+      await expect(service.generateSsoToken('user-1', '247gbs-rewards')).resolves.toEqual({
+        ssoToken: 'mock-token',
+      });
+      // Customers never need a business grant lookup.
+      expect(mockPrisma.whitelabelAccess.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('rejects a customer when the white-label platform does not serve CUSTOMER', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: '1',
+        email: 'customer@test.com',
+        role: Role.CUSTOMER,
+        referralCode: 'A1B2C3D4',
+        businessProfile: null,
+      });
+      mockPrisma.ssoClient.findUnique.mockResolvedValue({
+        clientId: '247gbs-rewards',
+        allowWhitelabel: true,
+        supportedRoles: ['BUSINESS'],
+      });
+
+      await expect(service.generateSsoToken('user-1', '247gbs-rewards')).rejects.toThrow(
+        'not enabled for your account type',
+      );
+    });
+
     it('signs with a per-client handshake secret when one is configured', async () => {
       process.env.SSO_HANDSHAKE_SECRETS = JSON.stringify({
         'mcom-mall': 'mall-legacy-secret',

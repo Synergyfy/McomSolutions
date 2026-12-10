@@ -69,7 +69,7 @@ export function generateAiIntegrationPrompt(
 
   return `---
 name: mcom-ecosystem-integration
-description: Complete executable AI integration skill for ${client.name} with MCOM Solutions Central Hub and Ecosystem Service Mesh${allowWhitelabel ? ' — includes business-only white-label SSO rules (grant-gated, no membership checks)' : ''}
+description: Complete executable AI integration skill for ${client.name} with MCOM Solutions Central Hub and Ecosystem Service Mesh${allowWhitelabel ? ' — includes role-aware white-label SSO rules (customers admitted by role, businesses grant-gated, no membership checks)' : ''}
 version: 2.2.0
 target_platform: ${client.name} (${client.clientId})
 protocol_version: 2026-10-01
@@ -87,7 +87,7 @@ mode: executable-agent-directive
 > 2. Create the required config (\`.env\`) and integration modules.
 > 3. Verify all acceptance criteria.
 >
-> ${allowWhitelabel ? '🔓 **WHITE-LABEL PLATFORM:** This app is in white-label mode. Access is **business-only and grant-gated** — never gate a granted business behind membership, packages, access passes or billing. Read Task 4.6 before writing the auth callback.' : 'ℹ️ This app is **not** in white-label mode. Normal membership/trial entitlement gates apply. Task 4.6 still describes the white-label contract in case MCOM enables it later.'}
+> ${allowWhitelabel ? '🔓 **WHITE-LABEL PLATFORM:** This app is in white-label mode. Access is **role-aware**: customers and every other selected role sign in directly, while **business accounts are grant-gated**. Never gate an admitted customer or granted business behind membership, packages, access passes or billing. Read Task 4.6 before writing the auth callback.' : 'ℹ️ This app is **not** in white-label mode. Normal membership/trial entitlement gates apply. Task 4.6 still describes the white-label contract in case MCOM enables it later.'}
 
 ---
 
@@ -180,7 +180,7 @@ MCOM_PLATFORM_SLUG="${platformSlug}"
 MCOM_REDIRECT_URI="${redirectUri}"
 MCOM_SCOPES="${scopes}"
 
-# White-label platform mode (business-only, grant-gated SSO — no membership checks)
+# White-label platform mode (role-aware SSO — customers by role, businesses grant-gated, no membership checks)
 MCOM_WHITELABEL_ENABLED="${allowWhitelabel}"
 
 # -------------------------------------------------------------------------
@@ -508,12 +508,14 @@ app.get('/auth/callback', async (req, res) => {
     const reason = entitlement?.access?.reason; // 'WHITELABEL_ACCESS_DENIED', 'TRIAL_EXPIRED', ...
     console.warn(\`Access denied for \${user.email}: \${reason}\`);
 
-    // NEVER send a white-label business to an upgrade/checkout flow.
+    // NEVER send a white-label user to an upgrade/checkout flow.
     if (isWhitelabel) {
       return res.status(403).send(
-        reason === 'WHITELABEL_BUSINESS_ONLY'
-          ? 'White-label access is available to business accounts only'
-          : 'White-label access has not been granted for this business',
+        reason === 'WHITELABEL_ROLE_NOT_SUPPORTED'
+          ? 'This white-label platform is not enabled for your account type'
+          : reason === 'WHITELABEL_ACCESS_DENIED'
+            ? 'White-label access has not been granted for this business'
+            : 'White-label access denied',
       );
     }
 
@@ -521,20 +523,24 @@ app.get('/auth/callback', async (req, res) => {
     return res.redirect(\`/upgrade?reason=\${reason}&upgradeUrl=\${encodeURIComponent(upgradeUrl)}\`);
   }
 
-  // 4. WHITE-LABEL ADMISSION GATE (business-only, grant-only)
-  // A grant is the entire entitlement. Do NOT check membership, packages,
-  // access passes, verification or billing for a granted business.
+  // 4. WHITE-LABEL ADMISSION GATE (role-aware; businesses grant-gated)
+  // whitelabel.granted already folds in the role check (customer and other
+  // selected roles) plus the business grant. Do NOT check membership, packages,
+  // access passes, verification or billing for an admitted user.
   if (isWhitelabel) {
-    const granted =
-      user.profileType === 'BUSINESS' &&
+    const admitted =
       entitlement.access.accessType === 'WHITELABEL' &&
       entitlement.whitelabel?.granted === true;
 
-    if (!granted) {
-      return res.status(403).send('White-label access has not been granted for this business');
+    if (!admitted) {
+      return res.status(403).send(
+        user.profileType === 'BUSINESS'
+          ? 'White-label access has not been granted for this business'
+          : 'This white-label platform is not enabled for your account type',
+      );
     }
 
-    // Grant = immediate dashboard access. Provision the local account and go.
+    // Admitted = immediate dashboard access. Provision the local account and go.
     req.session.user = user;
     req.session.accessToken = accessToken;
     req.session.refreshToken = refreshToken;
@@ -889,49 +895,53 @@ profile objects are \`null\`.
 
 ${
   allowWhitelabel
-    ? `### Task 4.6: White-Label Access (ENABLED for this platform — business-only, grant-gated)
+    ? `### Task 4.6: White-Label Access (ENABLED for this platform — role-aware, businesses grant-gated)
 
 > 🔓 **WHITE-LABEL MODE IS ON for ${client.name}.**
-> Access is decided solely by an explicit MCOM admin grant for a BUSINESS account.
-> Membership tier, packages, access passes, verification and billing are **not** checked.
+> Access is role-gated. Customers (and every other role selected for this app in the
+> Console) sign in directly; **BUSINESS accounts additionally need an explicit MCOM
+> admin grant**. Membership tier, packages, access passes, verification and billing
+> are **not** checked.
 
 **Rules**
-1. Only \`profileType === 'BUSINESS'\` accounts can enter.
-2. An admin grants access at **/admin/users → Businesses → Give Access** (this platform must be ticked and saved).
-3. A grant means immediate dashboard access — no plan picker, no checkout, no upgrade page.
-4. MCOM re-checks the grant at authorize, token exchange and refresh. Revocation kills live sessions.
+1. The account's role must be one this platform serves (Console → **Roles & Profile Synchronization**). An empty selection means all roles.
+2. \`CUSTOMER\`, \`AGENT\`, \`CONSULTANT\`, \`ACCOUNT_MANAGER\` and \`PARTNER\` are admitted by role alone — no grant required.
+3. \`BUSINESS\` accounts get access only after an admin grants them at **/admin/users → Businesses → Give Access** (this platform must be ticked and saved).
+4. Admission means immediate dashboard access — no plan picker, no checkout, no upgrade page.
+5. MCOM re-checks admission at authorize, token exchange and refresh. Revocation kills live sessions.
 
 **Exact admission gate**
 \`\`\`ts
-const entitled =
-  user.profileType === 'BUSINESS' &&
+// MCOM folds role support + the business grant into whitelabel.granted.
+const admitted =
   user.entitlement?.access?.hasAccess === true &&
   user.entitlement.access.accessType === 'WHITELABEL' &&
   user.entitlement.whitelabel?.granted === true;
 \`\`\`
 
-**What the token exchange returns for a granted business**
+**What the token exchange returns for an admitted customer**
 \`\`\`json
 "entitlement": {
   "access": { "hasAccess": true, "accessType": "WHITELABEL" },
   "plan": { "planId": "whitelabel_${platformSlug}", "planName": "White-label Access", "source": "whitelabel", "status": "active" },
-  "whitelabel": { "enabled": true, "granted": true, "roleEligible": true, "grantedAt": "2026-10-30T12:00:00.000Z" },
+  "whitelabel": { "enabled": true, "granted": true, "roleEligible": true, "grantedAt": null },
   "membershipContext": { "isIncludedInMembership": false }
 }
 \`\`\`
+A granted business receives the same block, with \`grantedAt\` set when the grant was created.
 
 **Do NOT**
-- ❌ Check membership, plans, packages, access passes, verification or billing for a granted business.
-- ❌ Redirect a denied white-label business to an upgrade or checkout page.
-- ❌ Allow CUSTOMER, AGENT, CONSULTANT or ACCOUNT_MANAGER accounts through this platform.
+- ❌ Check membership, plans, packages, access passes, verification or billing for an admitted customer or granted business.
+- ❌ Redirect a denied white-label user to an upgrade or checkout page.
+- ❌ Allow an account whose role was not selected for this platform.
 - ❌ Trust a businessId/userId supplied by the browser — use the token-exchange result only.
 
 **Failure modes**
 
 | Situation | MCOM response | App behaviour |
 |:--|:--|:--|
-| Not a BUSINESS account | \`403\` / login with \`?sso_error=whitelabel_denied\` | Show "white-label access is for business accounts only". |
-| No grant for the business | \`403\` / login with \`?sso_error=whitelabel_denied\` | Show "access has not been granted — contact MCOM". |
+| Role not selected for this platform | \`403\` with reason \`WHITELABEL_ROLE_NOT_SUPPORTED\` / login with \`?sso_error=whitelabel_denied\` | Show "this platform is not available for your account type". |
+| Business has no grant | \`403\` with reason \`WHITELABEL_ACCESS_DENIED\` / login with \`?sso_error=whitelabel_denied\` | Show "access has not been granted — contact MCOM". |
 | Grant revoked mid-session | Refresh returns \`401/403\` | Clear the local session and return to login. |
 | White-label mode turned off | Authorize/token/refresh all fail | Treat as access denied. |
 
@@ -1234,8 +1244,9 @@ ${
 }
 ${
   allowWhitelabel
-    ? `- [ ] White-label gate requires \`profileType === 'BUSINESS'\`, \`accessType === 'WHITELABEL'\` and \`whitelabel.granted === true\`.
-- [ ] Granted businesses land directly on the dashboard — no membership, package, access-pass or billing check.
+    ? `- [ ] White-label gate requires \`accessType === 'WHITELABEL'\` and \`whitelabel.granted === true\`.
+- [ ] Customers (and other selected roles) are admitted by role alone; only businesses need an admin grant.
+- [ ] Admitted users land directly on the dashboard — no membership, package, access-pass or billing check.
 - [ ] Denied white-label users see an access-denied screen, never an upgrade/checkout page.
 - [ ] Revoked grants are detected on token refresh and clear the local session.`
     : ''
@@ -1251,7 +1262,7 @@ ${
 ${
   allowWhitelabel
     ? `| \`403 WHITELABEL_ACCESS_DENIED\` | Business has no grant for this platform | Admin must grant access in **/admin/users → Businesses → Give Access**. |
-| \`403 WHITELABEL_BUSINESS_ONLY\` | Account is not a BUSINESS | Only business accounts can use white-label SSO. |
+| \`403 WHITELABEL_ROLE_NOT_SUPPORTED\` | The account's role is not selected for this platform | Enable that role in **Console → Roles & Profile Synchronization**. |
 | User has a valid session but access was revoked | Grant removed or white-label mode turned off | Expect refresh to fail; clear local session and return to login. |`
     : ''
 }

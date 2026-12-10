@@ -32,6 +32,7 @@ import { LocationAssignmentService } from '../geography/location-assignment.serv
 import type { ResolvedPostcode } from '../geography/postcode.service';
 import { BusinessAcquisitionService } from '../affiliate/business-acquisition.service';
 import { ProfileSyncService } from '../profile-sync/profile-sync.service';
+import { appSupportsRole } from '../common/profile-sync/profile-sync.constants';
 import {
   OTP_COOLDOWN_SECONDS,
   OTP_MAX_ATTEMPTS,
@@ -1396,32 +1397,40 @@ export class AuthService {
     }
 
     // Legacy launch-token guard: if the target platform is white-label, apply
-    // the same business-only + explicit-grant rule as the OAuth flow. Keeps the
-    // older `?sso_token=` handoff from bypassing Console grants.
+    // the same role + grant rule as the OAuth flow. Roles the app serves are
+    // admitted directly; only BUSINESS accounts need an explicit Console
+    // grant. Keeps the older `?sso_token=` handoff from bypassing grant checks.
     if (targetClientId) {
       const targetClient = await this.prisma.ssoClient.findUnique({
         where: { clientId: targetClientId },
-        select: { clientId: true, allowWhitelabel: true },
+        select: { clientId: true, allowWhitelabel: true, supportedRoles: true },
       });
       if (targetClient?.allowWhitelabel) {
-        if (user.role !== Role.BUSINESS || !user.businessProfile?.id) {
+        if (!appSupportsRole(targetClient.supportedRoles as Role[] | undefined, user.role)) {
           throw new ForbiddenException(
-            'White-label platforms are available to business accounts only',
+            'This white-label platform is not enabled for your account type',
           );
         }
-        const grant = await this.prisma.whitelabelAccess.findUnique({
-          where: {
-            businessId_clientId: {
-              businessId: user.businessProfile.id,
-              clientId: targetClient.clientId,
+        if (user.role === Role.BUSINESS) {
+          if (!user.businessProfile?.id) {
+            throw new ForbiddenException(
+              'White-label platforms are available to business accounts only',
+            );
+          }
+          const grant = await this.prisma.whitelabelAccess.findUnique({
+            where: {
+              businessId_clientId: {
+                businessId: user.businessProfile.id,
+                clientId: targetClient.clientId,
+              },
             },
-          },
-          select: { id: true },
-        });
-        if (!grant) {
-          throw new ForbiddenException(
-            'White-label access has not been granted for this business on this platform',
-          );
+            select: { id: true },
+          });
+          if (!grant) {
+            throw new ForbiddenException(
+              'White-label access has not been granted for this business on this platform',
+            );
+          }
         }
       }
     }

@@ -632,8 +632,9 @@ export default function AdminAccessEditor() {
                   </div>
                 )}
                 <p className="text-[11px] font-medium text-gray-500">
-                  White-label access is business-only and ends automatically when the access pass
-                  expires. It is enforced during SSO sign-in on the target platform.
+                  This access pass grants businesses white-label access to the selected platforms
+                  and ends automatically when the pass expires. Customers sign in by role with no
+                  grant. It is enforced during SSO sign-in on the target platform.
                 </p>
               </section>
 

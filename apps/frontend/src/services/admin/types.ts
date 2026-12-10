@@ -1020,7 +1020,7 @@ export interface ServicePolicyResponse {
   apps: ServicePolicyApp[]
 }
 
-// ─── White-label access (business-only) ────────────────────────────────
+// ─── White-label access (business grants; customers sign in by role) ───
 export interface WhitelabelPlatform {
   clientId: string
   name: string
