@@ -5,6 +5,7 @@ import {
   Gift, Dices, Store, FileSearch, UsersRound, Zap, AlertCircle, ShoppingBag, Shield
 } from 'lucide-react';
 import { useProfile, useEcosystemApps } from '../services/business/hooks';
+import { formatMembership } from '../lib/membership';
 import { useSubscriptions } from '../services/pricing/hooks';
 
 const PLATFORM_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -43,6 +44,10 @@ export default function DashboardAccess() {
 
   const memberLevel = profile?.membershipLevel || 'Bronze';
   const memberLevelLower = memberLevel.toLowerCase();
+  const membershipName = formatMembership(
+    profile?.membershipPlanName || memberLevel,
+    profile?.membershipTier,
+  );
 
   const activePackages = (subscriptions?.packages || []).filter(
     (p: any) => p.status?.toUpperCase() === 'ACTIVE'
@@ -83,7 +88,7 @@ export default function DashboardAccess() {
     const reason = hasActiveSub
       ? 'Active Package Subscription'
       : isIncludedInTier
-      ? `Included in ${memberLevel} Membership`
+      ? `Included in ${membershipName} Membership`
       : 'Subscription required to unlock';
 
     return {
@@ -147,7 +152,7 @@ export default function DashboardAccess() {
               <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1">Base Level</p>
               <div className="flex items-center gap-2">
                 <Crown className="w-5 h-5 text-gray-900" />
-                <span className="font-black text-gray-900">{memberLevel}</span>
+                <span className="font-black text-gray-900">{membershipName}</span>
               </div>
             </div>
             <div className="bg-gray-50 rounded-2xl px-6 py-4 border border-gray-100">

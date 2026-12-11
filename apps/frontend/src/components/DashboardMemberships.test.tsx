@@ -58,6 +58,22 @@ describe('DashboardMemberships', () => {
     expect(screen.queryByText('No subscription transactions found.')).not.toBeInTheDocument();
   });
 
+  it('shows the full membership level and variant in the status hero', () => {
+    profileMock.mockReturnValue({
+      data: {
+        membershipLevel: 'Gold',
+        membershipPlanName: 'Gold',
+        membershipTier: 'Pro',
+        membershipStatus: 'active',
+        membershipExpiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+      },
+      isLoading: false,
+    });
+
+    renderWithClient(<DashboardMemberships />);
+    expect(screen.getByText('Gold Pro Membership')).toBeInTheDocument();
+  });
+
   it('renders admin configured membership plans', () => {
     pricingMock.mockReturnValue({
       plans: [

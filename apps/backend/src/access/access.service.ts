@@ -45,6 +45,7 @@ export interface AccessMembershipConflict {
   membership: {
     planName: string | null;
     level: string | null;
+    tier: string | null;
     status: string | null;
     expiresAt: Date | string | null;
   } | null;
@@ -161,6 +162,7 @@ export class AccessService {
       membershipStatus?: string | null;
       membershipPlanName?: string | null;
       membershipLevel?: string | null;
+      membershipTier?: string | null;
       membershipExpiresAt?: Date | string | null;
     },
     plan: AccessPlan & { appBundles?: AccessPlanAppBundle[] },
@@ -214,6 +216,7 @@ export class AccessService {
       membership: {
         planName: business.membershipPlanName,
         level: business.membershipLevel ?? null,
+        tier: business.membershipTier ?? null,
         status: business.membershipStatus ?? null,
         expiresAt: business.membershipExpiresAt ?? null,
       },

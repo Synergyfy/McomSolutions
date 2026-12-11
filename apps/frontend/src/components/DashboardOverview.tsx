@@ -18,6 +18,7 @@ import ProgrammeTaskRow from './ProgrammeTaskRow';
 import ProgrammeTaskGroup from './ProgrammeTaskGroup';
 import { resolveProgrammeTimeline } from '../lib/programmeTimeline';
 import { groupProgrammeTasks } from '../lib/programmeTaskGroups';
+import { formatMembership } from '../lib/membership';
 import { cn } from '../lib/utils';
 
 function TaskStartModal({
@@ -611,7 +612,7 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
   let businessName = profile?.businessName || '';
   let sector = displayLabel(profile?.sector);
   let category = displayLabel(profile?.category);
-  let membership = profile?.membershipLevel || '';
+  let membership = profile?.membershipPlanName || profile?.membershipLevel || '';
   let membershipSub = profile?.membershipTier || '';
 
   const userRaw = localStorage.getItem('business_user');
@@ -623,7 +624,7 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
       }
       if (!sector) sector = displayLabel(user.sector);
       if (!category) category = displayLabel(user.category);
-      if (!membership) membership = user.businessProfile?.membershipLevel || user.membershipLevel || '';
+      if (!membership) membership = user.businessProfile?.membershipPlanName || user.businessProfile?.membershipLevel || user.membershipPlanName || user.membershipLevel || '';
       if (!membershipSub) membershipSub = user.businessProfile?.membershipTier || user.membershipTier || user.membershipSub || '';
     } catch {}
   }
@@ -991,7 +992,7 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-2 rounded-full bg-orange-50 px-3 py-1.5 text-xs font-semibold text-orange-700">
                 <span className="h-2 w-2 rounded-full bg-orange-500" />
-                {membership} {membershipSub}
+                {formatMembership(membership, membershipSub)}
               </span>
               {profile?.id && (
                 <button

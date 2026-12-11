@@ -19,6 +19,7 @@ import {
 import { Elements, PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js'
 import { loadStripe } from '@stripe/stripe-js'
 import { cn } from '../../lib/utils'
+import { formatMembership } from '../../lib/membership'
 import type { BusinessAccessPlan } from '../../services/access'
 import { useAccessConflict } from '../../services/access/hooks'
 import {
@@ -355,7 +356,12 @@ export default function AccessPassPaymentModal({
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
                     <div>
                       <p className="text-sm font-extrabold text-amber-950">
-                        You already have an active {conflict.membership.planName} membership
+                        You already have an active{' '}
+                        {formatMembership(
+                          conflict.membership.planName || conflict.membership.level,
+                          conflict.membership.tier,
+                        )}{' '}
+                        membership
                       </p>
                       <p className="mt-1 text-xs leading-relaxed text-amber-900/80">
                         This pass includes{' '}

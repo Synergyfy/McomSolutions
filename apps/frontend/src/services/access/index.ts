@@ -79,6 +79,7 @@ export interface AccessMembershipConflict {
   membership: {
     planName: string | null
     level: string | null
+    tier: string | null
     status: string | null
     expiresAt: string | null
   } | null

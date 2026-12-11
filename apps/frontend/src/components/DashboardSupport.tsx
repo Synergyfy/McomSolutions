@@ -5,6 +5,7 @@ import {
   Ticket, Clock, Plus, X, Send, CheckCircle2, AlertCircle, Loader2
 } from 'lucide-react';
 import { useProfile, useSupportTickets, useCreateSupportTicket } from '../services/business/hooks';
+import { formatMembership } from '../lib/membership';
 
 export default function DashboardSupport() {
   const { data: profile } = useProfile();
@@ -27,7 +28,10 @@ export default function DashboardSupport() {
     ? renewalDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
     : 'Monthly Renewal Cycle';
 
-  const memberLevel = profile?.membershipLevel || 'Bronze';
+  const membershipName = formatMembership(
+    profile?.membershipPlanName || profile?.membershipLevel,
+    profile?.membershipTier,
+  );
 
   const faqs = [
     {
@@ -35,7 +39,7 @@ export default function DashboardSupport() {
       a: "Navigate to the All Products tab, select a platform you have access to, and click Launch. If you don't have access, you'll need to purchase a package first."
     },
     {
-      q: `When does my ${memberLevel} Membership renew?`,
+      q: `When does my ${membershipName} Membership renew?`,
       a: `You can view your renewal date on the My Membership tab. Your current billing cycle ends on ${renewalDateStr}.`
     },
     {
@@ -121,7 +125,7 @@ export default function DashboardSupport() {
               <MessageCircle className="w-7 h-7 text-orange-500" />
             </div>
             <h3 className="text-xl font-bold text-gray-900 mb-2">Live Chat & Support</h3>
-            <p className="text-gray-500 text-sm mb-6">Chat directly with our support team. Priority routing for {memberLevel} members.</p>
+            <p className="text-gray-500 text-sm mb-6">Chat directly with our support team. Priority routing for {membershipName} members.</p>
             <div className="flex items-center gap-2 text-orange-500 font-bold text-sm">
               Start Chat <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </div>

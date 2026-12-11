@@ -8,6 +8,7 @@ import {
 import { useTransactions, useSubscriptions } from '../services/pricing/hooks';
 import { useRecurringMutations } from '../services/payment/hooks';
 import { useProfile } from '../services/business/hooks';
+import { formatMembership } from '../lib/membership';
 import { cn } from '../lib/utils';
 
 export default function DashboardBilling() {
@@ -247,7 +248,12 @@ export default function DashboardBilling() {
                         </div>
                         <div>
                           <span className="text-[10px] font-black uppercase tracking-widest text-orange-600 bg-orange-100 px-2 py-0.5 rounded-full">Core Ecosystem</span>
-                          <h4 className="font-black text-lg text-gray-900 mt-1">{profile.membershipLevel} Membership ({profile.membershipTier || 'Standard'})</h4>
+                          <h4 className="font-black text-lg text-gray-900 mt-1">
+                            {formatMembership(
+                              profile.membershipPlanName || profile.membershipLevel,
+                              profile.membershipTier,
+                            )} Membership
+                          </h4>
                           <p className="text-xs text-gray-500 mt-0.5">
                             Status: <span className="font-bold text-green-600 capitalize">{profile.membershipStatus || 'Active'}</span> · 
                             Expires: <span className="font-bold text-gray-700">{profile.membershipExpiresAt ? new Date(profile.membershipExpiresAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Ongoing'}</span>
@@ -336,7 +342,14 @@ export default function DashboardBilling() {
                           <span className="text-[10px] font-black uppercase tracking-widest text-gray-600 bg-gray-100 px-2 py-0.5 rounded-full">
                             {m.scope === 'MEMBERSHIP' ? 'Membership' : m.platform || 'Platform'} · {m.provider}
                           </span>
-                          <h4 className="font-black text-lg text-gray-900 mt-1">{m.planName}</h4>
+                          <h4 className="font-black text-lg text-gray-900 mt-1">
+                            {m.scope === 'MEMBERSHIP'
+                              ? formatMembership(
+                                  m.membershipPlanName || m.level || m.planName,
+                                  m.membershipTier,
+                                )
+                              : m.planName}
+                          </h4>
                           <p className="text-xs text-gray-500 mt-0.5">
                             {m.autoRenew ? 'Next charge' : 'Ends'}:{' '}
                             <span className="font-bold text-gray-700">

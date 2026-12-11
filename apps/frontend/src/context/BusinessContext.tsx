@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { useAllBusinesses, useDeleteBusiness } from '../services/business/hooks';
+import { formatMembership } from '../lib/membership';
 
 export interface Business {
   id: string;
@@ -33,7 +34,7 @@ export function BusinessProvider({ children }: { children: React.ReactNode }) {
       const mapped: Business[] = list.map((b: any) => ({
         id: b.id,
         name: b.businessName,
-        membership: `${b.membershipLevel || 'Bronze'} ${b.membershipTier || 'Normal'}`,
+        membership: formatMembership(b.membershipLevel || 'Bronze', b.membershipTier),
         source: b.businessType || 'Onboarded',
         joined: b.createdAt ? new Date(b.createdAt).toISOString().split('T')[0] : '',
       }));

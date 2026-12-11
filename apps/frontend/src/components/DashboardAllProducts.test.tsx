@@ -196,7 +196,7 @@ describe('DashboardAllProducts access-aware sections', () => {
     expect(screen.getByRole('heading', { name: 'Unlock more products' })).toBeInTheDocument();
     expect(screen.getByText('MCOM Mall')).toBeInTheDocument();
     expect(screen.getByText('MCOM Rewards')).toBeInTheDocument();
-    expect(screen.getByText('Gold membership')).toBeInTheDocument();
+    expect(screen.getByText('Gold Standard membership')).toBeInTheDocument();
     expect(screen.getByText('Rewards Booster')).toBeInTheDocument();
     expect(screen.getByText('Access pass · £39 · 90 days')).toBeInTheDocument();
   });

@@ -32,6 +32,7 @@ import {
   Contact2,
 } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { formatMembership } from '../lib/membership';
 import { useGetSsoToken, usePostSsoAuthorize, useCurrentUser } from '../services/auth/hooks';
 import { useEcosystemApps, useProfile, useProgrammeAccessPolicy } from '../services/business/hooks';
 import { useAccessPlans, useAccessPurchases } from '../services/access/hooks';
@@ -975,7 +976,10 @@ export default function DashboardAllProducts({
     };
 
     const membershipKeys = membershipPlan ? planPlatformKeys(membershipPlan) : new Set<string>();
-    const membershipLabel = membershipPlan?.name || profileData.membershipPlanName || membershipLevel;
+    const membershipLabel = formatMembership(
+      membershipPlan?.name || profileData.membershipPlanName || membershipLevel,
+      profileData.membershipTier,
+    );
     if (membershipActive && membershipKeys.size > 0) {
       addSource(membershipKeys, {
         kind: 'membership',

@@ -4,6 +4,7 @@ import {
   Users, User, HeadphonesIcon, Briefcase
 } from 'lucide-react';
 import { PROGRAMME_PHASES, getPhaseForDay, getProgrammeDay, getTaskStatus, getTotalMissions } from '../lib/programmeData';
+import { formatMembership } from '../lib/membership';
 import { useProfile, useMyTasks } from '../services/business/hooks';
 
 /**
@@ -33,7 +34,7 @@ export default function FirstDashboardWelcome({ onDismiss }: { onDismiss: () => 
   let businessName = profile?.businessName || '';
   let sector = displayLabel(profile?.sector);
   let category = displayLabel(profile?.category);
-  let membership = profile?.membershipLevel || '';
+  let membership = profile?.membershipPlanName || profile?.membershipLevel || '';
   let membershipSub = profile?.membershipTier || '';
   let membershipStatus = profile?.membershipStatus || 'Active';
 
@@ -45,7 +46,7 @@ export default function FirstDashboardWelcome({ onDismiss }: { onDismiss: () => 
         businessName = user.businessName || (user.firstName ? `${user.firstName} ${user.lastName || ''}`.trim() : '');
         if (!sector) sector = displayLabel(user.sector);
         if (!category) category = displayLabel(user.category);
-        if (!membership) membership = user.membershipLevel || '';
+        if (!membership) membership = user.membershipPlanName || user.membershipLevel || '';
         if (!membershipSub) membershipSub = user.membershipTier || '';
       } catch {}
     }
@@ -100,7 +101,7 @@ export default function FirstDashboardWelcome({ onDismiss }: { onDismiss: () => 
           <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div className="rounded-xl bg-gray-50 px-3 py-2.5">
               <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Membership</p>
-              <p className="mt-1 truncate text-sm font-bold text-gray-900">{membership} {membershipSub}</p>
+              <p className="mt-1 truncate text-sm font-bold text-gray-900">{formatMembership(membership, membershipSub)}</p>
             </div>
             <div className="rounded-xl bg-gray-50 px-3 py-2.5">
               <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Programme day</p>

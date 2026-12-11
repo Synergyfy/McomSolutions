@@ -19,6 +19,7 @@ import {
   Users,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { formatMembership } from '../../lib/membership';
 import {
   useAccountManager,
   useDelegationQuota,
@@ -613,7 +614,9 @@ export default function StepAssign({
                       : `${quota.remaining ?? 0} of ${quota.freeLimit} free delegated tasks left`}
                   </p>
                   <p className="mt-0.5 text-[10px] font-medium text-emerald-700">
-                    {quota.planName ?? 'Your plan'}
+                    {quota.source === 'MEMBERSHIP'
+                      ? formatMembership(quota.planName, quota.planTier)
+                      : quota.planName ?? 'Your plan'}
                     {!quota.unlimited && formatQuotaDate(quota.periodEnd)
                       ? ` · resets ${formatQuotaDate(quota.periodEnd)}`
                       : ''}

@@ -25,6 +25,7 @@ import { useProfile } from '../services/business/hooks';
 import { useTransactions } from '../services/pricing/hooks';
 import { usePricing, PricingPlan } from '../context/PricingContext';
 import MembershipPaymentModal, { MembershipPaymentPlan } from './payment/MembershipPaymentModal';
+import { formatMembership, formatMembershipTier, toCanonicalMembershipTier } from '../lib/membership';
 import { cn } from '../lib/utils';
 
 const PLAN_THEME: Record<string, { icon: React.ComponentType<{ className?: string }>; color: string; badgeBg: string; border: string; highlight: string }> = {
@@ -177,16 +178,17 @@ export default function DashboardMemberships() {
   }
 
   const currentLevelName = profile?.membershipLevel;
+  const currentPlanName = profile?.membershipPlanName || currentLevelName;
   const isMembershipActive =
-    Boolean(currentLevelName) &&
+    Boolean(currentPlanName) &&
     profile?.membershipStatus === 'active' &&
     (!profile?.membershipExpiresAt || new Date(profile.membershipExpiresAt) > new Date());
 
   const activePlanObject = plans.find(
-    (p) => p.name?.toLowerCase() === (currentLevelName || '').toLowerCase() || p.id === currentLevelName
+    (p) => p.name?.toLowerCase() === (currentPlanName || '').toLowerCase() || p.id === currentPlanName
   );
 
-  const activeTheme = currentLevelName ? (PLAN_THEME[currentLevelName] || DEFAULT_THEME) : DEFAULT_THEME;
+  const activeTheme = currentPlanName ? (PLAN_THEME[currentPlanName] || DEFAULT_THEME) : DEFAULT_THEME;
   const ActiveIcon = activeTheme.icon;
 
   const renewalDate = profile?.membershipExpiresAt
@@ -270,11 +272,13 @@ export default function DashboardMemberships() {
                 </span>
               </div>
               <h3 className="text-2xl sm:text-3xl md:text-4xl font-black tracking-tight truncate">
-                {currentLevelName ? `${currentLevelName} Membership` : 'Trial Access'}
+                {currentPlanName
+                  ? `${formatMembership(currentPlanName, profile?.membershipTier)} Membership`
+                  : 'Trial Access'}
               </h3>
               <p className="text-white/80 text-xs sm:text-sm font-medium mt-0.5">
                 {isMembershipActive
-                  ? `Renews on ${renewalDateStr} · Sub-tier: ${profile?.membershipTier || 'Standard'}`
+                  ? `Renews on ${renewalDateStr}`
                   : 'Select a membership below to activate your storefront and unlock all apps.'}
               </p>
             </div>
@@ -284,7 +288,7 @@ export default function DashboardMemberships() {
             {isMembershipActive && activePlanObject && (
               <button
                 type="button"
-                onClick={() => openPaymentForPlan(activePlanObject, (profile?.membershipTier as any) || 'Standard')}
+                onClick={() => openPaymentForPlan(activePlanObject, toCanonicalMembershipTier(profile?.membershipTier))}
                 className="min-h-[48px] px-5 py-3 rounded-2xl bg-white text-gray-900 font-bold text-xs sm:text-sm hover:bg-gray-100 transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer active:scale-98"
               >
                 <RefreshCw className="w-4 h-4 text-orange-600 shrink-0" />
@@ -402,8 +406,8 @@ export default function DashboardMemberships() {
 
               const isCurrent =
                 isMembershipActive &&
-                (profile?.membershipLevel?.toLowerCase() === plan.name.toLowerCase() ||
-                  profile?.membershipLevel === plan.id);
+                (currentPlanName?.toLowerCase() === plan.name.toLowerCase() ||
+                  currentPlanName === plan.id);
 
               // Find tier row for price resolution
               const tierRow = plan.tiers?.find((t) => t.tier === selectedTier);
@@ -463,7 +467,7 @@ export default function DashboardMemberships() {
                           </h4>
                           {isCurrent && (
                             <span className="px-2 py-0.5 rounded-md bg-green-100 text-green-700 text-[10px] font-extrabold uppercase">
-                              Active
+                              Active · {formatMembershipTier(profile?.membershipTier)}
                             </span>
                           )}
                         </div>

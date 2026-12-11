@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { formatMembership } from '../lib/membership';
 import TaskCountdown from './TaskCountdown';
 import {
   useAccountManager,
@@ -141,6 +142,9 @@ export default function DashboardDelegatedTasks() {
   const platforms = accessRes?.data?.platforms ?? [];
   const { data: quotaRes } = useDelegationQuota();
   const quota = quotaRes?.data as AffiliateDelegationQuota | undefined;
+  const quotaPlanLabel = quota?.source === 'MEMBERSHIP'
+    ? formatMembership(quota.planName, quota.planTier)
+    : quota?.planName ?? 'your plan';
   const { data: managerRes } = useAccountManager();
   const manager = managerRes?.data ?? null;
   const { data: myTasksRes } = useMyTasks();
@@ -326,10 +330,10 @@ export default function DashboardDelegatedTasks() {
           )}
         >
           {quota.unlimited
-            ? `Unlimited free delegated tasks are included with ${quota.planName ?? 'your plan'}.`
+            ? `Unlimited free delegated tasks are included with ${quotaPlanLabel}.`
             : (quota.remaining ?? 0) > 0
-              ? `${quota.remaining} of ${quota.freeLimit} free delegated tasks left on ${quota.planName ?? 'your plan'}.`
-              : `Your ${quota.freeLimit} free delegated task${quota.freeLimit === 1 ? '' : 's'} on ${quota.planName ?? 'your plan'} are used up. Further delegations are charged.`}
+              ? `${quota.remaining} of ${quota.freeLimit} free delegated tasks left on ${quotaPlanLabel}.`
+              : `Your ${quota.freeLimit} free delegated task${quota.freeLimit === 1 ? '' : 's'} on ${quotaPlanLabel} are used up. Further delegations are charged.`}
         </div>
       )}
 

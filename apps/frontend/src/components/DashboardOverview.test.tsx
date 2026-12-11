@@ -47,7 +47,7 @@ describe('DashboardOverview membership badge', () => {
 
     render(<DashboardOverview />);
 
-    expect(screen.getByText('Platinum ProPlus')).toBeInTheDocument();
+    expect(screen.getByText('Platinum Pro+')).toBeInTheDocument();
     expect(screen.queryByText('Bronze Standard')).not.toBeInTheDocument();
   });
 

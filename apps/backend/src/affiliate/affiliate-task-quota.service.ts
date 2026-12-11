@@ -8,6 +8,8 @@ export interface DelegationAllowance {
   source: DelegationQuotaSource;
   planId: string | null;
   planName: string | null;
+  /** Membership variant (raw `MembershipTier`) when source is MEMBERSHIP. */
+  planTier: string | null;
   freeLimit: number;
   unlimited: boolean;
   used: number;
@@ -99,6 +101,7 @@ export class AffiliateTaskQuotaService {
         'MEMBERSHIP',
         plan?.id ?? null,
         plan?.name ?? planName,
+        business.membershipTier ?? null,
         // The purchased variant carries its own allowance. Plan-level values
         // remain a fallback for plans created before per-variant quotas.
         tierConfig?.freeDelegatedTasks ?? plan?.freeDelegatedTasks ?? 0,
@@ -138,6 +141,7 @@ export class AffiliateTaskQuotaService {
         'ACCESS_PASS',
         purchase.accessPlan.id,
         purchase.accessPlan.name,
+        null,
         purchase.accessPlan.freeDelegatedTasks,
         purchase.accessPlan.unlimitedFreeDelegatedTasks,
         businessId,
@@ -194,6 +198,7 @@ export class AffiliateTaskQuotaService {
     source: DelegationQuotaSource,
     planId: string | null,
     planName: string | null,
+    planTier: string | null,
     freeLimit: number,
     unlimited: boolean,
     businessId: string,
@@ -215,6 +220,7 @@ export class AffiliateTaskQuotaService {
         source,
         planId,
         planName,
+        planTier,
         freeLimit: 0,
         unlimited: true,
         used,
@@ -230,6 +236,7 @@ export class AffiliateTaskQuotaService {
       source,
       planId,
       planName,
+      planTier,
       freeLimit,
       unlimited: false,
       used,
@@ -245,6 +252,7 @@ export class AffiliateTaskQuotaService {
       source: 'NONE',
       planId: null,
       planName: null,
+      planTier: null,
       freeLimit: 0,
       unlimited: false,
       used: 0,

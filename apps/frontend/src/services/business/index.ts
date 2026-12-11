@@ -549,6 +549,7 @@ export interface AffiliateDelegationQuota {
   source: 'MEMBERSHIP' | 'ACCESS_PASS' | 'NONE';
   planId: string | null;
   planName: string | null;
+  planTier: string | null;
   freeLimit: number;
   unlimited: boolean;
   used: number;

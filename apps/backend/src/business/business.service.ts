@@ -1006,6 +1006,14 @@ export class BusinessService {
     const grant = this.googleOAuth.verifyEmailGrant(data.grant);
     const email = grant ? grant.email : emailFromBody;
     const defaultMembership = await this.getDefaultMembership();
+    const defaultTierLabel =
+      defaultMembership.membershipTier === MembershipTier.ProPlus
+        ? 'Pro+'
+        : defaultMembership.membershipTier === MembershipTier.Pro
+          ? 'Pro'
+          : defaultMembership.membershipTier === MembershipTier.Free
+            ? 'Free'
+            : 'Standard';
 
     // A tracked affiliate invitation links this registration to the affiliate
     // who introduced the business. It is resolved before any account is
@@ -1206,7 +1214,7 @@ export class BusinessService {
             businessId: newUser.businessProfile.id,
             type: 'membership',
             title: 'Welcome to MCOM Ecosystem!',
-            message: `You have signed up successfully. Your ${defaultMembership.membershipLevel} Membership is now active.`,
+            message: `You have signed up successfully. Your ${defaultMembership.membershipLevel} ${defaultTierLabel} Membership is now active.`,
             read: false,
           },
         ],
