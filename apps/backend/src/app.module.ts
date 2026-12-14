@@ -35,6 +35,7 @@ import { RecurringModule } from './recurring/recurring.module';
 import { PartnerModule } from './partner/partner.module';
 import { GeographyModule } from './geography/geography.module';
 import { AffiliateModule } from './affiliate/affiliate.module';
+import { MeetingsModule } from './meetings/meetings.module';
 import { LocalAffiliateModule } from './local-affiliate/local-affiliate.module';
 import { ExternalProductsModule } from './external-products/external-products.module';
 import { LoggingMiddleware } from './common/middleware/logging.middleware';
@@ -123,6 +124,7 @@ function validateEnv(config: Record<string, unknown>): Record<string, unknown> {
     PartnerModule,
     GeographyModule,
     AffiliateModule,
+    MeetingsModule,
     LocalAffiliateModule,
     ExternalProductsModule,
   ],

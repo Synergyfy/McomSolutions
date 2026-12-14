@@ -316,6 +316,7 @@ export const useNearbyAffiliates = (params?: {
   limit?: number;
   postcode?: string;
   skill?: string;
+  search?: string;
   radiusMiles?: number;
   availableOnly?: string;
 }) => {

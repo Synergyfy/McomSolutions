@@ -528,6 +528,15 @@ export class NearbyAffiliatesQueryDto {
   skill?: string;
 
   @ApiPropertyOptional({
+    example: 'Jane',
+    description: 'Case-insensitive name or email search.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
+
+  @ApiPropertyOptional({
     example: 10,
     description: 'Only return affiliates within this many miles of the business postcode.',
   })

@@ -407,6 +407,7 @@ export class AffiliateDirectoryService {
       limit?: number;
       postcode?: string;
       skill?: string;
+      search?: string;
       radiusMiles?: number;
       availableOnly?: string;
     } = {},
@@ -423,6 +424,7 @@ export class AffiliateDirectoryService {
     const page = Math.max(1, options.page ?? 1);
     const limit = Math.min(50, Math.max(1, options.limit ?? 20));
     const skillQuery = options.skill?.trim().toLowerCase() || '';
+    const searchQuery = options.search?.trim().toLowerCase() || '';
     const postcodeQuery = this.compactPostcode(options.postcode);
 
     const [agents, accountManagers, consultants, directory] = await Promise.all([
@@ -542,6 +544,13 @@ export class AffiliateDirectoryService {
       });
     }
 
+    if (searchQuery) {
+      pool = pool.filter((candidate) => {
+        const haystack = `${candidate.name || ''} ${candidate.email || ''}`.toLowerCase();
+        return haystack.includes(searchQuery);
+      });
+    }
+
     if (postcodeQuery) {
       pool = pool.filter((candidate) =>
         this.compactPostcode(candidate.postcode).startsWith(postcodeQuery),
@@ -636,6 +645,7 @@ export class AffiliateDirectoryService {
       totalPages: Math.ceil(total / limit),
       filters: {
         skill: options.skill ?? null,
+        search: options.search ?? null,
         postcode: options.postcode ?? null,
         radiusMiles: options.radiusMiles ?? null,
       },

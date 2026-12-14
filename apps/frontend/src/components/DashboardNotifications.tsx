@@ -2,11 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   Bell, AlertTriangle, Info, CheckCircle, PackageOpen, Crown,
-  CreditCard, Megaphone, Trash2, CheckCheck, MessageSquare
+  CreditCard, Megaphone, Trash2, CheckCheck, MessageSquare, Calendar
 } from 'lucide-react';
 import { useNotifications, useMarkNotificationsRead, useDeleteNotification } from '../services/notification/hooks';
 
-type NotifType = 'membership' | 'package' | 'update' | 'payment' | 'announcement' | 'chat_message';
+type NotifType = 'membership' | 'package' | 'update' | 'payment' | 'announcement' | 'chat_message' | 'meeting';
 
 interface NotificationItem {
   id: string;
@@ -25,6 +25,7 @@ const typeMeta: Record<string, { icon: any; color: string; bg: string }> = {
   update: { icon: Info, color: 'text-blue-500', bg: 'bg-blue-100' },
   announcement: { icon: Megaphone, color: 'text-purple-500', bg: 'bg-purple-100' },
   chat_message: { icon: MessageSquare, color: 'text-orange-500', bg: 'bg-orange-100' },
+  meeting: { icon: Calendar, color: 'text-blue-600', bg: 'bg-blue-100' },
 };
 
 function formatRelativeTime(dateString: string) {
@@ -82,6 +83,7 @@ export default function DashboardNotifications() {
     { id: 'membership', label: 'Membership' },
     { id: 'package', label: 'Packages' },
     { id: 'payment', label: 'Payments' },
+    { id: 'meeting', label: 'Meetings' },
     { id: 'update', label: 'Platform Updates' },
   ];
 

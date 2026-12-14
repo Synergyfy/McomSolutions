@@ -254,6 +254,7 @@ export const businessApi = {
     limit?: number;
     postcode?: string;
     skill?: string;
+    search?: string;
     radiusMiles?: number;
     availableOnly?: string;
   }) => {

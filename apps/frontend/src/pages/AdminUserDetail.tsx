@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useRef, useState, type ReactNode } from 'react';
 import {
   ArrowLeft,
@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useAdminReferralDetail, useAdminUserFullProfile } from '../services/admin/hooks';
+import AdminUserMeetingsTab from '../components/admin/AdminUserMeetingsTab';
 import type { AdminFullUserProfile, AdminBusinessProgrammeRecord, AdminAffiliateTaskRecord } from '../services/admin/types';
 
 const ROLE_LABELS: Record<string, string> = {
@@ -166,7 +167,21 @@ type TabKey =
   | 'programme'
   | 'affiliate'
   | 'referrals'
+  | 'meetings'
   | 'support';
+
+const VALID_TABS: TabKey[] = [
+  'overview',
+  'account',
+  'profile',
+  'membership',
+  'payments',
+  'programme',
+  'affiliate',
+  'referrals',
+  'meetings',
+  'support',
+];
 
 interface TabItem {
   key: TabKey;
@@ -177,7 +192,11 @@ interface TabItem {
 
 function UserProfileBody({ profile, onBack }: { profile: AdminFullUserProfile; onBack: () => void }) {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<TabKey>('overview');
+  const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab') as TabKey | null;
+  const [activeTab, setActiveTab] = useState<TabKey>(
+    requestedTab && VALID_TABS.includes(requestedTab) ? requestedTab : 'overview',
+  );
   const tabBarRef = useRef<HTMLDivElement>(null);
   const { account, businessProfile, customerProfile, agentProfile, consultantProfile, accountManagerProfile } = profile;
   const role = account.role;
@@ -200,6 +219,9 @@ function UserProfileBody({ profile, onBack }: { profile: AdminFullUserProfile; o
   const showMembershipTab = hasMembershipSummary(profile) || hasSubscriptionData(profile);
   const showProgrammeTab = hasProgrammeData(profile);
   const showSupportTab = hasSupportData(profile);
+  const showMeetingsTab = ['BUSINESS', 'ACCOUNT_MANAGER', 'CONSULTANT'].includes(
+    String(role || '').toUpperCase(),
+  );
   const affiliateVisibility = getAffiliateVisibility(profile);
 
   const tabs: TabItem[] = [
@@ -222,6 +244,9 @@ function UserProfileBody({ profile, onBack }: { profile: AdminFullUserProfile; o
         ]
       : []),
     { key: 'referrals', label: 'Referrals', icon: Users },
+    ...(showMeetingsTab
+      ? [{ key: 'meetings' as TabKey, label: 'Meetings', icon: Calendar }]
+      : []),
     ...(showSupportTab
       ? [{ key: 'support' as TabKey, label: 'Support', icon: LifeBuoy, count: profile.support.tickets.length }]
       : []),
@@ -394,6 +419,12 @@ function UserProfileBody({ profile, onBack }: { profile: AdminFullUserProfile; o
         {activeTab === 'referrals' && (
           <div className="space-y-6">
             <ReferralHistorySection userId={account.id} />
+          </div>
+        )}
+
+        {activeTab === 'meetings' && showMeetingsTab && (
+          <div className="space-y-6">
+            <AdminUserMeetingsTab userId={account.id} />
           </div>
         )}
 

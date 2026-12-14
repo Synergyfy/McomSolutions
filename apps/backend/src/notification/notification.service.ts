@@ -131,9 +131,23 @@ export class NotificationService {
     });
   }
 
-  async createNotification(data: { businessId?: string; userId?: string; type: string; title: string; message: string }) {
+  async createNotification(data: {
+    businessId?: string;
+    userId?: string;
+    type: string;
+    title: string;
+    message: string;
+    data?: Prisma.InputJsonValue;
+  }) {
     return this.prisma.notification.create({
-      data,
+      data: {
+        businessId: data.businessId,
+        userId: data.userId,
+        type: data.type,
+        title: data.title,
+        message: data.message,
+        ...(data.data !== undefined ? { data: data.data } : {}),
+      },
     });
   }
 

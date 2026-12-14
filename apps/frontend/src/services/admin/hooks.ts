@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminApi } from './index'
+import type { AdminMeetingsQuery } from '../meetings'
 import type {
   BusinessUser,
   CustomerUser,
@@ -155,6 +156,24 @@ export const useAdminUserFullProfile = (userId?: string) => {
       adminApi.getUserFullProfile(userId as string),
     enabled: !!userId,
     staleTime: 1000 * 30,
+  })
+}
+
+export const useAdminMeetings = (params?: AdminMeetingsQuery, enabled = true) => {
+  return useQuery({
+    queryKey: ['admin', 'meetings', params],
+    queryFn: () => adminApi.getMeetings(params),
+    enabled,
+    staleTime: 1000 * 15,
+  })
+}
+
+export const useAdminMeeting = (id?: string | null) => {
+  return useQuery({
+    queryKey: ['admin', 'meeting', id],
+    queryFn: () => adminApi.getMeeting(id as string),
+    enabled: !!id,
+    staleTime: 1000 * 15,
   })
 }
 
