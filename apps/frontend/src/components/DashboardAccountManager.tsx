@@ -1,7 +1,8 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Award,
+  Calendar,
   CheckCircle2,
   Flag,
   Loader2,
@@ -27,6 +28,7 @@ import {
 } from '../services/business/hooks';
 import type { NearbyAffiliate } from '../services/business';
 import { chatApi } from '../services/chat';
+import ScheduleMeetingModal, { type MeetingPreset } from './meetings/ScheduleMeetingModal';
 
 const ROLE_LABELS: Record<string, string> = {
   AGENT: 'Affiliate Agent',
@@ -53,8 +55,17 @@ function Stat({ label, value }: { label: string; value: string | number }) {
 export default function DashboardAccountManager() {
   const navigate = useNavigate();
   const { data: managerRes, isLoading: managerLoading } = useAccountManager();
-  const [roleFilter, setRoleFilter] = useState('');  const { data: nearbyRes, isLoading: nearbyLoading } = useNearbyAffiliates({
+  const [roleFilter, setRoleFilter] = useState('');
+  const [affiliateSearchInput, setAffiliateSearchInput] = useState('');
+  const [affiliateSearch, setAffiliateSearch] = useState('');
+  const [meetingPreset, setMeetingPreset] = useState<MeetingPreset | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setAffiliateSearch(affiliateSearchInput.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [affiliateSearchInput]);
+  const { data: nearbyRes, isLoading: nearbyLoading } = useNearbyAffiliates({
     role: roleFilter || undefined,
+    search: affiliateSearch || undefined,
     limit: 12,
   });
   const { data: accessRes } = usePlatformAccess();
@@ -207,8 +218,22 @@ export default function DashboardAccountManager() {
 
             <div className="flex flex-wrap gap-2">
               <button
-                onClick={() => openChat(manager.userId)}
+                type="button"
+                onClick={() =>
+                  setMeetingPreset({
+                    counterpartyType: 'ACCOUNT_MANAGER',
+                    counterpartyUserId: manager.userId,
+                    name: manager.name,
+                    email: manager.email,
+                  })
+                }
                 className="inline-flex items-center gap-2 rounded-xl bg-brand-blue px-4 py-2.5 text-xs font-bold text-white hover:bg-brand-dark transition-colors"
+              >
+                <Calendar className="w-4 h-4" /> Schedule meeting
+              </button>
+              <button
+                onClick={() => openChat(manager.userId)}
+                className="inline-flex items-center gap-2 rounded-xl border border-gray-200 px-4 py-2.5 text-xs font-bold text-gray-700 hover:bg-gray-50 transition-colors"
               >
                 <MessageSquare className="w-4 h-4" /> Message
               </button>
@@ -281,30 +306,44 @@ export default function DashboardAccountManager() {
       )}
 
       <div className="rounded-3xl border border-gray-100 bg-white p-6 shadow-sm">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h2 className="text-base font-black text-gray-900 flex items-center gap-2">
               <Users className="w-5 h-5 text-brand-blue" /> Affiliates near you
             </h2>
             <p className="text-xs text-gray-500 font-medium">
-              Ranked by postcode proximity, reputation score and completed-task experience.
+              Search consultants by name or email, or browse nearby affiliates ranked by proximity and
+              reputation.
             </p>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            {ROLE_FILTERS.map((filter) => (
-              <button
-                key={filter.value}
-                onClick={() => setRoleFilter(filter.value)}
-                className={cn(
-                  'rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors',
-                  roleFilter === filter.value
-                    ? 'bg-brand-blue text-white'
-                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200',
-                )}
-              >
-                {filter.label}
-              </button>
-            ))}
+          <div className="flex flex-col items-stretch sm:items-end gap-2">
+            <div className="flex flex-wrap gap-1.5 sm:justify-end">
+              {ROLE_FILTERS.map((filter) => (
+                <button
+                  key={filter.value}
+                  type="button"
+                  onClick={() => setRoleFilter(filter.value)}
+                  className={cn(
+                    'rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors',
+                    roleFilter === filter.value
+                      ? 'bg-brand-blue text-white'
+                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200',
+                  )}
+                >
+                  {filter.label}
+                </button>
+              ))}
+            </div>
+            <div className="relative w-full sm:w-64">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              <input
+                value={affiliateSearchInput}
+                onChange={(event) => setAffiliateSearchInput(event.target.value)}
+                placeholder="Search name or email..."
+                aria-label="Search affiliates by name or email"
+                className="w-full rounded-xl border border-gray-200 bg-gray-50 pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-blue/20 focus:bg-white"
+              />
+            </div>
           </div>
         </div>
 
@@ -346,7 +385,7 @@ export default function DashboardAccountManager() {
                     Score {Math.round(affiliate.proximity.score)}
                   </span>
                 </div>
-                <div className="mt-4 flex gap-2">
+                <div className="mt-4 flex flex-wrap gap-2">
                   <button
                     onClick={() => openChat(affiliate.userId)}
                     className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 px-2 py-2 text-[11px] font-bold text-gray-700 hover:bg-gray-50"
@@ -359,6 +398,22 @@ export default function DashboardAccountManager() {
                   >
                     <Send className="w-3.5 h-3.5" /> Delegate
                   </button>
+                  {affiliate.role === 'CONSULTANT' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setMeetingPreset({
+                          counterpartyType: 'CONSULTANT',
+                          counterpartyUserId: affiliate.userId,
+                          name: affiliate.name,
+                          email: affiliate.email,
+                        })
+                      }
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-brand-blue/30 bg-blue-50 px-2 py-2 text-[11px] font-bold text-brand-blue hover:bg-blue-100"
+                    >
+                      <Calendar className="w-3.5 h-3.5" /> Meeting
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -426,6 +481,17 @@ export default function DashboardAccountManager() {
           />
         </Modal>
       )}
+
+      <ScheduleMeetingModal
+        open={Boolean(meetingPreset)}
+        preset={meetingPreset}
+        onClose={() => setMeetingPreset(null)}
+        onCreated={(meeting) => {
+          setFeedback(
+            `Meeting invitation "${meeting.title}" sent${meetingPreset?.name ? ` to ${meetingPreset.name}` : ''}. Manage it from the Meetings page.`,
+          );
+        }}
+      />
 
       {/* Delegate modal */}
       {delegateFor && (

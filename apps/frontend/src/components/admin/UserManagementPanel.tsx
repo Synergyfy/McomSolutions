@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { Search, Plus, X, Eye, Trash2, Edit3, Building2, UserCircle, Briefcase, Users, Mail, Phone, Shield, ShieldCheck, CheckCircle2, AlertTriangle, Loader2, RotateCcw, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Search, Plus, X, Eye, Trash2, Edit3, Building2, UserCircle, Briefcase, Users, Mail, Phone, Shield, ShieldCheck, CheckCircle2, AlertTriangle, Loader2, RotateCcw, ChevronLeft, ChevronRight, Calendar } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import WhitelabelAccessModal from './WhitelabelAccessModal';
 import {
@@ -134,6 +134,7 @@ export default function UserManagementPanel() {
   };
 
   const openUser = (userId: string) => navigate(`/admin/users/${userId}`);
+  const openMeetings = (userId: string) => navigate(`/admin/users/${userId}?tab=meetings`);
 
   const renderTable = () => {
     if (isLoading) {
@@ -144,11 +145,11 @@ export default function UserManagementPanel() {
       );
     }
     switch (userTab) {
-      case 'businesses': return <BusinessTable data={businesses} onView={openUser} onEdit={setEditing} onDelete={(id: string) => deleteBiz.mutate(id)} onAdd={() => setShowAdd(true)} onWhitelabel={(b: any) => setWhitelabelBusiness({ id: b.id, name: b.name })} />;
+      case 'businesses': return <BusinessTable data={businesses} onView={openUser} onMeetings={openMeetings} onEdit={setEditing} onDelete={(id: string) => deleteBiz.mutate(id)} onAdd={() => setShowAdd(true)} onWhitelabel={(b: any) => setWhitelabelBusiness({ id: b.id, name: b.name })} />;
       case 'customers': return <CustomerTable data={customers} onView={openUser} onEdit={setEditing} onDelete={(id: string) => deleteCust.mutate(id)} onAdd={() => setShowAdd(true)} />;
       case 'agents': return <AgentTable data={agents} onView={openUser} onEdit={setEditing} onDelete={(id: string) => deleteAgt.mutate(id)} onAdd={() => setShowAdd(true)} />;
-      case 'consultants': return <ConsultantTable data={consultants} onView={openUser} onEdit={setEditing} onDelete={(id: string) => deleteCons.mutate(id)} onAdd={() => setShowAdd(true)} />;
-      case 'account-managers': return <AccountManagerTable data={accountManagers} onView={openUser} onEdit={setEditing} onDelete={(id: string) => deleteAM.mutate(id)} onAdd={() => setShowAdd(true)} />;
+      case 'consultants': return <ConsultantTable data={consultants} onView={openUser} onMeetings={openMeetings} onEdit={setEditing} onDelete={(id: string) => deleteCons.mutate(id)} onAdd={() => setShowAdd(true)} />;
+      case 'account-managers': return <AccountManagerTable data={accountManagers} onView={openUser} onMeetings={openMeetings} onEdit={setEditing} onDelete={(id: string) => deleteAM.mutate(id)} onAdd={() => setShowAdd(true)} />;
       case 'deleted': return <DeletedUsersTable data={deletedUsers} onRestore={(id: string) => restoreUser.mutate(id)} isRestoring={restoreUser.isPending} />;
     }
   };
@@ -284,7 +285,7 @@ function PaginationBar({
 
 // ── Sub-components (BusinessTable, CustomerTable, etc.) ──
 
-function BusinessTable({ data, onView, onEdit, onDelete, onAdd, onWhitelabel }: any) {
+function BusinessTable({ data, onView, onMeetings, onEdit, onDelete, onAdd, onWhitelabel }: any) {
   return (
     <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
       <div className="overflow-x-auto">
@@ -309,6 +310,9 @@ function BusinessTable({ data, onView, onEdit, onDelete, onAdd, onWhitelabel }: 
                 <td className="px-6 py-4"><div className="flex justify-center gap-2">
                   <button onClick={(e) => { e.stopPropagation(); onView(b.userId); }} className="flex items-center gap-1.5 px-2.5 py-2 bg-brand-blue/10 text-brand-blue rounded-lg hover:bg-brand-blue/20 transition-all text-[10px] font-bold" aria-label="View full profile" title="View full profile">
                     <Eye className="w-3.5 h-3.5" /> View
+                  </button>
+                  <button onClick={(e) => { e.stopPropagation(); onMeetings?.(b.userId); }} className="flex items-center gap-1.5 px-2.5 py-2 bg-purple-50 text-purple-700 rounded-lg hover:bg-purple-100 transition-all text-[10px] font-bold" aria-label="View meeting schedule" title="View meeting schedule">
+                    <Calendar className="w-3.5 h-3.5" /> Meetings
                   </button>
                   <button onClick={(e) => { e.stopPropagation(); onWhitelabel?.(b); }} className="flex items-center gap-1.5 px-2.5 py-2 bg-emerald-50 text-emerald-700 rounded-lg hover:bg-emerald-100 transition-all text-[10px] font-bold" aria-label="Give white-label access" title="Give white-label access">
                     <ShieldCheck className="w-3.5 h-3.5" /> Give Access
@@ -400,7 +404,7 @@ function AgentTable({ data, onView, onEdit, onDelete }: any) {
   );
 }
 
-function ConsultantTable({ data, onView, onEdit, onDelete }: any) {
+function ConsultantTable({ data, onView, onMeetings, onEdit, onDelete }: any) {
   return (
     <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
       <div className="overflow-x-auto">
@@ -424,6 +428,9 @@ function ConsultantTable({ data, onView, onEdit, onDelete }: any) {
                   <button onClick={(e) => { e.stopPropagation(); onView(c.userId); }} className="flex items-center gap-1.5 px-2.5 py-2 bg-brand-blue/10 text-brand-blue rounded-lg hover:bg-brand-blue/20 transition-all text-[10px] font-bold" aria-label="View full profile" title="View full profile">
                     <Eye className="w-3.5 h-3.5" /> View
                   </button>
+                  <button onClick={(e) => { e.stopPropagation(); onMeetings?.(c.userId); }} className="flex items-center gap-1.5 px-2.5 py-2 bg-purple-50 text-purple-700 rounded-lg hover:bg-purple-100 transition-all text-[10px] font-bold" aria-label="View meeting schedule" title="View meeting schedule">
+                    <Calendar className="w-3.5 h-3.5" /> Meetings
+                  </button>
                   <button onClick={(e) => { e.stopPropagation(); onEdit(c); }} className="p-2 bg-gray-50 rounded-lg hover:bg-blue-50 hover:text-brand-blue transition-all"><Edit3 className="w-3.5 h-3.5" /></button>
                   <button onClick={(e) => { e.stopPropagation(); onDelete(c.id); }} className="p-2 bg-gray-50 rounded-lg hover:bg-red-50 hover:text-red-500 transition-all"><Trash2 className="w-3.5 h-3.5" /></button>
                 </div></td>
@@ -437,7 +444,7 @@ function ConsultantTable({ data, onView, onEdit, onDelete }: any) {
   );
 }
 
-function AccountManagerTable({ data, onView, onEdit, onDelete }: any) {
+function AccountManagerTable({ data, onView, onMeetings, onEdit, onDelete }: any) {
   return (
     <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
       <div className="overflow-x-auto">
@@ -460,6 +467,9 @@ function AccountManagerTable({ data, onView, onEdit, onDelete }: any) {
                 <td className="px-6 py-4"><div className="flex justify-center gap-2">
                   <button onClick={(e) => { e.stopPropagation(); onView(a.userId); }} className="flex items-center gap-1.5 px-2.5 py-2 bg-brand-blue/10 text-brand-blue rounded-lg hover:bg-brand-blue/20 transition-all text-[10px] font-bold" aria-label="View full profile" title="View full profile">
                     <Eye className="w-3.5 h-3.5" /> View
+                  </button>
+                  <button onClick={(e) => { e.stopPropagation(); onMeetings?.(a.userId); }} className="flex items-center gap-1.5 px-2.5 py-2 bg-purple-50 text-purple-700 rounded-lg hover:bg-purple-100 transition-all text-[10px] font-bold" aria-label="View meeting schedule" title="View meeting schedule">
+                    <Calendar className="w-3.5 h-3.5" /> Meetings
                   </button>
                   <button onClick={(e) => { e.stopPropagation(); onEdit(a); }} className="p-2 bg-gray-50 rounded-lg hover:bg-blue-50 hover:text-brand-blue transition-all"><Edit3 className="w-3.5 h-3.5" /></button>
                   <button onClick={(e) => { e.stopPropagation(); onDelete(a.id); }} className="p-2 bg-gray-50 rounded-lg hover:bg-red-50 hover:text-red-500 transition-all"><Trash2 className="w-3.5 h-3.5" /></button>

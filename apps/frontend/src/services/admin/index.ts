@@ -1,4 +1,5 @@
 import { apiClient } from '../api'
+import type { AdminMeetingsQuery, Meeting, MeetingsListResponse } from '../meetings'
 import type {
   DashboardStats,
   BusinessUser,
@@ -235,6 +236,17 @@ export const adminApi = {
   getUserFullProfile: async (userId: string) => {
     const res = await apiClient.get(`/admin/users/${userId}/profile`)
     return res.data as ApiResponse<AdminFullUserProfile>
+  },
+
+  // ─── Meetings ────────────────────────────────────────
+  getMeetings: async (params?: AdminMeetingsQuery) => {
+    const res = await apiClient.get('/admin/meetings', { params })
+    return res.data as MeetingsListResponse
+  },
+
+  getMeeting: async (id: string) => {
+    const res = await apiClient.get(`/admin/meetings/${id}`)
+    return res.data as Meeting
   },
 
   // ─── Membership Plans ────────────────────────────────

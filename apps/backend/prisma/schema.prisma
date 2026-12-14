@@ -104,6 +104,9 @@ model User {
   affiliateTaskEvents             AffiliateTaskEvent[]       @relation("AffiliateTaskEventActor")
   // ── Local Affiliate (consumer affiliate programme) ──
   localAffiliateProfile           LocalAffiliateProfile?
+  // ── Cross-platform meeting scheduling ──
+  meetingsCreated                 Meeting[]                  @relation("MeetingCreator")
+  meetingParticipations           MeetingParticipant[]       @relation("MeetingParticipant")
 
   @@index([deletedAt])
   @@index([role])
@@ -202,6 +205,7 @@ model BusinessProfile {
   affiliateServiceRequests      AffiliateServiceRequest[]
   affiliateRatings              AffiliateRating[]
   affiliateReports              AffiliateReport[]
+  meetings                      Meeting[]
   createdAt                     DateTime                            @default(now())
   updatedAt                     DateTime                            @updatedAt
   deletedAt                     DateTime?                           @map("deleted_at")
@@ -4526,4 +4530,161 @@ model GlDailyRollup {
   @@unique([date, platformId, intent, currency])
   @@index([date])
   @@map("gl_daily_rollups")
+}
+
+// ─── Cross-platform meeting scheduling ──────────────────────────────────────
+// CHS is the single source of truth for meetings between businesses, account
+// managers and consultants (247GBS proxies here through internal endpoints).
+// Meetings are link-only (Google Meet / Zoho / Teams URLs); no video provider
+// integration is performed here.
+
+enum MeetingType {
+  BUSINESS_ACCOUNT_MANAGER
+  BUSINESS_CONSULTANT
+  ACCOUNT_MANAGER_CONSULTANT
+}
+
+enum MeetingStatus {
+  PENDING
+  ACCEPTED
+  RESCHEDULE_PENDING
+  COMPLETED
+  CANCELLED
+  REJECTED
+}
+
+enum MeetingParticipantRole {
+  BUSINESS_OWNER
+  ACCOUNT_MANAGER
+  CONSULTANT
+}
+
+enum MeetingRescheduleStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  SUPERSEDED
+}
+
+enum MeetingBusyHoldStatus {
+  ACTIVE
+  RELEASED
+}
+
+enum MeetingBusyHoldSource {
+  MEETING
+  RESCHEDULE_PROPOSAL
+}
+
+enum MeetingEventType {
+  CREATED
+  UPDATED
+  ACCEPTED
+  REJECTED
+  RESCHEDULE_PROPOSED
+  RESCHEDULE_ACCEPTED
+  RESCHEDULE_REJECTED
+  RESCHEDULE_SUPERSEDED
+  CANCELLED
+  COMPLETED
+}
+
+model Meeting {
+  id                  String                      @id @default(uuid())
+  type                MeetingType
+  businessId          String?
+  business            BusinessProfile?            @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  title               String
+  description         String?
+  meetingUrl          String?
+  startAt             DateTime
+  endAt               DateTime
+  timezone            String                      @default("Europe/London")
+  reserveSlot         Boolean                     @default(false)
+  status              MeetingStatus               @default(PENDING)
+  createdByUserId     String
+  createdBy           User                        @relation("MeetingCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  acceptedAt          DateTime?
+  rejectedAt          DateTime?
+  rejectionReason     String?
+  cancelledAt         DateTime?
+  cancelledByUserId   String?
+  cancellationReason  String?
+  completedAt         DateTime?
+  completedByUserId   String?
+  externalRef         String?                     @unique
+  participants        MeetingParticipant[]
+  rescheduleProposals MeetingRescheduleProposal[]
+  busyHolds           MeetingBusyHold[]
+  events              MeetingEvent[]
+  createdAt           DateTime                    @default(now())
+  updatedAt           DateTime                    @updatedAt
+
+  @@index([businessId, startAt])
+  @@index([status, startAt])
+  @@index([createdByUserId])
+}
+
+model MeetingParticipant {
+  id        String                 @id @default(uuid())
+  meetingId String
+  meeting   Meeting                @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User                   @relation("MeetingParticipant", fields: [userId], references: [id], onDelete: Restrict)
+  role      MeetingParticipantRole
+  createdAt DateTime               @default(now())
+
+  @@unique([meetingId, userId])
+  @@index([userId, meetingId])
+}
+
+model MeetingRescheduleProposal {
+  id                 String                  @id @default(uuid())
+  meetingId          String
+  meeting            Meeting                 @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  proposedByUserId   String
+  proposedStartAt    DateTime
+  proposedEndAt      DateTime
+  proposedMeetingUrl String?
+  reason             String?
+  reserveSlot        Boolean                 @default(false)
+  previousStatus     MeetingStatus
+  status             MeetingRescheduleStatus @default(PENDING)
+  respondedByUserId  String?
+  responseReason     String?
+  respondedAt        DateTime?
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
+  @@index([meetingId, status])
+}
+
+model MeetingBusyHold {
+  id                   String                @id @default(uuid())
+  meetingId            String
+  meeting              Meeting               @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  userId               String
+  startAt              DateTime
+  endAt                DateTime
+  status               MeetingBusyHoldStatus @default(ACTIVE)
+  source               MeetingBusyHoldSource @default(MEETING)
+  rescheduleProposalId String?
+  releasedAt           DateTime?
+  createdAt            DateTime              @default(now())
+
+  @@index([userId, status, startAt, endAt])
+  @@index([meetingId, status])
+}
+
+model MeetingEvent {
+  id          String           @id @default(uuid())
+  meetingId   String
+  meeting     Meeting          @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  type        MeetingEventType
+  actorUserId String
+  reason      String?
+  metadata    Json?
+  createdAt   DateTime         @default(now())
+
+  @@index([meetingId, createdAt])
 }
