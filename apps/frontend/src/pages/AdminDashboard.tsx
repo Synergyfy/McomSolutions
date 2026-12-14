@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { useNavigate, useLocation, useMatch } from 'react-router-dom';
 import AdminLayout, { AdminTab } from '../components/AdminLayout';
 import OverviewPanel from '../components/admin/OverviewPanel';
@@ -287,27 +288,32 @@ export default function AdminDashboard() {
 
   return (
     <AdminLayout activeTab={activeTab} onTabChange={handleTabChange} title={title} subtitle={subtitle}>
-      {isUserDetail ? (
-        <AdminUserDetail userId={userDetailMatch!.params.userId as string} />
-      ) : isAdminTaskComposer ? (
-        <AdminTaskComposer />
-      ) : isCampaignEditor ? (
-        <AdminCampaignEditor />
-      ) : isOfferEditor ? (
-        <AdminOfferEditor offerId={offerEditMatch?.params.id} />
-      ) : isRewardOfferEditor ? (
-        <AdminRedemptionOfferEditor offerId={rewardOfferEditMatch?.params.id} />
-      ) : isExternalProductEditor ? (
-        <AdminExternalProductEditor productId={externalProductEditMatch?.params.id} />
-      ) : isMembershipEditor ? (
-        <AdminMembershipEditor />
-      ) : isAccessEditor ? (
-        <AdminAccessEditor />
-      ) : isCouponEditor ? (
-        <AdminCouponEditor />
-      ) : (
-        renderPanel()
-      )}
+      {/* Key the routed content, not the layout: switching pages must remount
+          the panel (to avoid stale nested views) but keep the sidebar/header
+          mounted so the nav doesn't jump back to the top. */}
+      <Fragment key={location.pathname}>
+        {isUserDetail ? (
+          <AdminUserDetail userId={userDetailMatch!.params.userId as string} />
+        ) : isAdminTaskComposer ? (
+          <AdminTaskComposer />
+        ) : isCampaignEditor ? (
+          <AdminCampaignEditor />
+        ) : isOfferEditor ? (
+          <AdminOfferEditor offerId={offerEditMatch?.params.id} />
+        ) : isRewardOfferEditor ? (
+          <AdminRedemptionOfferEditor offerId={rewardOfferEditMatch?.params.id} />
+        ) : isExternalProductEditor ? (
+          <AdminExternalProductEditor productId={externalProductEditMatch?.params.id} />
+        ) : isMembershipEditor ? (
+          <AdminMembershipEditor />
+        ) : isAccessEditor ? (
+          <AdminAccessEditor />
+        ) : isCouponEditor ? (
+          <AdminCouponEditor />
+        ) : (
+          renderPanel()
+        )}
+      </Fragment>
     </AdminLayout>
   );
 }

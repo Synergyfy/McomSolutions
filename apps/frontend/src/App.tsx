@@ -193,7 +193,7 @@ function AnimatedRoutes() {
             element={
               <ProtectedAdminRoute>
                 <PageWrapper>
-                  <AdminDashboard key={location.pathname} />
+                  <AdminDashboard />
                 </PageWrapper>
               </ProtectedAdminRoute>
             } 
