@@ -17,6 +17,7 @@ export type AdminTab =
   'dashboard' | 'users'
   | 'memberships' | 'access' | 'subscriptions' | 'coupons' | 'dashboard-access'
   | 'platform-access'
+  | 'external-products'
   | 'registration-flow' | 'business-profile'
   | 'payments' | 'billing'
   | 'analytics' | 'reports'
@@ -82,6 +83,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: 'Platforms',
     items: [
       { tab: 'platform-access', icon: Rocket, label: 'Platforms' },
+      { tab: 'external-products', icon: AppWindow, label: 'External Products' },
     ],
   },
   {

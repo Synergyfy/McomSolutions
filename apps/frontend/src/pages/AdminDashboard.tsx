@@ -28,6 +28,9 @@ import AccessPlansPanel from '../components/admin/AccessPlansPanel';
 import AdminCouponEditor from './AdminCouponEditor';
 import AdminOfferEditor from './AdminOfferEditor';
 import AdminRedemptionOfferEditor from './AdminRedemptionOfferEditor';
+import AdminExternalProductEditor from './AdminExternalProductEditor';
+import AdminCampaignEditor from './AdminCampaignEditor';
+import ExternalProductsPanel from '../components/admin/ExternalProductsPanel';
 import DashboardAccessPanel from '../components/admin/DashboardAccessPanel';
 import AffiliateTaskAdminPanel from '../components/admin/AffiliateTaskAdminPanel';
 import AdminTaskComposer from '../components/admin/task-composer/AdminTaskComposer';
@@ -44,6 +47,7 @@ const ADMIN_TABS: AdminTab[] = [
   'memberships', 'access', 'subscriptions',
   'coupons', 'dashboard-access',
   'platform-access',
+  'external-products',
   'registration-flow', 'business-profile',
   'payments', 'billing',
   'analytics', 'reports',
@@ -100,6 +104,10 @@ export default function AdminDashboard() {
   const isOfferEditor = !!(offerNewMatch || offerEditMatch);
   const offerEditorTitle = offerNewMatch ? 'New Offer' : 'Edit Offer';
 
+  // Full-page campaign composer: /admin/affiliate-offers/campaigns/new
+  const campaignNewMatch = useMatch('/admin/affiliate-offers/campaigns/new');
+  const isCampaignEditor = !!campaignNewMatch;
+
   // Full-page reward-offer editor: /admin/affiliate-rewards/new and /admin/affiliate-rewards/:id/edit
   const rewardOfferNewMatch = useMatch('/admin/affiliate-rewards/new');
   const rewardOfferEditMatch = useMatch('/admin/affiliate-rewards/:id/edit');
@@ -107,6 +115,14 @@ export default function AdminDashboard() {
   const rewardOfferEditorTitle = rewardOfferNewMatch
     ? 'New Reward Offer'
     : 'Edit Reward Offer';
+
+  // Full-page external product editor: /admin/external-products/new and /:id/edit
+  const externalProductNewMatch = useMatch('/admin/external-products/new');
+  const externalProductEditMatch = useMatch('/admin/external-products/:id/edit');
+  const isExternalProductEditor = !!(externalProductNewMatch || externalProductEditMatch);
+  const externalProductEditorTitle = externalProductNewMatch
+    ? 'New External Product'
+    : 'Edit External Product';
 
   const handleTabChange = (tab: AdminTab) => {
     navigate(tab === 'dashboard' ? '/admin' : `/admin/${tab}`);
@@ -150,6 +166,7 @@ export default function AdminDashboard() {
       'affiliate-offers': { title: 'Offers & Campaigns', subtitle: 'External offers created from a copied link, affiliate tracking and campaign caps' },
       'affiliate-rewards': { title: 'Rewards & Redemptions', subtitle: 'Link-click rules, conversions, reward offers and points redemptions' },
       'affiliate-reconciliation': { title: 'Affiliate Reconciliation', subtitle: 'Unmatched conversions, duplicates, budget issues and negative balances' },
+      'external-products': { title: 'External Products', subtitle: 'Partner products shown on the business dashboard, gated by membership variant' },
     };
     return map[tab] || { title: tab, subtitle: '' };
   };
@@ -161,30 +178,38 @@ export default function AdminDashboard() {
       ? 'New Affiliate Task'
       : isOfferEditor
         ? offerEditorTitle
-        : isRewardOfferEditor
-          ? rewardOfferEditorTitle
-          : isMembershipEditor
-            ? editorTitle
-            : isAccessEditor
-              ? accessEditorTitle
-              : isCouponEditor
-                ? couponEditorTitle
-                : tabInfo.title;
+        : isCampaignEditor
+          ? 'New Campaign'
+          : isRewardOfferEditor
+            ? rewardOfferEditorTitle
+          : isExternalProductEditor
+            ? externalProductEditorTitle
+            : isMembershipEditor
+              ? editorTitle
+              : isAccessEditor
+                ? accessEditorTitle
+                : isCouponEditor
+                  ? couponEditorTitle
+                  : tabInfo.title;
   const subtitle = isUserDetail
     ? 'Complete account, membership, subscription, programme and payment history'
     : isAdminTaskComposer
       ? 'Create a delegated task on behalf of a business — brief, dispatch and price it in one flow'
       : isOfferEditor
         ? 'Offer details, image, description, destination link and affiliate reward'
-        : isRewardOfferEditor
-          ? 'What the affiliate gets, how it is fulfilled, and who can claim it'
-          : isMembershipEditor
-            ? 'Step-by-step setup — tiers, splits, features, limits and bundles'
-            : isAccessEditor
-              ? 'One-time pass — price, fixed duration, platform plans and variants'
-              : isCouponEditor
-                ? 'Discount, membership/access scope, validity and redemption limits'
-                : tabInfo.subtitle;
+        : isCampaignEditor
+          ? 'Group offers with shared dates, caps and a default reward rule'
+          : isRewardOfferEditor
+            ? 'What the affiliate gets, how it is fulfilled, and who can claim it'
+          : isExternalProductEditor
+            ? 'Details, logo, how-to-use steps and the membership variants that can see it'
+            : isMembershipEditor
+              ? 'Step-by-step setup — tiers, splits, features, limits and bundles'
+              : isAccessEditor
+                ? 'One-time pass — price, fixed duration, platform plans and variants'
+                : isCouponEditor
+                  ? 'Discount, membership/access scope, validity and redemption limits'
+                  : tabInfo.subtitle;
 
   const renderPanel = () => {
     switch (activeTab) {
@@ -204,6 +229,8 @@ export default function AdminDashboard() {
         return <DashboardAccessPanel />;
       case 'platform-access':
         return <PlatformPanel />;
+      case 'external-products':
+        return <ExternalProductsPanel />;
       case 'registration-flow':
       case 'business-profile':
         return <ConfigPanel />;
@@ -264,10 +291,14 @@ export default function AdminDashboard() {
         <AdminUserDetail userId={userDetailMatch!.params.userId as string} />
       ) : isAdminTaskComposer ? (
         <AdminTaskComposer />
+      ) : isCampaignEditor ? (
+        <AdminCampaignEditor />
       ) : isOfferEditor ? (
         <AdminOfferEditor offerId={offerEditMatch?.params.id} />
       ) : isRewardOfferEditor ? (
         <AdminRedemptionOfferEditor offerId={rewardOfferEditMatch?.params.id} />
+      ) : isExternalProductEditor ? (
+        <AdminExternalProductEditor productId={externalProductEditMatch?.params.id} />
       ) : isMembershipEditor ? (
         <AdminMembershipEditor />
       ) : isAccessEditor ? (

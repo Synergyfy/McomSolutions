@@ -41,7 +41,7 @@ import { useOnboardingWizard } from '../../hooks/useOnboardingWizard';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import GoogleMapSection from '../../components/GoogleMapSection';
 import WizardProgressBar from '../../components/WizardProgressBar';
-import ImageCropModal from '../../components/ImageCropModal';
+import ImageCropModal, { dataUrlToFile } from '../../components/ImageCropModal';
 import ChsLogoPattern from '../../components/ChsLogoPattern';
 import LegalConsentDialog from '../../components/onboarding/LegalConsentDialog';
 import FieldRequirementHint from '../../components/onboarding/FieldRequirementHint';
@@ -605,6 +605,8 @@ function BusinessOnboardingInner() {
   const exteriorInputRef = useRef<HTMLInputElement>(null);
   const gridInputRef = useRef<HTMLInputElement>(null);
   const replaceIndexRef = useRef<number>(-1);
+  const pendingExteriorFileRef = useRef<File | null>(null);
+  const pendingGridFileRef = useRef<File | null>(null);
   // Guards against the auto-submit effect and the manual button racing to
   // verify the same single-use OTP (the second call would report "expired").
   const otpVerifyInFlightRef = useRef(false);
@@ -635,12 +637,24 @@ function BusinessOnboardingInner() {
   const handleExteriorChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      setExteriorFile(file);
+      const fileError = getBusinessImageError(file);
+      if (fileError) {
+        setSubmitError(fileError);
+        e.target.value = '';
+        return;
+      }
+      setSubmitError(null);
+      pendingExteriorFileRef.current = file;
       const reader = new FileReader();
       reader.onloadend = () => {
-        setExteriorImage(reader.result as string);
+        setCropModalSrc(reader.result as string);
+        setCropModalAspect(16 / 9);
+        setCropModalTitle('Crop Exterior Image');
+        setCropModalTarget('exterior');
+        setCropModalOpen(true);
       };
       reader.readAsDataURL(file);
+      e.target.value = '';
     }
   };
 
@@ -653,27 +667,43 @@ function BusinessOnboardingInner() {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    const fileError = getBusinessImageError(file);
+    if (fileError) {
+      setSubmitError(fileError);
+      e.target.value = '';
+      return;
+    }
+    setSubmitError(null);
+    pendingGridFileRef.current = file;
     const reader = new FileReader();
     reader.onloadend = () => {
-      const dataUrl = reader.result as string;
-      if (replaceIndexRef.current === -1) {
-        setGridImages(prev => [...prev, dataUrl]);
-        setGridFiles(prev => [...prev, file]);
-      } else {
-        const idx = replaceIndexRef.current;
-        setGridImages(prev => {
-          const next = [...prev];
-          next[idx] = dataUrl;
-          return next;
-        });
-        setGridFiles(prev => {
-          const next = [...prev];
-          next[idx] = file;
-          return next;
-        });
-      }
+      setCropModalSrc(reader.result as string);
+      setCropModalAspect(1);
+      setCropModalTitle('Crop Gallery Image');
+      setCropModalTarget('grid');
+      setCropModalOpen(true);
     };
     reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const applyGridImage = (dataUrl: string, file: File) => {
+    if (replaceIndexRef.current === -1) {
+      setGridImages(prev => [...prev, dataUrl]);
+      setGridFiles(prev => [...prev, file]);
+      return;
+    }
+    const idx = replaceIndexRef.current;
+    setGridImages(prev => {
+      const next = [...prev];
+      next[idx] = dataUrl;
+      return next;
+    });
+    setGridFiles(prev => {
+      const next = [...prev];
+      next[idx] = file;
+      return next;
+    });
   };
   const router = useRouter();
   const logout = useLogout();
@@ -1891,7 +1921,7 @@ function BusinessOnboardingInner() {
   const [cropModalSrc, setCropModalSrc] = useState('');
   const [cropModalAspect, setCropModalAspect] = useState(1);
   const [cropModalTitle, setCropModalTitle] = useState('Crop Image');
-  const [cropModalTarget, setCropModalTarget] = useState<'logo' | 'cover'>('logo');
+  const [cropModalTarget, setCropModalTarget] = useState<'logo' | 'cover' | 'exterior' | 'grid'>('logo');
   const [selectedBorough, setSelectedBorough] = useState<string>('Camden Borough');
   const [boroughSearchQuery, setBoroughSearchQuery] = useState<string>('');
 
@@ -8292,18 +8322,33 @@ function BusinessOnboardingInner() {
         title={cropModalTitle}
         onCancel={() => setCropModalOpen(false)}
         onApply={(dataUrl) => {
+          const croppedFile = dataUrlToFile(dataUrl);
           if (cropModalTarget === 'logo') {
             setFormData((prev: any) => ({ ...prev, logo: dataUrl }));
-          } else {
+            setLogoFile(croppedFile);
+          } else if (cropModalTarget === 'cover') {
             setCoverImage(dataUrl);
+            setCoverFile(croppedFile);
+          } else if (cropModalTarget === 'exterior') {
+            setExteriorImage(dataUrl);
+            setExteriorFile(croppedFile);
+          } else {
+            applyGridImage(dataUrl, croppedFile);
           }
           setCropModalOpen(false);
         }}
         onSkip={() => {
           if (cropModalTarget === 'logo') {
             setFormData((prev: any) => ({ ...prev, logo: cropModalSrc }));
-          } else {
+          } else if (cropModalTarget === 'cover') {
             setCoverImage(cropModalSrc);
+          } else if (cropModalTarget === 'exterior') {
+            const file = pendingExteriorFileRef.current;
+            if (file) setExteriorFile(file);
+            setExteriorImage(cropModalSrc);
+          } else {
+            const file = pendingGridFileRef.current;
+            if (file) applyGridImage(cropModalSrc, file);
           }
           setCropModalOpen(false);
         }}

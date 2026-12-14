@@ -975,6 +975,7 @@ model MembershipPlan {
   couponLinks               CouponMembershipPlan[]
   taskRewardCouponPlanLinks TaskRewardCouponPlan[]
   couponRedemptions         CouponRedemption[]
+  externalProductMembershipAudiences ExternalProductMembershipAudience[]
 
   @@index([archived])
   @@index([deletedAt])
@@ -1144,6 +1145,7 @@ model AccessPlan {
   couponRedemptions         CouponRedemption[]
   purchases                 AccessPurchase[]
   codes                     AccessPassCode[]
+  externalProductAccessAudiences ExternalProductAccessPassAudience[]
 
   @@index([archived])
   @@index([deletedAt])
@@ -1572,6 +1574,82 @@ model ExternalPlan {
   @@index([platform])
   @@index([platform, isActive])
   @@map("external_plans")
+}
+
+// ─── EXTERNAL PRODUCTS (admin-curated, membership-gated) ────────────────────
+// Products owned by third parties that MCOM wants to surface to businesses.
+// Visibility is either every business, or a specific audience made up of
+// membership variants and/or access passes.
+enum ExternalProductStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum ExternalProductAudienceScope {
+  ALL
+  SPECIFIC
+}
+
+enum ExternalProductFilterMode {
+  ALL
+  SPECIFIC
+}
+
+model ExternalProduct {
+  id          String                @id @default(cuid())
+  title       String
+  subtitle    String?
+  description String?               @db.Text
+  logoUrl     String?               @map("logo_url")
+  websiteUrl  String?               @map("website_url")
+  buttonLabel String?               @map("button_label")
+  /// Structured "how to use" steps: [{ title, description }].
+  howToUse    Json?                 @map("how_to_use")
+  status      ExternalProductStatus @default(DRAFT)
+  sortOrder   Int                   @default(0) @map("sort_order")
+
+  /// ALL = every business sees it. SPECIFIC = use the targeting below.
+  audienceScope  ExternalProductAudienceScope @default(ALL) @map("audience_scope")
+  membershipMode ExternalProductFilterMode    @default(ALL) @map("membership_mode")
+  accessPassMode ExternalProductFilterMode    @default(ALL) @map("access_pass_mode")
+
+  membershipAudiences ExternalProductMembershipAudience[]
+  accessPassAudiences ExternalProductAccessPassAudience[]
+
+  createdByUserId String?  @map("created_by_user_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@map("external_products")
+}
+
+/// Membership variants included when membershipMode = SPECIFIC.
+model ExternalProductMembershipAudience {
+  id                String          @id @default(cuid())
+  externalProductId String          @map("external_product_id")
+  externalProduct   ExternalProduct @relation(fields: [externalProductId], references: [id], onDelete: Cascade)
+  membershipPlanId  String          @map("membership_plan_id")
+  membershipPlan    MembershipPlan  @relation(fields: [membershipPlanId], references: [id], onDelete: Cascade)
+  tier              PlanTier
+
+  @@unique([externalProductId, membershipPlanId, tier])
+  @@index([membershipPlanId, tier])
+  @@map("external_product_membership_audiences")
+}
+
+/// Access plans included when accessPassMode = SPECIFIC.
+model ExternalProductAccessPassAudience {
+  id                String          @id @default(cuid())
+  externalProductId String          @map("external_product_id")
+  externalProduct   ExternalProduct @relation(fields: [externalProductId], references: [id], onDelete: Cascade)
+  accessPlanId      String          @map("access_plan_id")
+  accessPlan        AccessPlan      @relation(fields: [accessPlanId], references: [id], onDelete: Cascade)
+
+  @@unique([externalProductId, accessPlanId])
+  @@index([accessPlanId])
+  @@map("external_product_access_pass_audiences")
 }
 
 // ─── SECTOR / CATEGORY / SUBCATEGORY CATALOG ────────────────────────────────
@@ -3863,6 +3941,10 @@ model AffiliateOffer {
 
   eligibilityScope AffiliateEligibilityScope @default(GLOBAL) @map("eligibility_scope")
   eligibility      Json?
+
+  /// Which CHS roles may promote this offer. Empty = every affiliate-eligible
+  /// role. ADMIN is never allowed and is rejected by the admin service.
+  promoterRoles    String[]                 @default([]) @map("promoter_roles")
 
   /// What the REFERRED CUSTOMER gets. Separate from the affiliate reward (FR-10.1).
   customerBenefit  Json?   @map("customer_benefit")

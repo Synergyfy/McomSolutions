@@ -236,8 +236,12 @@ export class AffiliateAdminController {
 
   @Patch('affiliate-offers/:id')
   @ApiOperation({ summary: 'Update an offer' })
-  updateOffer(@Param('id') id: string, @Body() dto: UpdateOfferDto) {
-    return this.admin.updateOffer(id, dto);
+  updateOffer(
+    @Param('id') id: string,
+    @Body() dto: UpdateOfferDto,
+    @Req() req: any,
+  ) {
+    return this.admin.updateOffer(id, dto, req.user.userId);
   }
 
   @Post('affiliate-offers/:id/approve')

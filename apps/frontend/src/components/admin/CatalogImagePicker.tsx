@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useUploadCatalogImage } from '../../services/admin/hooks';
+import ImageCropModal, { dataUrlToFile } from '../ImageCropModal';
 
 interface CatalogImagePickerProps {
   value?: string | null;
@@ -21,6 +22,10 @@ interface CatalogImagePickerProps {
   helperText?: string;
   /** Override the upload endpoint. Defaults to the admin catalog uploader. */
   uploadFile?: (file: File) => Promise<{ url: string }>;
+  /** Initial crop ratio. Omit to start from the image's original ratio. */
+  cropAspect?: number;
+  /** Set false to skip the crop step (e.g. SVG logos). */
+  enableCrop?: boolean;
 }
 
 export default function CatalogImagePicker({
@@ -30,6 +35,8 @@ export default function CatalogImagePicker({
   labelAddon,
   helperText = 'Upload an image or paste a valid image URL',
   uploadFile,
+  cropAspect,
+  enableCrop = true,
 }: CatalogImagePickerProps) {
   const [activeTab, setActiveTab] = useState<'upload' | 'url'>('upload');
   const [pastedUrl, setPastedUrl] = useState('');
@@ -45,11 +52,39 @@ export default function CatalogImagePicker({
   const uploadMutation = useUploadCatalogImage();
   const uploading = isUploading || uploadMutation.isPending;
 
+  const [cropSrc, setCropSrc] = useState<string | null>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+
   /** Runs the configured uploader and reports the resulting URL. */
   const runUpload = async (file: File): Promise<{ url: string }> => {
     if (uploadFile) return uploadFile(file);
     const result = await uploadMutation.mutateAsync(file);
     return { url: result?.url };
+  };
+
+  const uploadNow = (file: File) => {
+    setIsUploading(true);
+    runUpload(file)
+      .then((res) => {
+        if (res?.url) {
+          onChange(res.url);
+          setFileError(null);
+        } else {
+          setFileError('Upload succeeded but no URL was returned.');
+        }
+      })
+      .catch((err: any) => {
+        setFileError(
+          err?.response?.data?.message || err?.message || 'Failed to upload the image',
+        );
+      })
+      .finally(() => setIsUploading(false));
+  };
+
+  const closeCrop = () => {
+    if (cropSrc) URL.revokeObjectURL(cropSrc);
+    setCropSrc(null);
+    setPendingFile(null);
   };
 
   // Validate uploaded file integrity
@@ -74,29 +109,25 @@ export default function CatalogImagePicker({
     const testImg = new Image();
 
     testImg.onload = () => {
-      URL.revokeObjectURL(objectUrl);
       if (testImg.naturalWidth === 0 || testImg.naturalHeight === 0) {
+        URL.revokeObjectURL(objectUrl);
         setFileError('The selected file is corrupted or contains empty dimensions.');
         return;
       }
 
-      // Image is non-corrupt and valid! Proceed to upload.
-      setIsUploading(true);
-      runUpload(file)
-        .then((res) => {
-          if (res?.url) {
-            onChange(res.url);
-            setFileError(null);
-          } else {
-            setFileError('Upload succeeded but no URL was returned.');
-          }
-        })
-        .catch((err: any) => {
-          setFileError(
-            err?.response?.data?.message || err?.message || 'Failed to upload the image',
-          );
-        })
-        .finally(() => setIsUploading(false));
+      // Animated GIFs and SVGs lose their character when flattened to a JPEG,
+      // so they bypass the crop step. Everything else is cropped first.
+      const croppable =
+        enableCrop && !['image/gif', 'image/svg+xml'].includes(file.type);
+
+      if (croppable) {
+        setPendingFile(file);
+        setCropSrc(objectUrl);
+        return;
+      }
+
+      URL.revokeObjectURL(objectUrl);
+      uploadNow(file);
     };
 
     testImg.onerror = () => {
@@ -410,6 +441,24 @@ export default function CatalogImagePicker({
       )}
 
       <p className="text-[11px] text-slate-400 dark:text-slate-500">{helperText}</p>
+
+      <ImageCropModal
+        open={!!cropSrc}
+        imageSrc={cropSrc ?? ''}
+        aspect={cropAspect}
+        title={label ? `Crop ${label.toLowerCase()}` : 'Crop image'}
+        onCancel={closeCrop}
+        onSkip={() => {
+          const file = pendingFile;
+          closeCrop();
+          if (file) uploadNow(file);
+        }}
+        onApply={(dataUrl) => {
+          const file = dataUrlToFile(dataUrl);
+          closeCrop();
+          uploadNow(file);
+        }}
+      />
     </div>
   );
 }

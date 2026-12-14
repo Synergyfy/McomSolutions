@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import {
   FileText,
   Link2,
@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import StepIntro from './StepIntro';
 import FieldTooltip from '../common/FieldTooltip';
+import ImageCropModal, { dataUrlToFile } from '../ImageCropModal';
 import type { UploadedMaterial } from './taskComposerUtils';
 
 interface StepBriefProps {
@@ -60,6 +61,62 @@ export default function StepBrief({
   eyebrow = 'Quest 3 of 5',
 }: StepBriefProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Files selected in this batch and the ones already processed by the cropper.
+  const [cropFiles, setCropFiles] = useState<File[]>([]);
+  const [cropIndex, setCropIndex] = useState(0);
+  const [cropResults, setCropResults] = useState<File[]>([]);
+  const [cropSrc, setCropSrc] = useState<string | null>(null);
+
+  const finalizeCropQueue = (results: File[]) => {
+    if (cropSrc) URL.revokeObjectURL(cropSrc);
+    setCropSrc(null);
+    setCropFiles([]);
+    setCropIndex(0);
+    setCropResults([]);
+    if (results.length === 0) return;
+
+    const transfer = new DataTransfer();
+    results.forEach((file) => transfer.items.add(file));
+    onFilesSelected(transfer.files);
+  };
+
+  const openCropAt = (files: File[], index: number, results: File[]) => {
+    if (cropSrc) URL.revokeObjectURL(cropSrc);
+    if (index >= files.length) {
+      finalizeCropQueue(results);
+      return;
+    }
+    const next = files[index];
+    // Animated GIFs would be flattened to a still image by the cropper.
+    if (next.type === 'image/gif') {
+      openCropAt(files, index + 1, [...results, next]);
+      return;
+    }
+    setCropFiles(files);
+    setCropIndex(index);
+    setCropResults(results);
+    setCropSrc(URL.createObjectURL(next));
+  };
+
+  const beginCropQueue = (fileList: FileList | null) => {
+    const files = Array.from(fileList ?? []).filter((file) => file.type.startsWith('image/'));
+    if (files.length === 0) return;
+    openCropAt(files, 0, []);
+  };
+
+  const advanceCropQueue = (file: File) => {
+    openCropAt(cropFiles, cropIndex + 1, [...cropResults, file]);
+  };
+
+  const cancelCropQueue = () => {
+    if (cropSrc) URL.revokeObjectURL(cropSrc);
+    setCropSrc(null);
+    setCropFiles([]);
+    setCropIndex(0);
+    setCropResults([]);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
 
   return (
     <div>
@@ -167,7 +224,7 @@ export default function StepBrief({
             accept="image/png,image/jpeg,image/gif,image/webp"
             className="hidden"
             onChange={(event) => {
-              onFilesSelected(event.target.files);
+              beginCropQueue(event.target.files);
               event.target.value = '';
             }}
           />
@@ -296,6 +353,22 @@ export default function StepBrief({
           </div>
         </section>
       </div>
+
+      <ImageCropModal
+        open={!!cropSrc}
+        imageSrc={cropSrc ?? ''}
+        title={
+          cropFiles.length > 1
+            ? `Crop image ${cropIndex + 1} of ${cropFiles.length}`
+            : 'Crop image'
+        }
+        onCancel={cancelCropQueue}
+        onSkip={() => {
+          const original = cropFiles[cropIndex];
+          if (original) advanceCropQueue(original);
+        }}
+        onApply={(dataUrl) => advanceCropQueue(dataUrlToFile(dataUrl))}
+      />
     </div>
   );
 }

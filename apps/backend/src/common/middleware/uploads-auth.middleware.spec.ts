@@ -62,4 +62,18 @@ describe('UploadsAuthMiddleware (Phase 1C)', () => {
     expect(res.statusCode).toBe(401);
     expect(next).not.toHaveBeenCalled();
   });
+
+  it('serves image reads without a token so <img> previews render', () => {
+    const res = makeRes();
+    const next = jest.fn();
+    middleware.use(
+      { method: 'GET', path: '/catalog/catalog-123.jpg', headers: {} } as any,
+      res as any,
+      next,
+    );
+    expect(next).toHaveBeenCalled();
+    expect(res.headers['Content-Disposition']).toBe('inline');
+    expect(res.headers['X-Content-Type-Options']).toBe('nosniff');
+    expect(res.headers['Content-Security-Policy']).toContain('sandbox');
+  });
 });

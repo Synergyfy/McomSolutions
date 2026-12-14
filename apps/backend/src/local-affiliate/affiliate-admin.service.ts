@@ -10,9 +10,11 @@ import {
   AffiliateOfferType,
   AffiliateRewardUnit,
   Prisma,
+  Role,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AffiliateRewardService } from './affiliate-reward.service';
+import { AFFILIATE_PROMOTER_ROLES } from './local-affiliate.constants';
 import {
   isHttpUrl,
   nextAffiliateCode,
@@ -229,6 +231,9 @@ export class AffiliateAdminService {
     }
 
     const title = dto.title?.trim() || titleFromUrl(dto.destinationUrl);
+    const promoterRoles = this.normalizePromoterRoles(dto.promoterRoles);
+    const status = dto.status ?? AffiliateOfferStatus.DRAFT;
+    const publishNow = status === AffiliateOfferStatus.ACTIVE;
 
     const created = await this.prisma.affiliateOffer.create({
       data: {
@@ -245,23 +250,26 @@ export class AffiliateAdminService {
         trackingMethod: dto.trackingMethod ?? 'INTERNAL_REDIRECT',
         eligibilityScope: dto.eligibilityScope ?? 'GLOBAL',
         eligibility: (dto.eligibility ?? null) as Prisma.InputJsonValue | null,
+        promoterRoles,
         customerBenefit: (dto.customerBenefit ?? null) as Prisma.InputJsonValue | null,
         rewardRuleId: dto.rewardRuleId ?? null,
         redemptionMethod: dto.redemptionMethod ?? 'NONE',
         holdDays: dto.holdDays ?? 0,
-        status: AffiliateOfferStatus.DRAFT,
+        status,
         startsAt: dto.startsAt ? new Date(dto.startsAt) : null,
         endsAt: dto.endsAt ? new Date(dto.endsAt) : null,
         allowOwnerPromotion: dto.allowOwnerPromotion ?? false,
         identityUnverifiable: true,
         createdByUserId: adminUserId,
+        approvedByUserId: publishNow ? adminUserId : null,
+        approvedAt: publishNow ? new Date() : null,
       },
     });
 
     return { success: true, data: created };
   }
 
-  async updateOffer(id: string, dto: UpdateOfferDto) {
+  async updateOffer(id: string, dto: UpdateOfferDto, adminUserId?: string) {
     const offer = await this.requireOffer(id);
 
     if (dto.destinationUrl && !isHttpUrl(dto.destinationUrl)) {
@@ -282,6 +290,11 @@ export class AffiliateAdminService {
       this.rewards.assertVerifiable(offer.integrationLevel, rule.qualifyingEvent);
     }
 
+    const nextStatus = dto.status as AffiliateOfferStatus | undefined;
+    const publishNow =
+      nextStatus === AffiliateOfferStatus.ACTIVE &&
+      offer.status !== AffiliateOfferStatus.ACTIVE;
+
     const updated = await this.prisma.affiliateOffer.update({
       where: { id },
       data: {
@@ -298,6 +311,9 @@ export class AffiliateAdminService {
           : {}),
         ...(dto.eligibility !== undefined
           ? { eligibility: dto.eligibility as Prisma.InputJsonValue }
+          : {}),
+        ...(dto.promoterRoles !== undefined
+          ? { promoterRoles: this.normalizePromoterRoles(dto.promoterRoles) }
           : {}),
         ...(dto.customerBenefit !== undefined
           ? { customerBenefit: dto.customerBenefit as Prisma.InputJsonValue }
@@ -316,8 +332,12 @@ export class AffiliateAdminService {
         ...(dto.allowOwnerPromotion !== undefined
           ? { allowOwnerPromotion: dto.allowOwnerPromotion }
           : {}),
-        ...(dto.status !== undefined
-          ? { status: dto.status as AffiliateOfferStatus }
+        ...(nextStatus !== undefined ? { status: nextStatus } : {}),
+        ...(publishNow
+          ? {
+              approvedByUserId: adminUserId ?? null,
+              approvedAt: new Date(),
+            }
           : {}),
       },
     });
@@ -629,6 +649,26 @@ export class AffiliateAdminService {
     const offer = await this.prisma.affiliateOffer.findUnique({ where: { id } });
     if (!offer) throw new NotFoundException('Offer not found');
     return offer;
+  }
+
+  /**
+   * Validates and de-duplicates the account types allowed to promote an offer.
+   * Admin accounts can never earn from the programme, so they are rejected.
+   */
+  private normalizePromoterRoles(roles?: Role[] | null): Role[] {
+    if (!roles || roles.length === 0) return [];
+    const unique = [...new Set(roles)];
+    const invalid = unique.filter((role) => !AFFILIATE_PROMOTER_ROLES.includes(role));
+    if (invalid.length > 0) {
+      throw new BadRequestException({
+        statusCode: 400,
+        message: 'INVALID_PROMOTER_ROLES',
+        errors: [
+          `${invalid.join(', ')} cannot promote offers. Choose from ${AFFILIATE_PROMOTER_ROLES.join(', ')}.`,
+        ],
+      });
+    }
+    return unique;
   }
 
   /** Exposed for the seed script and tests. */

@@ -1325,6 +1325,7 @@ function SectorModalForm({
             value={imageUrl}
             onChange={setImageUrl}
             label="Sector Image / Icon"
+            cropAspect={1}
             helperText="Select an image file to upload to Cloudinary or paste an image URL"
           />
 
@@ -1488,6 +1489,7 @@ function CategoryModalForm({
             value={imageUrl}
             onChange={setImageUrl}
             label="Category Image / Icon"
+            cropAspect={1}
             helperText="Select an image file to upload to Cloudinary or paste an image URL"
           />
 
@@ -1664,6 +1666,7 @@ function SubCategoryModalForm({
             value={imageUrl}
             onChange={setImageUrl}
             label="Subcategory Image / Icon"
+            cropAspect={1}
             helperText="Select an image file to upload to Cloudinary or paste an image URL"
           />
 

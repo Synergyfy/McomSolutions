@@ -16,12 +16,24 @@ export const LOCAL_AFFILIATE_TERMS_VERSION = '2026-11-01';
  */
 export const DEFAULT_ATTRIBUTION_WINDOW_DAYS = 30;
 
-/** Roles allowed to hold a Local Affiliate profile. ADMIN is excluded. */
+/**
+ * Roles allowed to hold a Local Affiliate profile. ADMIN is excluded — admin
+ * accounts supervise the programme and never earn from it.
+ */
 export const AFFILIATE_ELIGIBLE_ROLES: Role[] = [
   Role.CUSTOMER,
   Role.BUSINESS,
   Role.PARTNER,
+  Role.AGENT,
+  Role.CONSULTANT,
+  Role.ACCOUNT_MANAGER,
 ];
+
+/**
+ * Roles an offer may be restricted to when promoting. Mirrors the eligible
+ * roles so every selectable promoter can actually hold an affiliate profile.
+ */
+export const AFFILIATE_PROMOTER_ROLES: Role[] = AFFILIATE_ELIGIBLE_ROLES;
 
 /** Events that imply a purchase-like outcome and therefore need a click. */
 export const PURCHASE_LIKE_EVENTS: AffiliateQualifyingEvent[] = [

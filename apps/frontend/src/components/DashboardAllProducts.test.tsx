@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import DashboardAllProducts from './DashboardAllProducts';
 
@@ -13,6 +13,7 @@ const {
   purchasesMock,
   membershipPlansMock,
   policyMock,
+  externalProductsMock,
 } = vi.hoisted(() => ({
   appsMock: vi.fn(),
   refetchMock: vi.fn(),
@@ -22,6 +23,7 @@ const {
   purchasesMock: vi.fn(),
   membershipPlansMock: vi.fn(),
   policyMock: vi.fn(),
+  externalProductsMock: vi.fn(),
 }));
 
 vi.mock('../services/business/hooks', () => ({
@@ -43,6 +45,10 @@ vi.mock('../services/access/hooks', () => ({
 
 vi.mock('../services/pricing/hooks', () => ({
   usePlans: () => membershipPlansMock(),
+}));
+
+vi.mock('../services/external-products/hooks', () => ({
+  useExternalProducts: () => externalProductsMock(),
 }));
 
 const mallApp = {
@@ -95,6 +101,7 @@ function useDirectoryResults(apps: unknown[] = [mallApp, rewardsApp]) {
   policyMock.mockReturnValue({ data: {}, isLoading: false });
   profileMock.mockReturnValue({ data: null, isLoading: false });
   currentUserMock.mockReturnValue({ data: null, isLoading: false });
+  externalProductsMock.mockReturnValue({ data: { data: [] }, isLoading: false });
 }
 
 describe('DashboardAllProducts directory states', () => {
@@ -193,10 +200,13 @@ describe('DashboardAllProducts access-aware sections', () => {
     renderDirectory();
 
     expect(screen.getByRole('heading', { name: 'Your products' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Unlock more products' })).toBeInTheDocument();
     expect(screen.getByText('MCOM Mall')).toBeInTheDocument();
-    expect(screen.getByText('MCOM Rewards')).toBeInTheDocument();
     expect(screen.getByText('Gold Standard membership')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Unlock more products/i }));
+
+    expect(screen.getByRole('heading', { name: 'Unlock more products' })).toBeInTheDocument();
+    expect(screen.getByText('MCOM Rewards')).toBeInTheDocument();
     expect(screen.getByText('Rewards Booster')).toBeInTheDocument();
     expect(screen.getByText('Access pass · £39 · 90 days')).toBeInTheDocument();
   });
@@ -222,8 +232,10 @@ describe('DashboardAllProducts access-aware sections', () => {
 
     expect(screen.queryAllByText('MCOM Mall').length).toBeGreaterThan(0);
     expect(screen.queryAllByText('MCOM Rewards').length).toBeGreaterThan(0);
-    expect(screen.getByText(/already have access to every product/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Programme trial active/i).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: /Unlock more products/i }));
+    expect(screen.getByText(/already have access to every product/i)).toBeInTheDocument();
   });
 
   it('unlocks products covered by an active access pass', () => {

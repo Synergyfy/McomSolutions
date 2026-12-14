@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Ban,
   CheckCircle2,
@@ -282,8 +282,10 @@ export function AffiliateOffersAdminPanel() {
   const offers = useAdminOffers({ limit: 25 });
   const campaigns = useAdminCampaigns();
   const navigate = useNavigate();
-  const [tab, setTab] = useState<'offers' | 'campaigns'>('offers');
-  const [creatingCampaign, setCreatingCampaign] = useState(false);
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState<'offers' | 'campaigns'>(
+    searchParams.get('tab') === 'campaigns' ? 'campaigns' : 'offers',
+  );
 
   const approve = useAdminAffiliateMutation((id: string) => localAffiliateAdminApi.approveOffer(id));
   const pause = useAdminAffiliateMutation((id: string) => localAffiliateAdminApi.pauseOffer(id));
@@ -427,7 +429,7 @@ export function AffiliateOffersAdminPanel() {
               <button className={btn} onClick={() => campaigns.refetch()}>
                 <RefreshCw className="h-3 w-3" /> Refresh
               </button>
-              <button className={btnPrimary} onClick={() => setCreatingCampaign(true)}>
+              <button className={btnPrimary} onClick={() => navigate('/admin/affiliate-offers/campaigns/new')}>
                 <Plus className="h-3 w-3" /> New campaign
               </button>
             </div>
@@ -439,7 +441,7 @@ export function AffiliateOffersAdminPanel() {
             <EmptyState
               title="No campaigns yet"
               action={
-                <button className={btnPrimary} onClick={() => setCreatingCampaign(true)}>
+                <button className={btnPrimary} onClick={() => navigate('/admin/affiliate-offers/campaigns/new')}>
                   <Plus className="h-3 w-3" /> New campaign
                 </button>
               }
@@ -472,191 +474,6 @@ export function AffiliateOffersAdminPanel() {
         </Section>
       )}
 
-      {creatingCampaign ? (
-        <Modal
-          title="Create a campaign"
-          description="A campaign groups offers with shared dates, caps and eligibility."
-          wide
-          onClose={() => setCreatingCampaign(false)}
-        >
-          <CreateCampaignForm onClose={() => setCreatingCampaign(false)} onDone={() => setCreatingCampaign(false)} />
-        </Modal>
-      ) : null}
-    </div>
-  );
-}
-
-function CreateCampaignForm({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
-  const rules = useAdminRewardRules();
-  const offers = useAdminOffers({ limit: 100 });
-  const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    name: '',
-    description: '',
-    status: 'DRAFT',
-    startsAt: '',
-    endsAt: '',
-    rewardCapUnits: '',
-    rewardCapUnit: 'POINTS',
-    defaultRewardRuleId: '',
-    defaultAttributionWindowDays: '30',
-    offerIds: [] as string[],
-  });
-
-  const createCampaign = useAdminAffiliateMutation((body: Record<string, unknown>) =>
-    localAffiliateAdminApi.createCampaign(body),
-  );
-
-  const submitCampaign = async () => {
-    setError(null);
-    try {
-      await createCampaign.mutateAsync({
-        name: form.name.trim(),
-        ...(form.description ? { description: form.description } : {}),
-        status: form.status,
-        ...(form.startsAt ? { startsAt: form.startsAt } : {}),
-        ...(form.endsAt ? { endsAt: form.endsAt } : {}),
-        ...(form.rewardCapUnits ? { rewardCapUnits: Number(form.rewardCapUnits) } : {}),
-        rewardCapUnit: form.rewardCapUnit,
-        ...(form.defaultRewardRuleId ? { defaultRewardRuleId: form.defaultRewardRuleId } : {}),
-        ...(form.defaultAttributionWindowDays
-          ? { defaultAttributionWindowDays: Number(form.defaultAttributionWindowDays) }
-          : {}),
-        ...(form.offerIds.length ? { offerIds: form.offerIds } : {}),
-      });
-      onDone();
-    } catch (e: any) {
-      setError(errorText(e, 'Could not create the campaign.'));
-    }
-  };
-
-  return (
-    <div>
-      <div className="grid gap-2 sm:grid-cols-3">
-        <label className={`${label} sm:col-span-2`}>
-          Campaign name
-          <input
-            value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
-            placeholder="Black Friday 2026"
-            className={input}
-          />
-        </label>
-        <label className={label}>
-          Status
-          <select
-            value={form.status}
-            onChange={(e) => setForm({ ...form, status: e.target.value })}
-            className={input}
-          >
-            {['DRAFT', 'SCHEDULED', 'ACTIVE', 'PAUSED', 'ENDED'].map((s) => (
-              <option key={s} value={s}>{s.toLowerCase()}</option>
-            ))}
-          </select>
-        </label>
-        <label className={label}>
-          Starts
-          <input type="date" value={form.startsAt} onChange={(e) => setForm({ ...form, startsAt: e.target.value })} className={input} />
-        </label>
-        <label className={label}>
-          Ends
-          <input type="date" value={form.endsAt} onChange={(e) => setForm({ ...form, endsAt: e.target.value })} className={input} />
-        </label>
-        <label className={label}>
-          Default reward rule (optional)
-          <select
-            value={form.defaultRewardRuleId}
-            onChange={(e) => setForm({ ...form, defaultRewardRuleId: e.target.value })}
-            className={input}
-          >
-            <option value="">None</option>
-            {(rules.data?.data ?? [])
-              .filter((r: any) => r.qualifyingEvent === 'LINK_CLICK')
-              .map((r: any) => (
-                <option key={r.id} value={r.id}>v{r.version} · {r.name}</option>
-              ))}
-          </select>
-        </label>
-        <label className={label}>
-          Reward cap (units)
-          <input
-            type="number"
-            value={form.rewardCapUnits}
-            onChange={(e) => setForm({ ...form, rewardCapUnits: e.target.value })}
-            placeholder="100000"
-            className={input}
-          />
-        </label>
-        <label className={label}>
-          Cap unit
-          <select
-            value={form.rewardCapUnit}
-            onChange={(e) => setForm({ ...form, rewardCapUnit: e.target.value })}
-            className={input}
-          >
-            <option value="POINTS">Points</option>
-            <option value="CREDIT">Credit</option>
-          </select>
-        </label>
-        <label className={label}>
-          Attribution window (days)
-          <input
-            type="number"
-            value={form.defaultAttributionWindowDays}
-            onChange={(e) => setForm({ ...form, defaultAttributionWindowDays: e.target.value })}
-            className={input}
-          />
-        </label>
-        <label className={`${label} sm:col-span-3`}>
-          Description (optional)
-          <textarea
-            rows={2}
-            value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
-            className={input}
-          />
-        </label>
-      </div>
-
-      <div className="mt-3">
-        <p className="text-[10px] uppercase tracking-wide text-slate-500">Offers in this campaign</p>
-        {(offers.data?.data.length ?? 0) === 0 ? (
-          <p className="mt-1 text-[11px] text-slate-500">Create an offer first.</p>
-        ) : (
-          <div className="mt-1 flex flex-wrap gap-1.5">
-            {(offers.data?.data ?? []).map((o: any) => (
-              <label key={o.id} className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-2 py-1 text-[11px] text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={form.offerIds.includes(o.id)}
-                  onChange={() =>
-                    setForm((f) => ({
-                      ...f,
-                      offerIds: f.offerIds.includes(o.id)
-                        ? f.offerIds.filter((id) => id !== o.id)
-                        : [...f.offerIds, o.id],
-                    }))
-                  }
-                />
-                {o.title}
-              </label>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {error ? <div className="mt-2"><ErrorNote message={error} /></div> : null}
-
-      <div className="mt-4 flex justify-end gap-2">
-        <button className={btn} onClick={onClose} disabled={createCampaign.isPending}>Cancel</button>
-        <button
-          className={btnPrimary}
-          onClick={submitCampaign}
-          disabled={createCampaign.isPending || !form.name.trim()}
-        >
-          <Plus className="h-3 w-3" /> Create campaign
-        </button>
-      </div>
     </div>
   );
 }
@@ -664,7 +481,7 @@ function CreateCampaignForm({ onClose, onDone }: { onClose: () => void; onDone: 
 // ── 3. Rewards ───────────────────────────────────────────────────────────
 
 const FULFILLMENT_LABELS: Record<RedemptionFulfillment, string> = {
-  EXTERNAL_LINK: 'Link + steps',
+  EXTERNAL_LINK: 'External link',
   COUPON_CODE: 'Coupon code',
   ACCESS_PASS_CODE: 'Access pass code',
   DISCOUNT_LINK: 'Discount link',

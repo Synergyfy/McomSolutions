@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import CHSLogo from '../components/CHSLogo';
+import ImageCropModal from '../components/ImageCropModal';
 import DashboardAllProducts from '../components/DashboardAllProducts';
 import DashboardMessages from '../components/DashboardMessages';
 import DashboardWallet from '../components/DashboardWallet';
@@ -460,6 +461,7 @@ function CustomerProfile({ customer, preview, onNavigate, onProfileChange }: { c
   const [showToken, setShowToken] = useState(false);
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(Boolean(profile.twoFactorEnabled));
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [avatarCropSrc, setAvatarCropSrc] = useState<string | null>(null);
   const [draft, setDraft] = useState({
     firstName: profile.firstName || '',
     lastName: profile.lastName || '',
@@ -496,7 +498,12 @@ function CustomerProfile({ customer, preview, onNavigate, onProfileChange }: { c
       setNotice('Profile photo uploads are not connected to the customer account service yet.');
       return;
     }
-    setAvatarUrl(URL.createObjectURL(file));
+    if (!file.type.startsWith('image/')) {
+      setNotice('Please choose an image file.');
+      return;
+    }
+    setAvatarCropSrc(URL.createObjectURL(file));
+    event.target.value = '';
   };
 
   return <div className="space-y-6">
@@ -554,6 +561,25 @@ function CustomerProfile({ customer, preview, onNavigate, onProfileChange }: { c
     </section>}
 
     {editOpen && <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/45 p-3 sm:p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditOpen(false); }}><section role="dialog" aria-modal="true" aria-labelledby="edit-customer-profile-title" className="my-auto max-h-[calc(100dvh-1.5rem)] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:max-h-[calc(100dvh-2rem)] sm:p-7"><div className="flex items-start justify-between gap-4"><div><h2 id="edit-customer-profile-title" className="text-xl font-semibold">Edit your profile</h2><p className="mt-1 text-sm text-slate-600">Update the details connected to your customer identity.</p></div><button onClick={() => setEditOpen(false)} aria-label="Close"><X className="h-5 w-5 text-slate-500" /></button></div><div className="mt-5 grid gap-4 sm:grid-cols-2">{[{ key: 'firstName', label: 'First name' }, { key: 'lastName', label: 'Last name' }, { key: 'jobTitle', label: 'Role or occupation' }, { key: 'phone', label: 'Phone number' }, { key: 'country', label: 'Country' }, { key: 'region', label: 'State or region' }].map(({ key, label }) => <label key={key} className="text-sm font-medium text-slate-700">{label}<input value={(draft as Record<string, string>)[key]} onChange={(event) => setDraft((current) => ({ ...current, [key]: event.target.value }))} className="mt-1.5 h-11 w-full rounded-lg border border-slate-200 px-3 text-base font-normal outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-100 sm:text-sm" /></label>)}</div><div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><button onClick={() => setEditOpen(false)} className="min-h-11 rounded-lg border border-slate-200 px-4 text-sm font-semibold">Cancel</button><button onClick={saveProfile} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-orange-600 px-5 text-sm font-semibold text-white"><Check className="h-4 w-4" />Save changes</button></div></section></div>}
+      <ImageCropModal
+        open={!!avatarCropSrc}
+        imageSrc={avatarCropSrc ?? ''}
+        aspect={1}
+        title="Crop profile photo"
+        onCancel={() => {
+          if (avatarCropSrc) URL.revokeObjectURL(avatarCropSrc);
+          setAvatarCropSrc(null);
+        }}
+        onSkip={() => {
+          if (avatarCropSrc) setAvatarUrl(avatarCropSrc);
+          setAvatarCropSrc(null);
+        }}
+        onApply={(dataUrl) => {
+          if (avatarCropSrc) URL.revokeObjectURL(avatarCropSrc);
+          setAvatarUrl(dataUrl);
+          setAvatarCropSrc(null);
+        }}
+      />
   </div>;
 }
 

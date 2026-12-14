@@ -43,6 +43,7 @@ export interface AffiliateOfferSummary {
   customerBenefit: Record<string, unknown> | null;
   redemptionMethod: string;
   integrationLevel: string;
+  promoterRoles?: string[];
   reward: {
     id: string;
     version: number;

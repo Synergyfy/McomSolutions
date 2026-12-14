@@ -259,7 +259,7 @@ export class AffiliateCatalogueService {
   async getPublicTrackingLink(affiliateCode: string, offerSlug: string) {
     const profile = await this.prisma.localAffiliateProfile.findUnique({
       where: { affiliateCode },
-      select: { id: true, status: true },
+      select: { id: true, status: true, user: { select: { role: true } } },
     });
     if (!profile || profile.status !== 'ACTIVE') {
       throw new NotFoundException('Affiliate page not available');
@@ -267,10 +267,28 @@ export class AffiliateCatalogueService {
 
     const offer = await this.prisma.affiliateOffer.findUnique({
       where: { slug: offerSlug },
-      select: { id: true, status: true, destinationUrl: true },
+      select: {
+        id: true,
+        status: true,
+        destinationUrl: true,
+        promoterRoles: true,
+      },
     });
     if (!offer || offer.status !== AffiliateOfferStatus.ACTIVE) {
       throw new NotFoundException('Offer not found or not active');
+    }
+
+    const role = profile.user?.role;
+    if (
+      offer.promoterRoles?.length &&
+      role &&
+      !offer.promoterRoles.includes(role)
+    ) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        message: 'OFFER_NOT_ELIGIBLE',
+        errors: ['This offer is limited to specific account types.'],
+      });
     }
 
     const campaignKey = '';
@@ -394,10 +412,20 @@ export class AffiliateCatalogueService {
   }
 
   private canPromote(
-    offer: { businessId?: string | null; allowOwnerPromotion: boolean },
+    offer: {
+      businessId?: string | null;
+      allowOwnerPromotion: boolean;
+      promoterRoles?: string[];
+    },
     context: Awaited<ReturnType<AffiliateCatalogueService['loadContext']>>,
   ): boolean {
     if (!context.profile || context.profile.status !== 'ACTIVE') return false;
+    if (
+      offer.promoterRoles?.length &&
+      !offer.promoterRoles.includes(context.profile.user.role)
+    ) {
+      return false;
+    }
     if (
       offer.businessId &&
       context.businessId &&
@@ -416,6 +444,14 @@ export class AffiliateCatalogueService {
     if (!context.profile) return 'Activate your affiliate profile to share offers.';
     if (context.profile.status !== 'ACTIVE') {
       return 'Verify your email address to start sharing offers.';
+    }
+    if (
+      offer.promoterRoles?.length &&
+      !offer.promoterRoles.includes(context.profile.user.role)
+    ) {
+      return `This offer can only be promoted by ${offer.promoterRoles
+        .join(', ')
+        .toLowerCase()} accounts.`;
     }
     if (offer.businessId && offer.businessId === context.businessId) {
       return 'You cannot promote your own business’s offers.';
@@ -455,6 +491,7 @@ export class AffiliateCatalogueService {
       customerBenefit: offer.customerBenefit,
       redemptionMethod: offer.redemptionMethod,
       integrationLevel: offer.integrationLevel,
+      promoterRoles: offer.promoterRoles ?? [],
       reward: rule
         ? {
             id: rule.id,

@@ -83,6 +83,7 @@ describe('AffiliateCatalogueService', () => {
       endsAt: null,
       businessId: null,
       allowOwnerPromotion: false,
+      promoterRoles: [],
       type: 'EXTERNAL',
       category: { slug: 'local-businesses', name: 'Local Businesses' },
     };
@@ -142,11 +143,13 @@ describe('AffiliateCatalogueService', () => {
       prisma.localAffiliateProfile.findUnique.mockResolvedValue({
         id: 'aff-1',
         status: 'ACTIVE',
+        user: { role: 'CUSTOMER' },
       });
       prisma.affiliateOffer.findUnique.mockResolvedValue({
         id: 'offer-1',
         status: 'ACTIVE',
         destinationUrl: 'https://mall.test/p/1',
+        promoterRoles: [],
       });
       prisma.affiliateTrackingLink.findUnique.mockResolvedValue(null);
       prisma.affiliateTrackingLink.create.mockImplementation(async ({ data }: any) => ({
@@ -187,6 +190,18 @@ describe('AffiliateCatalogueService', () => {
         service.getPublicTrackingLink('LAF-000132', 'haircut'),
       ).rejects.toThrow(/not available/);
     });
+
+    it('rejects a link when the affiliate role cannot promote the offer', async () => {
+      prisma.affiliateOffer.findUnique.mockResolvedValue({
+        id: 'offer-1',
+        status: 'ACTIVE',
+        destinationUrl: 'https://mall.test/p/1',
+        promoterRoles: ['BUSINESS', 'AGENT'],
+      });
+      await expect(
+        service.getPublicTrackingLink('LAF-000132', 'haircut'),
+      ).rejects.toThrow(/OFFER_NOT_ELIGIBLE/);
+    });
   });
 
   // ── Link creation (FR-2, FR-5.2) ───────────────────────────────────────
@@ -198,6 +213,7 @@ describe('AffiliateCatalogueService', () => {
       destinationUrl: 'https://mall.test/p/1',
       businessId: null,
       allowOwnerPromotion: false,
+      promoterRoles: [],
     };
 
     beforeEach(() => {
@@ -256,6 +272,17 @@ describe('AffiliateCatalogueService', () => {
       prisma.businessProfile.findFirst.mockResolvedValue({ id: 'biz-1' });
 
       await expect(service.createLink('user-1', 'offer-1', {})).resolves.toBeDefined();
+    });
+
+    it('blocks promotion when the affiliate role is not allowed', async () => {
+      prisma.affiliateOffer.findUnique.mockResolvedValue({
+        ...offer,
+        promoterRoles: ['BUSINESS', 'AGENT'],
+      });
+
+      await expect(service.createLink('user-1', 'offer-1', {})).rejects.toMatchObject(
+        { response: { message: 'OFFER_NOT_ELIGIBLE' } },
+      );
     });
 
     it('requires the offer to belong to the campaign when a campaignId is supplied', async () => {

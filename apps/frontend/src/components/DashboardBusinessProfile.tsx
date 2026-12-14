@@ -9,6 +9,7 @@ import { useProfile, useUpdateProfile, useGenerateApiKey, useUploadBusinessFile 
 import { apiClient } from '../services/api';
 import { useReferralInfo } from '../services/referrals/hooks';
 import ReferralLinkCard from './ReferralLinkCard';
+import ImageCropModal, { dataUrlToFile } from './ImageCropModal';
 
 /** Fields the profile form may send. Only changed values are transmitted. */
 const EDITABLE_PROFILE_FIELDS = [
@@ -41,6 +42,10 @@ export default function DashboardBusinessProfile() {
   const [logoDisplayUrl, setLogoDisplayUrl] = useState('');
   const [bannerDisplayUrl, setBannerDisplayUrl] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [cropOpen, setCropOpen] = useState(false);
+  const [cropSrc, setCropSrc] = useState('');
+  const [cropTarget, setCropTarget] = useState<'logo' | 'banner'>('logo');
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [formData, setFormData] = useState({
     businessName: '',
     businessType: '',
@@ -173,7 +178,40 @@ export default function DashboardBusinessProfile() {
     setFormData((prev) => ({ ...prev, postcode: value }));
   };
 
-  const handleLogoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const uploadBusinessImage = async (file: File, target: 'logo' | 'banner') => {
+    setError(null);
+    try {
+      const res = await uploadLogoMutation.mutateAsync(file);
+      const uploadedUrl = res.secure_url;
+      if (target === 'logo') {
+        setFormData(prev => ({ ...prev, logoUrl: uploadedUrl }));
+        await updateProfile({ logoUrl: uploadedUrl });
+        if (baselineRef.current) {
+          baselineRef.current = { ...baselineRef.current, logoUrl: uploadedUrl };
+        }
+        setLogoSuccess(true);
+        setTimeout(() => setLogoSuccess(false), 5000);
+      } else {
+        setFormData(prev => ({ ...prev, bannerUrl: uploadedUrl }));
+        await updateProfile({ bannerUrl: uploadedUrl });
+        if (baselineRef.current) {
+          baselineRef.current = { ...baselineRef.current, bannerUrl: uploadedUrl };
+        }
+        setBannerSuccess(true);
+        setTimeout(() => setBannerSuccess(false), 5000);
+      }
+    } catch (err: any) {
+      setError(
+        err.response?.data?.message ||
+          (target === 'logo' ? 'Failed to upload logo.' : 'Failed to upload cover image.'),
+      );
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (bannerInputRef.current) bannerInputRef.current.value = '';
+    }
+  };
+
+  const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -188,27 +226,14 @@ export default function DashboardBusinessProfile() {
     }
 
     setError(null);
-    try {
-      const res = await uploadLogoMutation.mutateAsync(file);
-      const newLogoUrl = res.secure_url;
-      setFormData(prev => ({ ...prev, logoUrl: newLogoUrl }));
-      // Persist only the changed field — never resend the whole profile.
-      await updateProfile({ logoUrl: newLogoUrl });
-      if (baselineRef.current) {
-        baselineRef.current = { ...baselineRef.current, logoUrl: newLogoUrl };
-      }
-      setLogoSuccess(true);
-      setTimeout(() => setLogoSuccess(false), 5000);
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Failed to upload logo.');
-    } finally {
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
-    }
+    setPendingFile(file);
+    setCropTarget('logo');
+    setCropSrc(URL.createObjectURL(file));
+    setCropOpen(true);
+    e.target.value = '';
   };
 
-  const handleBannerChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleBannerChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -223,25 +248,18 @@ export default function DashboardBusinessProfile() {
     }
 
     setError(null);
-    try {
-      const res = await uploadLogoMutation.mutateAsync(file);
-      const newBannerUrl = res.secure_url;
-      setFormData(prev => ({ ...prev, bannerUrl: newBannerUrl }));
-      // Persist only the changed field so an untouched (possibly legacy)
-      // postcode can never block a cover image upload.
-      await updateProfile({ bannerUrl: newBannerUrl });
-      if (baselineRef.current) {
-        baselineRef.current = { ...baselineRef.current, bannerUrl: newBannerUrl };
-      }
-      setBannerSuccess(true);
-      setTimeout(() => setBannerSuccess(false), 5000);
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Failed to upload cover image.');
-    } finally {
-      if (bannerInputRef.current) {
-        bannerInputRef.current.value = '';
-      }
-    }
+    setPendingFile(file);
+    setCropTarget('banner');
+    setCropSrc(URL.createObjectURL(file));
+    setCropOpen(true);
+    e.target.value = '';
+  };
+
+  const closeCrop = () => {
+    if (cropSrc) URL.revokeObjectURL(cropSrc);
+    setCropSrc('');
+    setPendingFile(null);
+    setCropOpen(false);
   };
 
   const handleSave = async () => {
@@ -615,6 +633,26 @@ export default function DashboardBusinessProfile() {
         referralLink={referralInfo?.referralLink}
         referralCode={referralInfo?.referralCode}
         isLoading={referralLoading}
+      />
+
+      <ImageCropModal
+        open={cropOpen}
+        imageSrc={cropSrc}
+        aspect={cropTarget === 'logo' ? 1 : 16 / 6}
+        title={cropTarget === 'logo' ? 'Crop business logo' : 'Crop cover image'}
+        onCancel={closeCrop}
+        onSkip={() => {
+          const file = pendingFile;
+          const target = cropTarget;
+          closeCrop();
+          if (file) uploadBusinessImage(file, target);
+        }}
+        onApply={(dataUrl) => {
+          const file = dataUrlToFile(dataUrl);
+          const target = cropTarget;
+          closeCrop();
+          uploadBusinessImage(file, target);
+        }}
       />
     </div>
   );

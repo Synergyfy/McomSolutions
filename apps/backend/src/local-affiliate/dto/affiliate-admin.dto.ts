@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsEnum,
@@ -18,6 +19,7 @@ import {
   AffiliateApprovalMode,
   AffiliateCampaignStatus,
   AffiliateEligibilityScope,
+  AffiliateOfferStatus,
   AffiliateOfferType,
   AffiliateQualifyingEvent,
   AffiliateReversalPolicy,
@@ -25,6 +27,7 @@ import {
   AffiliateRewardType,
   AffiliateRewardUnit,
   AffiliateTrackingMethod,
+  Role,
 } from '@prisma/client';
 
 export class AdminPageQueryDto {
@@ -137,6 +140,19 @@ export class CreateOfferDto {
   eligibility?: Record<string, unknown>;
 
   @ApiPropertyOptional({
+    enum: Role,
+    isArray: true,
+    example: ['CUSTOMER', 'BUSINESS'],
+    description:
+      'Account types allowed to promote this offer. Empty = every affiliate-eligible role. ADMIN is not allowed.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsEnum(Role, { each: true })
+  promoterRoles?: Role[];
+
+  @ApiPropertyOptional({
     example: { type: 'PERCENTAGE_DISCOUNT', value: 20, label: '20% off the bill' },
     description: 'What the REFERRED CUSTOMER receives',
   })
@@ -177,6 +193,16 @@ export class CreateOfferDto {
   @IsOptional()
   @IsBoolean()
   allowOwnerPromotion?: boolean;
+
+  @ApiPropertyOptional({
+    enum: AffiliateOfferStatus,
+    default: AffiliateOfferStatus.DRAFT,
+    description:
+      'Initial status. ACTIVE publishes the offer immediately and records the approving admin.',
+  })
+  @IsOptional()
+  @IsEnum(AffiliateOfferStatus)
+  status?: AffiliateOfferStatus;
 }
 
 export class UpdateOfferDto extends CreateOfferDto {
@@ -191,12 +217,6 @@ export class UpdateOfferDto extends CreateOfferDto {
   @IsUrl({ require_tld: false })
   @MaxLength(2000)
   declare destinationUrl: string;
-
-  @ApiPropertyOptional({ example: 'PENDING_APPROVAL' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(40)
-  status?: string;
 }
 
 // ── Campaigns ────────────────────────────────────────────────────────────

@@ -12,6 +12,7 @@ import {
   getTaskStatus, setTaskStatus, TaskStatus
 } from '../lib/programmeData';
 import type { ProgrammeMission } from '../lib/programmeData';
+import ImageCropModal from './ImageCropModal';
 import { useProfile, useMyTasks, useStartMyTask, useCompleteMyTask, useMyProgramme, useCompleteMission, useProgrammePhases, useUploadBusinessFile, useAccountManager, usePlatformAccess, useCreateAffiliateTask, usePauseMyProgramme, useResumeMyProgramme } from '../services/business/hooks';
 import ProgrammeCountdown from './ProgrammeCountdown';
 import ProgrammeTaskRow from './ProgrammeTaskRow';
@@ -45,6 +46,8 @@ function TaskStartModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [linkOpened, setLinkOpened] = useState(false);
+  const [cropSrc, setCropSrc] = useState<string | null>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
 
   const submissionType = String(mission?.submissionType || '').toLowerCase();
   const actionUrl = mission?.actionUrl || '';
@@ -57,6 +60,8 @@ function TaskStartModal({
     setError(null);
     setSubmitting(false);
     setLinkOpened(false);
+    setCropSrc(null);
+    setPendingFile(null);
   }, [mission?.id, open]);
 
   if (!open || !mission) return null;
@@ -271,7 +276,18 @@ function TaskStartModal({
                 <input
                   type="file"
                   accept="image/*"
-                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                  onChange={(e) => {
+                    const selected = e.target.files?.[0];
+                    if (!selected) return;
+                    if (!selected.type.startsWith('image/')) {
+                      setError('Please choose an image file.');
+                      return;
+                    }
+                    setError(null);
+                    setPendingFile(selected);
+                    setCropSrc(URL.createObjectURL(selected));
+                    e.target.value = '';
+                  }}
                   className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-orange-100 file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-orange-700"
                 />
               )}
@@ -307,6 +323,38 @@ function TaskStartModal({
           )}
         </div>
       </motion.div>
+
+      <ImageCropModal
+        open={!!cropSrc}
+        imageSrc={cropSrc ?? ''}
+        title="Crop submission image"
+        onCancel={() => {
+          if (cropSrc) URL.revokeObjectURL(cropSrc);
+          setCropSrc(null);
+          setPendingFile(null);
+        }}
+        onSkip={() => {
+          if (cropSrc) URL.revokeObjectURL(cropSrc);
+          if (pendingFile) setFile(pendingFile);
+          setCropSrc(null);
+          setPendingFile(null);
+        }}
+        onApply={(dataUrl) => {
+          fetch(dataUrl)
+            .then((res) => res.blob())
+            .then((blob) => {
+              setFile(new File([blob], `submission-${Date.now()}.jpg`, { type: blob.type }));
+            })
+            .catch(() => {
+              if (pendingFile) setFile(pendingFile);
+            })
+            .finally(() => {
+              if (cropSrc) URL.revokeObjectURL(cropSrc);
+              setCropSrc(null);
+              setPendingFile(null);
+            });
+        }}
+      />
     </div>
   );
 }

@@ -14,7 +14,26 @@ import * as jwt from 'jsonwebtoken';
 export class UploadsAuthMiddleware implements NestMiddleware {
   constructor(private readonly configService: ConfigService) {}
 
+  /** Image files that browsers must be able to render via a plain <img> tag. */
+  private static readonly IMAGE_EXTENSION = /\.(png|jpe?g|webp|gif|svg|avif|bmp)$/i;
+
   use(req: Request, res: Response, next: NextFunction): void {
+    const isImageRead =
+      (req.method === 'GET' || req.method === 'HEAD') &&
+      UploadsAuthMiddleware.IMAGE_EXTENSION.test(req.path);
+
+    // Image previews are rendered with <img src>, which cannot attach an
+    // Authorization header. Serve read-only image requests without a token,
+    // but keep the sandboxing headers so the bytes can never execute.
+    if (isImageRead) {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+      res.setHeader('Content-Disposition', 'inline');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      next();
+      return;
+    }
+
     const header = req.headers.authorization || '';
     const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
     if (!token) {
