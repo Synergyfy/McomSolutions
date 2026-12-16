@@ -1,7 +1,13 @@
-import { Controller, Get, Query } from '@nestjs/common';
+import { Controller, Get, Header, Optional, Query } from '@nestjs/common';
 import { ApiOperation, ApiOkResponse, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { PrismaService } from '../prisma/prisma.service';
 import { MCOM_CENTRAL_CLIENT_ID } from '../mesh-inbound/service-mesh.constants';
+import { RedisService } from '../redis/redis.service';
+import {
+  PUBLIC_APPS_CACHE_KEY,
+  PUBLIC_APPS_CACHE_TTL_SECONDS,
+  PUBLIC_CATALOG_CACHE_CONTROL,
+} from '../common/cache/public-catalog-cache';
 
 /**
  * Public business-sector catalog endpoints. Backed by the `sectors` /
@@ -11,7 +17,10 @@ import { MCOM_CENTRAL_CLIENT_ID } from '../mesh-inbound/service-mesh.constants';
 @ApiTags('Catalog')
 @Controller()
 export class CatalogController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly redis?: RedisService,
+  ) {}
 
   @Get('sectors')
   @ApiOperation({ summary: 'List business sectors' })
@@ -46,9 +55,15 @@ export class CatalogController {
   }
 
   @Get('apps')
+  @Header('Cache-Control', PUBLIC_CATALOG_CACHE_CONTROL)
   @ApiOperation({ summary: 'List active registered ecosystem applications' })
   @ApiOkResponse({ description: 'List of active registered applications' })
   async getApps() {
+    if (this.redis) {
+      const cached = await this.redis.get<any[]>(PUBLIC_APPS_CACHE_KEY);
+      if (cached) return cached;
+    }
+
     const apps = await this.prisma.ssoClient.findMany({
       where: { isActive: true },
       orderBy: [
@@ -76,10 +91,15 @@ export class CatalogController {
     // using the same platform slug) out of the public list. Filtered in memory
     // so clients with a null `platformSlug` are never dropped by SQL null
     // semantics.
-    return apps.filter(
+    const result = apps.filter(
       (app) =>
         app.clientId !== MCOM_CENTRAL_CLIENT_ID &&
         app.platformSlug !== MCOM_CENTRAL_CLIENT_ID,
     );
+
+    if (this.redis) {
+      await this.redis.set(PUBLIC_APPS_CACHE_KEY, result, PUBLIC_APPS_CACHE_TTL_SECONDS);
+    }
+    return result;
   }
 }

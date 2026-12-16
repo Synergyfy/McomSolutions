@@ -60,6 +60,21 @@ function hostLabel(url?: string | null): string {
   }
 }
 
+const ROLE_LABELS: Record<string, string> = {
+  BUSINESS: 'Business',
+  CUSTOMER: 'Customer',
+  ADMIN: 'Admin',
+  AGENT: 'Agent',
+  CONSULTANT: 'Consultant',
+  ACCOUNT_MANAGER: 'Account Manager',
+  PARTNER: 'Partner',
+};
+
+function roleLabel(role?: string | null): string {
+  if (!role) return '—';
+  return ROLE_LABELS[role.toUpperCase()] ?? role.replaceAll('_', ' ');
+}
+
 // ── 1. Affiliates ────────────────────────────────────────────────────────
 
 export function LocalAffiliatesAdminPanel() {
@@ -112,6 +127,7 @@ export function LocalAffiliatesAdminPanel() {
                   <th className="py-2">Code</th>
                   <th className="py-2">Name</th>
                   <th className="py-2">Email</th>
+                  <th className="py-2">Role</th>
                   <th className="py-2">Status</th>
                   <th className="py-2">Links</th>
                   <th className="py-2">Created</th>
@@ -124,6 +140,11 @@ export function LocalAffiliatesAdminPanel() {
                     <td className="py-2 font-mono text-[11px]">{a.affiliateCode}</td>
                     <td className="py-2">{a.displayName || `${a.user?.firstName ?? ''} ${a.user?.lastName ?? ''}`.trim() || '—'}</td>
                     <td className="py-2 text-slate-600">{a.user?.email}</td>
+                    <td className="py-2">
+                      <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                        {roleLabel(a.user?.role)}
+                      </span>
+                    </td>
                     <td className="py-2"><StatusBadge status={a.status} /></td>
                     <td className="py-2 tabular-nums">{a._count?.trackingLinks ?? 0}</td>
                     <td className="py-2 text-slate-500">{formatDate(a.createdAt)}</td>
@@ -215,7 +236,7 @@ function AffiliateDetail({ id, onClose }: { id: string; onClose: () => void }) {
             </div>
             <div>
               <p className="text-[10px] uppercase text-slate-500">CHS role</p>
-              <p className="text-xs">{data.profile.user?.role ?? '—'}</p>
+              <p className="text-xs">{roleLabel(data.profile.user?.role)}</p>
             </div>
             <div>
               <p className="text-[10px] uppercase text-slate-500">Card</p>

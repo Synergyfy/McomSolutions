@@ -26,6 +26,7 @@ import { UpdateAppDto } from './dto/update-app.dto';
 import { ConsoleAuditQueryDto } from './dto/console-audit-query.dto';
 import { encrypt } from './crypto.util';
 import { ECOSYSTEM_SERVICES_CACHE_KEY } from '../service-identity/constants';
+import { invalidatePublicCatalogCache } from '../common/cache/public-catalog-cache';
 import { normalizePeerList, SERVICE_PEER_WILDCARD } from '../service-identity/policy.util';
 import { SetServicePolicyDto } from './dto/service-policy.dto';
 import {
@@ -133,6 +134,7 @@ export class ConsoleService {
 
     await this.redis.del(`sso_client:${dto.clientId}`);
     await this.redis.del(ECOSYSTEM_SERVICES_CACHE_KEY);
+    await invalidatePublicCatalogCache(this.redis);
     await this.ssoService.invalidateCorsCache();
     await this.audit(adminId, dto.clientId, 'register_app', { name: dto.name, platformSlug: dto.platformSlug }, req);
 
@@ -259,6 +261,7 @@ export class ConsoleService {
 
     await this.redis.del(`sso_client:${clientId}`);
     await this.redis.del(ECOSYSTEM_SERVICES_CACHE_KEY);
+    await invalidatePublicCatalogCache(this.redis);
     if (dto.corsOrigins !== undefined) {
       await this.ssoService.invalidateCorsCache();
     }
@@ -288,6 +291,7 @@ export class ConsoleService {
 
     await this.redis.del(`sso_client:${clientId}`);
     await this.redis.del(ECOSYSTEM_SERVICES_CACHE_KEY);
+    await invalidatePublicCatalogCache(this.redis);
     await this.ssoService.invalidateCorsCache();
     await this.audit(adminId, clientId, 'deactivate_app', { clientId, name: client.name }, req);
 
@@ -345,6 +349,7 @@ export class ConsoleService {
       await this.redis.del(`sso_client:apikey:${client.apiKey}`);
     }
     await this.redis.del(ECOSYSTEM_SERVICES_CACHE_KEY);
+    await invalidatePublicCatalogCache(this.redis);
     await this.ssoService.invalidateCorsCache();
 
     return { success: true, message: `App "${client.name}" (${clientId}) and all associated traces permanently deleted` };

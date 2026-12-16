@@ -1,6 +1,7 @@
 import { apiClient, setSharedAuthCookies } from '../api';
 import { clearStoredReferralCode, withReferralCode } from '../../lib/referral';
 import type { CreateSupportTicket } from '../../types/contracts';
+import type { RegisteredPlatform } from '../../types/platform';
 
 export interface MyCouponRedemption {
   id: string;
@@ -212,8 +213,8 @@ export const businessApi = {
     return res.data;
   },
 
-  getEcosystemApps: async () => {
-    const res = await apiClient.get('/apps');
+  getEcosystemApps: async (): Promise<RegisteredPlatform[]> => {
+    const res = await apiClient.get<RegisteredPlatform[]>('/apps');
     return res.data;
   },
 

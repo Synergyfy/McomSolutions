@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminApi } from './index'
+import { PUBLIC_CACHE_KEYS, clearPublicCache } from '../../lib/publicCache'
 import type { AdminMeetingsQuery } from '../meetings'
 import type {
   BusinessUser,
@@ -365,6 +366,7 @@ export const useCreatePlan = () => {
   return useMutation({
     mutationFn: (data: CreatePlanInput) => adminApi.createPlan(data),
     onSuccess: () => {
+      clearPublicCache(PUBLIC_CACHE_KEYS.pricingPlans)
       queryClient.invalidateQueries({ queryKey: ['admin', 'plans'] })
       queryClient.invalidateQueries({ queryKey: ['plans'] })
     },
@@ -377,6 +379,7 @@ export const useUpdatePlan = () => {
     mutationFn: ({ id, data }: { id: string; data: UpdatePlanInput }) =>
       adminApi.updatePlan(id, data),
     onSuccess: () => {
+      clearPublicCache(PUBLIC_CACHE_KEYS.pricingPlans)
       queryClient.invalidateQueries({ queryKey: ['admin', 'plans'] })
       queryClient.invalidateQueries({ queryKey: ['plans'] })
     },
@@ -388,6 +391,7 @@ export const useDeletePlan = () => {
   return useMutation({
     mutationFn: (id: string) => adminApi.deletePlan(id),
     onSuccess: () => {
+      clearPublicCache(PUBLIC_CACHE_KEYS.pricingPlans)
       queryClient.invalidateQueries({ queryKey: ['admin', 'plans'] })
       queryClient.invalidateQueries({ queryKey: ['plans'] })
     },

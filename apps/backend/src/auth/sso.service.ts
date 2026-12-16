@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma, SsoClient, MembershipTier, PlanTier, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { invalidatePublicCatalogCache } from '../common/cache/public-catalog-cache';
 import { calculatePermissions } from '../data-sharing/permissions.util';
 import { appSupportsRole } from '../common/profile-sync/profile-sync.constants';
 import { ssoEntitlementClientSelect, ssoUserInfoSelect } from './profile-selects';
@@ -1494,6 +1495,7 @@ export class SsoService {
     });
 
     await this.redisService.del(`sso_client:${data.clientId}`);
+    await invalidatePublicCatalogCache(this.redisService);
     this.memCache.delete(data.clientId);
     return created;
   }
@@ -1526,6 +1528,7 @@ export class SsoService {
 
     // Invalidate Redis cache instantly on update
     await this.redisService.del(`sso_client:${clientId}`);
+    await invalidatePublicCatalogCache(this.redisService);
     this.memCache.delete(clientId);
     return updated;
   }
