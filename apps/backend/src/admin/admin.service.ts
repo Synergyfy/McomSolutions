@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, ConflictException, UnauthorizedException, OnModuleInit } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ConflictException, UnauthorizedException, OnModuleInit, Optional } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
 import { LocationAggregationService } from '../geography/location-aggregation.service';
@@ -11,6 +11,8 @@ import { accessTtlSeconds, hashRefreshToken, refreshTtlSeconds } from '../auth/r
 import { rethrowAsConflictOnUniqueViolation } from '../common/prisma-errors.util';
 import { generateUniqueReferralCode } from '../common/referral/referral.util';
 import { ProfileSyncService } from '../profile-sync/profile-sync.service';
+import { RedisService } from '../redis/redis.service';
+import { invalidatePublicCatalogCache } from '../common/cache/public-catalog-cache';
 import {
   allowedSplit,
   normalizePaymentPlan,
@@ -332,6 +334,7 @@ export class AdminService implements OnModuleInit {
     private locationAssignment: LocationAssignmentService,
     private ukReferenceData: UkReferenceDataService,
     private profileSync: ProfileSyncService,
+    @Optional() private readonly redis?: RedisService,
   ) {}
 
   /**
@@ -2464,6 +2467,7 @@ export class AdminService implements OnModuleInit {
       return result;
     }, { maxWait: 15000, timeout: 30000 });
 
+    await invalidatePublicCatalogCache(this.redis, { plans: true });
     return { success: true, data: plan };
   }
 
@@ -2529,6 +2533,7 @@ export class AdminService implements OnModuleInit {
       return result;
     }, { maxWait: 15000, timeout: 30000 });
 
+    await invalidatePublicCatalogCache(this.redis, { plans: true });
     return { success: true, data: plan };
   }
 
@@ -2543,6 +2548,7 @@ export class AdminService implements OnModuleInit {
       await this.logAuditTx(tx, 'Membership Deleted', 'Membership', id, `Soft-deleted membership plan`, adminName);
     });
 
+    await invalidatePublicCatalogCache(this.redis, { plans: true });
     return { success: true };
   }
 

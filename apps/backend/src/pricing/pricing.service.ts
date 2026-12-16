@@ -13,6 +13,11 @@ import { ReferralCommissionService } from '../referrals/referral-commission.serv
 import { MembershipSyncService } from '../membership-sync/membership-sync.service';
 import type { MembershipAppGrant } from '../membership-sync/membership-sync.service';
 import { ReferralCommissionSourceType } from '@prisma/client';
+import { RedisService } from '../redis/redis.service';
+import {
+  PUBLIC_PLANS_CACHE_KEY,
+  PUBLIC_PLANS_CACHE_TTL_SECONDS,
+} from '../common/cache/public-catalog-cache';
 import { MembershipLevel, MembershipTier, MembershipStatus, Prisma, PlanTier, MembershipPaymentPlan, PaymentPriceMode, GlIntent } from '@prisma/client';
 import {
   addDaysUtc,
@@ -104,6 +109,8 @@ export class PricingService {
     private readonly platformSales?: PlatformSalesService,
     @Optional()
     private readonly membershipSync?: MembershipSyncService,
+    @Optional()
+    private readonly redis?: RedisService,
   ) {}
 
   private tierMultiplier(tier: string): number {
@@ -367,6 +374,20 @@ export class PricingService {
   }
 
   async getPlans() {
+    if (this.redis) {
+      const cached = await this.redis.get<any[]>(PUBLIC_PLANS_CACHE_KEY);
+      if (cached) return cached;
+    }
+
+    const result = await this.loadPublicPlans();
+
+    if (this.redis) {
+      await this.redis.set(PUBLIC_PLANS_CACHE_KEY, result, PUBLIC_PLANS_CACHE_TTL_SECONDS);
+    }
+    return result;
+  }
+
+  private async loadPublicPlans() {
     const plans = await this.prisma.membershipPlan.findMany({
       where: { archived: false },
       orderBy: { price: 'asc' },

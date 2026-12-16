@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Query, UseGuards, Request, NotFoundException, Logger } from '@nestjs/common';
+import { Controller, Get, Post, Body, Query, UseGuards, Request, NotFoundException, Logger, Header } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiOkResponse, ApiNotFoundResponse } from '@nestjs/swagger';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import { randomUUID } from 'crypto';
@@ -8,6 +8,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CouponQuoteDto, PaymentQuoteQueryDto, SubscribeMembershipDto } from './dto/pricing.dto';
+import { PUBLIC_CATALOG_CACHE_CONTROL } from '../common/cache/public-catalog-cache';
 
 @ApiTags('Pricing')
 @Controller('pricing')
@@ -17,6 +18,7 @@ export class PricingController {
 
   @SkipThrottle()
   @Get('plans')
+  @Header('Cache-Control', PUBLIC_CATALOG_CACHE_CONTROL)
   @ApiOperation({ summary: 'Get all active membership plans with bundles and sub-tiers' })
   async getPlans() {
     return this.pricingService.getPlans();

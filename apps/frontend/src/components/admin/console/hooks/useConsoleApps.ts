@@ -1,6 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { consoleApi } from '../api/console.api'
 import type { RegisterAppInput, SetServicePolicyInput, UpdateAppInput } from '../../../../services/admin/types'
+import { PUBLIC_CACHE_KEYS, clearPublicCache } from '../../../../lib/publicCache'
+
+function invalidatePublicCatalog(queryClient: ReturnType<typeof useQueryClient>) {
+  clearPublicCache(PUBLIC_CACHE_KEYS.ecosystemApps)
+  clearPublicCache(PUBLIC_CACHE_KEYS.pricingPlans)
+  queryClient.invalidateQueries({ queryKey: ['ecosystem-apps'] })
+  queryClient.invalidateQueries({ queryKey: ['plans'] })
+}
 
 const appsKey = ['admin', 'console', 'apps'] as const
 const appKey = (clientId: string) => ['admin', 'console', 'apps', clientId] as const
@@ -26,6 +34,7 @@ export const useRegisterApp = () => {
   return useMutation({
     mutationFn: (data: RegisterAppInput) => consoleApi.registerApp(data),
     onSuccess: () => {
+      invalidatePublicCatalog(queryClient)
       queryClient.invalidateQueries({ queryKey: appsKey })
       queryClient.invalidateQueries({ queryKey: ['admin', 'supportedPlatforms'] })
       queryClient.invalidateQueries({ queryKey: ['admin', 'accessPassPlatforms'] })
@@ -39,6 +48,7 @@ export const useUpdateApp = () => {
     mutationFn: ({ clientId, data }: { clientId: string; data: UpdateAppInput }) =>
       consoleApi.updateApp(clientId, data),
     onSuccess: (_data, vars) => {
+      invalidatePublicCatalog(queryClient)
       queryClient.invalidateQueries({ queryKey: appsKey })
       queryClient.invalidateQueries({ queryKey: appKey(vars.clientId) })
       queryClient.invalidateQueries({ queryKey: ['admin', 'supportedPlatforms'] })
@@ -53,6 +63,7 @@ export const useDeactivateApp = () => {
   return useMutation({
     mutationFn: (clientId: string) => consoleApi.deactivateApp(clientId),
     onSuccess: () => {
+      invalidatePublicCatalog(queryClient)
       queryClient.invalidateQueries({ queryKey: appsKey })
       queryClient.invalidateQueries({ queryKey: ['admin', 'supportedPlatforms'] })
       queryClient.invalidateQueries({ queryKey: ['admin', 'accessPassPlatforms'] })
@@ -65,6 +76,7 @@ export const useDeleteApp = () => {
   return useMutation({
     mutationFn: (clientId: string) => consoleApi.deleteApp(clientId),
     onSuccess: (_data, clientId) => {
+      invalidatePublicCatalog(queryClient)
       queryClient.invalidateQueries({ queryKey: appsKey })
       queryClient.removeQueries({ queryKey: appKey(clientId) })
       queryClient.invalidateQueries({ queryKey: ['admin', 'supportedPlatforms'] })

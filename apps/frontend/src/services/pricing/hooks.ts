@@ -1,11 +1,25 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { pricingApi } from './index';
+import {
+  PUBLIC_CACHE_KEYS,
+  PUBLIC_CACHE_TTL_MS,
+  readPublicCache,
+  writePublicCache,
+} from '../../lib/publicCache';
 
 export const usePlans = () => {
+  const cached = readPublicCache<any[]>(PUBLIC_CACHE_KEYS.pricingPlans);
   return useQuery({
     queryKey: ['plans'],
-    queryFn: () => pricingApi.getPlans(),
-    staleTime: 1000 * 60, // 1 minute
+    queryFn: async () => {
+      const data = await pricingApi.getPlans();
+      writePublicCache(PUBLIC_CACHE_KEYS.pricingPlans, data);
+      return data;
+    },
+    initialData: cached?.data,
+    initialDataUpdatedAt: cached?.updatedAt,
+    staleTime: PUBLIC_CACHE_TTL_MS,
+    gcTime: 30 * 60 * 1000,
   });
 };
 

@@ -5,40 +5,21 @@ import BentoGrid from '../components/BentoGrid';
 import GlobalNetwork from '../components/GlobalNetwork';
 import IntegrationFlow from '../components/IntegrationFlow';
 import { motion } from 'motion/react';
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRight, Layers, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { usePricing } from '../context/PricingContext';
 
-const FALLBACK_MEMBERSHIP_PLANS = [
-  {
-    id: 'Bronze',
-    name: 'Bronze',
-    description: 'Perfect for local brands and new startups.',
-    price: 10,
-    monthlyPrice: 10,
-    features: ['Basic Dashboard', 'Local Directory Listing', 'Ecosystem Access'],
-  },
-  {
-    id: 'Silver',
-    name: 'Silver',
-    description: 'Advanced tools for growing teams.',
-    price: 75,
-    monthlyPrice: 75,
-    features: ['Standard Dashboard', 'Campaign Priority', 'Multi-Territory'],
-  },
-  {
-    id: 'Gold',
-    name: 'Gold',
-    description: 'Scale your operations with priority access.',
-    price: 350,
-    monthlyPrice: 350,
-    features: ['Full Dashboard', 'Cross-Platform Priority', 'AI Business Copilot'],
-  },
-];
-
 export default function LandingPage() {
-  const { plans } = usePricing();
-  const membershipPlans = plans.length > 0 ? plans.slice(0, 3) : FALLBACK_MEMBERSHIP_PLANS;
+  const { plans, loading: plansLoading } = usePricing();
+  const membershipPlans = plans;
+
+  const gridCols =
+    membershipPlans.length >= 4
+      ? 'lg:grid-cols-4'
+      : membershipPlans.length === 2
+        ? 'sm:grid-cols-2'
+        : 'lg:grid-cols-3';
+
   return (
     <main className="landing-page w-full max-w-full overflow-x-hidden">
       <Hero />
@@ -70,46 +51,136 @@ export default function LandingPage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-16">
-            {membershipPlans.map((plan, index) => {
-              const monthlyPrice = Number(plan.monthlyPrice ?? plan.price);
-              return (
-                <motion.div
-                  key={plan.id}
-                  initial={{ opacity: 0, y: 30 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ delay: index * 0.1 }}
-                  className="relative rounded-3xl border border-slate-100 bg-white p-8 shadow-xl transition-all duration-300 hover:-translate-y-2 hover:border-orange-200 hover:shadow-2xl"
-                >
-                  <div className="mb-4 text-sm font-bold uppercase tracking-wider text-slate-500">
-                    {plan.name}
-                  </div>
-                  <div className="mb-2 text-4xl font-bold text-slate-950">
-                    {Number.isFinite(monthlyPrice) && monthlyPrice > 0 ? `£${monthlyPrice}` : 'Contact us'}
-                    {Number.isFinite(monthlyPrice) && monthlyPrice > 0 && <span className="text-lg font-normal text-slate-400">/mo</span>}
-                  </div>
-                  <p className="mb-6 min-h-10 text-sm text-slate-600">
-                    {plan.description || 'Membership benefits for your growing business.'}
-                  </p>
-                  <div className="mb-6 h-1.5 w-full overflow-hidden rounded-full bg-orange-50">
-                    <div
-                      className="h-full bg-orange-500"
-                      style={{ width: `${38 + index * 26}%` }}
-                    />
-                  </div>
-                  <ul className="space-y-3 mb-8">
-                    {(plan.features.length > 0 ? plan.features : ['Business dashboard', 'Ecosystem access', 'Growth tools']).slice(0, 3).map((feature, i) => (
-                      <li key={i} className="flex items-center gap-2 text-sm text-slate-700">
-                        <div className="h-1.5 w-1.5 rounded-full bg-orange-500" />
-                        {feature}
-                      </li>
-                    ))}
-                  </ul>
-                </motion.div>
-              );
-            })}
-          </div>
+          {plansLoading && membershipPlans.length === 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-16">
+              {[0, 1, 2].map((i) => (
+                <div
+                  key={i}
+                  className="h-96 animate-pulse rounded-3xl border border-slate-100 bg-white"
+                />
+              ))}
+            </div>
+          ) : membershipPlans.length === 0 ? (
+            <div className="mb-16 rounded-3xl border border-slate-100 bg-white p-10 text-center text-sm text-slate-500">
+              Membership plans are not available right now. Please check back soon or contact our team.
+            </div>
+          ) : (
+            <div className={`grid grid-cols-1 sm:grid-cols-2 ${gridCols} gap-6 mb-16`}>
+              {membershipPlans.map((plan, index) => {
+                const tiers = plan.tiers ?? [];
+                const standardTier = tiers.find((t) => t.tier === 'Standard') ?? tiers[0];
+                const monthlyPrice = Number(plan.monthlyPrice ?? plan.price);
+                const standardPrice = Number(
+                  standardTier?.fullPrice ?? plan.tierPrices?.Standard ?? monthlyPrice,
+                );
+                const hasStandardPrice = Number.isFinite(standardPrice) && standardPrice > 0;
+                const otherTiers = tiers.filter(
+                  (t) =>
+                    t.tier !== standardTier?.tier &&
+                    Number.isFinite(Number(t.fullPrice)) &&
+                    Number(t.fullPrice) > 0,
+                );
+                const featureSource =
+                  standardTier?.features?.length ? standardTier.features : plan.features;
+                const features = featureSource.filter(Boolean).slice(0, 5);
+                const includedPlatforms = Array.from(
+                  new Set(
+                    [
+                      ...(plan.whitelabelAccess ?? []).map((grant) => grant.name),
+                      ...(plan.includedApps ?? []).map((app) => app.platform),
+                    ].filter((name): name is string => Boolean(name)),
+                  ),
+                );
+                const isPopular =
+                  Boolean(plan.badge) || plan.name?.toLowerCase().includes('gold');
+
+                return (
+                  <motion.div
+                    key={plan.id}
+                    initial={{ opacity: 0, y: 30 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true }}
+                    transition={{ delay: index * 0.1 }}
+                    className={`relative flex flex-col rounded-3xl border bg-white p-8 shadow-xl transition-all duration-300 hover:-translate-y-2 hover:border-orange-200 hover:shadow-2xl ${
+                      isPopular ? 'border-orange-300' : 'border-slate-100'
+                    }`}
+                  >
+                    {plan.badge ? (
+                      <span className="absolute -top-3 right-6 rounded-full bg-amber-400 px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-950 shadow-sm">
+                        {plan.badge}
+                      </span>
+                    ) : null}
+                    <div className="mb-1 text-sm font-bold uppercase tracking-wider text-slate-500">
+                      {plan.name}
+                    </div>
+                    {plan.whoItIsFor ? (
+                      <p className="mb-3 text-xs font-medium text-slate-400">{plan.whoItIsFor}</p>
+                    ) : null}
+                    <div className="mb-2 flex items-end gap-1.5">
+                      {hasStandardPrice ? (
+                        <>
+                          <span className="text-4xl font-bold text-slate-950">
+                            £{standardPrice}
+                          </span>
+                          <span className="pb-1 text-xs font-medium text-slate-400">
+                            {standardTier
+                              ? `${standardTier.tier}${standardTier.durationDays ? ` · ${standardTier.durationDays} days` : ''}`
+                              : '/mo'}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-4xl font-bold text-slate-950">Contact us</span>
+                      )}
+                    </div>
+                    {otherTiers.length > 0 ? (
+                      <div className="mb-4 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-medium text-slate-500">
+                        {otherTiers.map((tier) => (
+                          <span key={tier.tier}>
+                            {tier.tier} £{Number(tier.fullPrice)}
+                            {tier.durationDays ? ` · ${tier.durationDays}d` : ''}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="mb-4" />
+                    )}
+                    {plan.description ? (
+                      <p className="mb-6 min-h-10 text-sm text-slate-600">{plan.description}</p>
+                    ) : (
+                      <div className="mb-6" />
+                    )}
+                    {features.length > 0 ? (
+                      <ul className="space-y-3 mb-6">
+                        {features.map((feature, i) => (
+                          <li key={i} className="flex items-center gap-2 text-sm text-slate-700">
+                            <div className="h-1.5 w-1.5 shrink-0 rounded-full bg-orange-500" />
+                            {feature}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {includedPlatforms.length > 0 ? (
+                      <div className="mt-auto border-t border-slate-100 pt-5">
+                        <p className="mb-2 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          <Layers className="h-3 w-3" /> Platforms included
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {includedPlatforms.map((platform) => (
+                            <span
+                              key={platform}
+                              className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-700"
+                            >
+                              {platform}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                  </motion.div>
+                );
+              })}
+            </div>
+          )}
 
           {/* Pricing CTA */}
           <div className="flex items-center justify-center">

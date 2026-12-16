@@ -3,6 +3,13 @@ import { businessApi } from './index';
 import { apiClient } from '../api';
 import { localMallQueryKeys } from '../local-mall/hooks';
 import type { CreateSupportTicket } from '../../types/contracts';
+import type { RegisteredPlatform } from '../../types/platform';
+import {
+  PUBLIC_CACHE_KEYS,
+  PUBLIC_CACHE_TTL_MS,
+  readPublicCache,
+  writePublicCache,
+} from '../../lib/publicCache';
 
 export const useProfile = (enabled = true) => {
   return useQuery({
@@ -235,10 +242,18 @@ export const useUploadBusinessFile = () => {
 };
 
 export const useEcosystemApps = (enabled = true) => {
+  const cached = enabled ? readPublicCache<RegisteredPlatform[]>(PUBLIC_CACHE_KEYS.ecosystemApps) : null;
   return useQuery({
     queryKey: ['ecosystem-apps'],
-    queryFn: () => businessApi.getEcosystemApps(),
-    staleTime: 1000 * 60, // 1 minute
+    queryFn: async () => {
+      const data = await businessApi.getEcosystemApps();
+      writePublicCache(PUBLIC_CACHE_KEYS.ecosystemApps, data);
+      return data;
+    },
+    initialData: cached?.data,
+    initialDataUpdatedAt: cached?.updatedAt,
+    staleTime: PUBLIC_CACHE_TTL_MS,
+    gcTime: 30 * 60 * 1000,
     enabled,
   });
 };

@@ -1,12 +1,12 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { PRODUCTS } from '../constants';
 import { Twitter, Linkedin, Github, Youtube, Mail, ArrowRight } from 'lucide-react';
 import CHSLogo from './CHSLogo';
+import { useEcosystemApps } from '../services/business/hooks';
 
 export default function Footer() {
-  const gbsProducts = PRODUCTS.filter(p => p.type === 'GBS');
-  const mcomProducts = PRODUCTS.filter(p => p.type === 'Mcom');
+  const { data: ecosystemApps = [], isLoading: platformsLoading } = useEcosystemApps();
+  const platforms = (ecosystemApps ?? []).filter((app) => app?.isActive !== false);
 
   return (
     <footer className="site-chrome bg-gray-50 border-t border-gray-100 pt-24 pb-12">
@@ -30,26 +30,32 @@ export default function Footer() {
             </div>
           </div>
 
-          <div>
-            <h4 className="font-bold mb-8 text-gray-900">GBS Suite</h4>
-            <ul className="space-y-4">
-              {gbsProducts.map(p => (
-                <li key={p.id}>
-                  <Link to={`/product/${p.id}`} className="text-gray-500 hover:text-brand-blue transition-colors font-medium">{p.name}</Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div>
-            <h4 className="font-bold mb-8 text-gray-900">Mcom Suite</h4>
-            <ul className="space-y-4">
-              {mcomProducts.map(p => (
-                <li key={p.id}>
-                  <Link to={`/product/${p.id}`} className="text-gray-500 hover:text-brand-blue transition-colors font-medium">{p.name}</Link>
-                </li>
-              ))}
-            </ul>
+          <div className="lg:col-span-2">
+            <h4 className="font-bold mb-8 text-gray-900">Platforms</h4>
+            {platformsLoading ? (
+              <p className="text-sm text-gray-500 font-medium">Loading platforms…</p>
+            ) : platforms.length === 0 ? (
+              <p className="text-sm text-gray-500 font-medium">No platforms registered yet.</p>
+            ) : (
+              <ul className="grid grid-cols-2 gap-x-6 gap-y-4">
+                {platforms.map((app) => (
+                  <li key={app.id ?? app.clientId}>
+                    {app.appUrl ? (
+                      <a
+                        href={app.appUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-gray-500 hover:text-brand-blue transition-colors font-medium"
+                      >
+                        {app.name}
+                      </a>
+                    ) : (
+                      <span className="text-gray-500 font-medium">{app.name}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           <div>

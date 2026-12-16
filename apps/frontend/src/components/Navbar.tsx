@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { Menu, X, ChevronDown, LayoutGrid, LogOut, Ticket } from 'lucide-react';
-import { PRODUCTS } from '../constants';
+import { Menu, X, ChevronDown, LayoutGrid, LogOut, Ticket, AppWindow } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { getAuthUserDisplay, readStoredAuthUser, type StoredAuthUser } from '../lib/authUser';
 import { useLogout } from '../services/auth/hooks';
+import { useEcosystemApps } from '../services/business/hooks';
+import type { RegisteredPlatform } from '../types/platform';
 
 import CHSLogo from './CHSLogo';
 import NavbarUserMenu, { UserAvatar, getUserShortcuts, type UserShortcut } from './NavbarUserMenu';
@@ -64,8 +65,8 @@ export default function Navbar() {
     logout('/');
   };
 
-  const gbsProducts = PRODUCTS.filter(p => p.type === 'GBS');
-  const mcomProducts = PRODUCTS.filter(p => p.type === 'Mcom');
+  const { data: ecosystemApps = [], isLoading: platformsLoading } = useEcosystemApps();
+  const platforms = (ecosystemApps ?? []).filter((app) => app?.isActive !== false);
 
   return (
     <nav className={cn(
@@ -92,40 +93,20 @@ export default function Navbar() {
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 10 }}
-                  className="absolute top-full left-1/2 -translate-x-1/2 w-[600px] glass rounded-2xl shadow-2xl p-6 grid grid-cols-2 gap-8 mt-2"
+                  className="absolute top-full left-1/2 -translate-x-1/2 w-[600px] glass rounded-2xl shadow-2xl p-6 mt-2"
                 >
-                  <div>
-                    <h3 className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-4">Core GBS Tools</h3>
-                    <div className="space-y-4">
-                      {gbsProducts.map(product => (
-                        <Link key={product.id} to={`/product/${product.id}`} className="flex items-start gap-3 group/item">
-                          <div className={cn("p-2 rounded-lg text-white", product.color)}>
-                            <product.icon className="w-5 h-5" />
-                          </div>
-                          <div>
-                            <div className="font-semibold text-gray-900 group-hover/item:text-brand-blue transition-colors">{product.name}</div>
-                            <div className="text-xs text-gray-500 line-clamp-1">{product.tagline}</div>
-                          </div>
-                        </Link>
+                  <h3 className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-4">Registered Platforms</h3>
+                  {platformsLoading ? (
+                    <p className="text-xs text-gray-500">Loading platforms…</p>
+                  ) : platforms.length === 0 ? (
+                    <p className="text-xs text-gray-500">No platforms have been registered yet.</p>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-6">
+                      {platforms.map((app) => (
+                        <PlatformMenuLink key={app.id ?? app.clientId} app={app} />
                       ))}
                     </div>
-                  </div>
-                  <div>
-                    <h3 className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-4">Mcom Solutions</h3>
-                    <div className="space-y-4">
-                      {mcomProducts.map(product => (
-                        <Link key={product.id} to={`/product/${product.id}`} className="flex items-start gap-3 group/item">
-                          <div className={cn("p-2 rounded-lg text-white", product.color)}>
-                            <product.icon className="w-5 h-5" />
-                          </div>
-                          <div>
-                            <div className="font-semibold text-gray-900 group-hover/item:text-brand-blue transition-colors">{product.name}</div>
-                            <div className="text-xs text-gray-500 line-clamp-1">{product.tagline}</div>
-                          </div>
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>
@@ -213,22 +194,20 @@ export default function Navbar() {
               <div className="space-y-3">
                 <h3 className="text-xs font-bold text-gray-400 uppercase tracking-widest">Products</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {PRODUCTS.map(product => (
-                    <Link
-                      key={product.id} 
-                      to={`/product/${product.id}`}
-                      onClick={() => setIsOpen(false)}
-                      className="flex items-center gap-3 p-2 rounded-xl hover:bg-gray-50 active:bg-gray-100 transition-colors"
-                    >
-                      <div className={cn("p-2 rounded-lg text-white shrink-0", product.color)}>
-                        <product.icon className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <span className="font-medium text-sm text-gray-900 block truncate">{product.name}</span>
-                        <span className="text-xs text-gray-500 block truncate">{product.tagline}</span>
-                      </div>
-                    </Link>
-                  ))}
+                  {platformsLoading ? (
+                    <p className="text-xs text-gray-500">Loading platforms…</p>
+                  ) : platforms.length === 0 ? (
+                    <p className="text-xs text-gray-500">No platforms have been registered yet.</p>
+                  ) : (
+                    platforms.map((app) => (
+                      <PlatformMenuLink
+                        key={app.id ?? app.clientId}
+                        app={app}
+                        compact
+                        onClick={() => setIsOpen(false)}
+                      />
+                    ))
+                  )}
                 </div>
               </div>
               <hr className="border-gray-100" />
@@ -357,5 +336,65 @@ export default function Navbar() {
         )}
       </AnimatePresence>
     </nav>
+  );
+}
+
+function PlatformMenuLink({
+  app,
+  compact = false,
+  onClick,
+}: {
+  app: RegisteredPlatform;
+  compact?: boolean;
+  onClick?: () => void;
+  key?: string | number;
+}) {
+  const icon = app.logoUrl ? (
+    <img src={app.logoUrl} alt="" className="h-full w-full object-cover" loading="lazy" />
+  ) : (
+    <AppWindow className={compact ? 'w-4 h-4' : 'w-5 h-5'} aria-hidden="true" />
+  );
+  const body = (
+    <>
+      <div
+        className={cn(
+          'flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-orange-50 text-brand-blue',
+          compact ? 'p-2' : 'p-2.5',
+        )}
+      >
+        {icon}
+      </div>
+      <div className="min-w-0">
+        <div
+          className={cn(
+            'font-semibold text-gray-900 group-hover/item:text-brand-blue transition-colors',
+            compact ? 'text-sm truncate' : '',
+          )}
+        >
+          {app.name}
+        </div>
+        <div className="text-xs text-gray-500 line-clamp-1">
+          {app.description || app.platformSlug || 'Connected platform'}
+        </div>
+      </div>
+    </>
+  );
+  const className = cn(
+    'group/item flex items-start gap-3 rounded-xl transition-colors',
+    compact ? 'items-center p-2 hover:bg-gray-50 active:bg-gray-100' : 'hover:bg-gray-50/70 p-1',
+  );
+
+  return app.appUrl ? (
+    <a
+      href={app.appUrl}
+      target="_blank"
+      rel="noreferrer"
+      onClick={onClick}
+      className={className}
+    >
+      {body}
+    </a>
+  ) : (
+    <div className={className}>{body}</div>
   );
 }
