@@ -467,6 +467,27 @@ export class AppPaymentsService {
         { intent, counterparty: PLATFORM_WALLET_CODE, appChargeId: charge.id },
       );
     } catch (err) {
+      const status =
+        typeof (err as any)?.getStatus === 'function'
+          ? (err as any).getStatus()
+          : (err as any)?.status;
+      const message = this.errMessage(err);
+      // Wallet-lock contention is retryable (Guide A6: retry after 1–2s with
+      // the same idempotency key). Do not consume the key / leave a failed
+      // charge row behind, otherwise the documented same-key retry is blocked.
+      if (status === 409 && /locked/i.test(message)) {
+        try {
+          await this.prisma.appCharge.deleteMany({
+            where: { id: charge.id, status: AppChargeStatus.pending },
+          });
+        } catch (cleanupErr: any) {
+          await this.flagForReconciliation(
+            charge.id,
+            `Wallet lock left a pending charge that could not be cleaned up: ${cleanupErr?.message}`,
+          );
+        }
+        throw err;
+      }
       await this.markFailed(charge, err);
       throw err;
     }
