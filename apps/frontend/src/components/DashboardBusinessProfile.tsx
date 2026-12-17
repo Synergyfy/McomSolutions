@@ -6,7 +6,7 @@ import {
   Edit2, Upload, ShieldCheck, Camera, Plus, ExternalLink, Loader2
 } from 'lucide-react';
 import { useProfile, useUpdateProfile, useGenerateApiKey, useUploadBusinessFile } from '../services/business/hooks';
-import { apiClient } from '../services/api';
+import { useAuthenticatedAssetUrl } from '../hooks/useAuthenticatedAssetUrl';
 import { useReferralInfo } from '../services/referrals/hooks';
 import ReferralLinkCard from './ReferralLinkCard';
 import ImageCropModal, { dataUrlToFile } from './ImageCropModal';
@@ -39,8 +39,6 @@ export default function DashboardBusinessProfile() {
   const [saving, setSaving] = useState(false);
   const [logoSuccess, setLogoSuccess] = useState(false);
   const [bannerSuccess, setBannerSuccess] = useState(false);
-  const [logoDisplayUrl, setLogoDisplayUrl] = useState('');
-  const [bannerDisplayUrl, setBannerDisplayUrl] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [cropOpen, setCropOpen] = useState(false);
   const [cropSrc, setCropSrc] = useState('');
@@ -94,74 +92,10 @@ export default function DashboardBusinessProfile() {
     }
   }, [profile]);
 
-  // Local backend uploads are protected by Bearer auth. An <img> request cannot
-  // attach the token from localStorage, so fetch local /uploads assets through
-  // the authenticated API client and render the resulting object URL instead.
-  useEffect(() => {
-    const logoUrl = formData.logoUrl;
-    if (!logoUrl) {
-      setLogoDisplayUrl('');
-      return;
-    }
-
-    let objectUrl: string | null = null;
-    let cancelled = false;
-    const isLocalUpload = /\/uploads\//.test(logoUrl);
-
-    if (!isLocalUpload) {
-      setLogoDisplayUrl(logoUrl);
-      return;
-    }
-
-    setLogoDisplayUrl('');
-    apiClient.get(logoUrl, { responseType: 'blob' })
-      .then(({ data }) => {
-        if (cancelled) return;
-        objectUrl = URL.createObjectURL(data);
-        setLogoDisplayUrl(objectUrl);
-      })
-      .catch(() => {
-        if (!cancelled) setLogoDisplayUrl('');
-      });
-
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [formData.logoUrl]);
-
-  // Same authenticated-fetch treatment for the cover banner (local /uploads).
-  useEffect(() => {
-    const bannerUrl = formData.bannerUrl;
-    if (!bannerUrl) {
-      setBannerDisplayUrl('');
-      return;
-    }
-
-    let objectUrl: string | null = null;
-    let cancelled = false;
-
-    if (!/\/uploads\//.test(bannerUrl)) {
-      setBannerDisplayUrl(bannerUrl);
-      return;
-    }
-
-    setBannerDisplayUrl('');
-    apiClient.get(bannerUrl, { responseType: 'blob' })
-      .then(({ data }) => {
-        if (cancelled) return;
-        objectUrl = URL.createObjectURL(data);
-        setBannerDisplayUrl(objectUrl);
-      })
-      .catch(() => {
-        if (!cancelled) setBannerDisplayUrl('');
-      });
-
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [formData.bannerUrl]);
+  // Local backend uploads are protected by Bearer auth, so resolve them through
+  // the authenticated API client before rendering.
+  const logoDisplayUrl = useAuthenticatedAssetUrl(formData.logoUrl);
+  const bannerDisplayUrl = useAuthenticatedAssetUrl(formData.bannerUrl);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });

@@ -11,6 +11,7 @@ import {
 import { cn } from '../lib/utils';
 import { useProfile } from '../services/business/hooks';
 import { useLogout } from '../services/auth/hooks';
+import { useAuthenticatedAssetUrl } from '../hooks/useAuthenticatedAssetUrl';
 import DashboardMemberships from '../components/DashboardMemberships';
 import DashboardCoupons from '../components/DashboardCoupons';
 import DashboardMessages from '../components/DashboardMessages';
@@ -165,6 +166,7 @@ export default function Dashboard() {
   const displayName = profile?.businessName || 'Business Owner';
   const displayEmail = profile?.email || 'owner@mcomsolutions.co.uk';
   const displayInitials = displayName ? displayName.slice(0, 2).toUpperCase() : 'BO';
+  const businessLogoUrl = useAuthenticatedAssetUrl(profile?.logoUrl);
 
   return (
     <div className="min-h-screen bg-[#F9FAFB] flex text-gray-900">
@@ -279,8 +281,16 @@ export default function Dashboard() {
                   <div className="text-sm font-bold text-gray-900 group-hover:text-orange-500 transition-colors">{displayName}</div>
                   <div className="text-[10px] text-gray-500 font-bold uppercase">Business</div>
                 </div>
-                <div className="w-9 h-9 md:w-10 md:h-10 bg-gradient-to-br from-orange-500 to-orange-600 rounded-xl flex items-center justify-center text-white font-black shadow-glow">
-                  {displayInitials}
+                <div className="w-9 h-9 md:w-10 md:h-10 bg-gradient-to-br from-orange-500 to-orange-600 rounded-xl flex items-center justify-center text-white font-black shadow-glow overflow-hidden">
+                  {businessLogoUrl ? (
+                    <img
+                      src={businessLogoUrl}
+                      alt={displayName}
+                      className="w-full h-full object-contain p-0.5 bg-white"
+                    />
+                  ) : (
+                    displayInitials
+                  )}
                 </div>
                 <ChevronDown className={cn("w-4 h-4 text-gray-400 transition-transform hidden sm:block", userMenuOpen && "rotate-180")} />
               </button>
