@@ -81,6 +81,7 @@ export class CatalogController {
         logoUrl: true,
         isSystemApp: true,
         isActive: true,
+        supportedRoles: true,
         createdAt: true,
         updatedAt: true,
       },

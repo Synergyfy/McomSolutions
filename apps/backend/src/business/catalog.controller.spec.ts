@@ -13,6 +13,7 @@ const baseApp = {
   logoUrl: null,
   isSystemApp: false,
   isActive: true,
+  supportedRoles: ['BUSINESS'],
   createdAt: new Date(),
   updatedAt: new Date(),
 };
@@ -42,6 +43,11 @@ describe('CatalogController.getApps', () => {
     findMany.mockResolvedValue([baseApp]);
 
     await expect(controller.getApps()).resolves.toEqual([baseApp]);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({ supportedRoles: true }),
+      }),
+    );
   });
 
   it('excludes the MCOM Central hub from the product directory', async () => {

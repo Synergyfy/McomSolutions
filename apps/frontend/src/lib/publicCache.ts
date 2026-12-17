@@ -7,7 +7,7 @@ const CACHE_PREFIX = 'mcom_public_cache:';
 
 export const PUBLIC_CACHE_KEYS = {
   pricingPlans: 'pricing-plans',
-  ecosystemApps: 'ecosystem-apps',
+  ecosystemApps: 'ecosystem-apps-v2',
 } as const;
 
 /** How long the browser treats cached catalogue data as fresh. */
