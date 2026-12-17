@@ -238,6 +238,60 @@ describe('DashboardAllProducts access-aware sections', () => {
     expect(screen.getByText(/already have access to every product/i)).toBeInTheDocument();
   });
 
+  it('only shows apps marked for BUSINESS in Roles & Profile Synchronization', () => {
+    const customerOnlyApp = {
+      ...rewardsApp,
+      id: '3',
+      clientId: 'customer-only-app',
+      name: 'Customer Only App',
+      platformSlug: 'customer-only',
+      supportedRoles: ['CUSTOMER'],
+    };
+    const agentOnlyApp = {
+      ...rewardsApp,
+      id: '4',
+      clientId: 'agent-only-app',
+      name: 'Agent Only App',
+      platformSlug: 'agent-only',
+      supportedRoles: ['AGENT', 'CONSULTANT'],
+    };
+    useDirectoryResults([
+      { ...mallApp, supportedRoles: ['BUSINESS', 'CUSTOMER'] },
+      { ...rewardsApp, supportedRoles: ['BUSINESS'] },
+      customerOnlyApp,
+      agentOnlyApp,
+    ]);
+    currentUserMock.mockReturnValue({ data: { role: 'BUSINESS' }, isLoading: false });
+    profileMock.mockReturnValue({
+      data: {
+        businessName: 'Acme Ltd',
+        membershipLevel: 'Gold',
+        membershipPlanName: 'Gold',
+        membershipStatus: 'active',
+        membershipExpiresAt: future,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        packages: [],
+      },
+      isLoading: false,
+    });
+
+    renderDirectory();
+
+    expect(screen.getAllByText(/2 of 2 available/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('MCOM Mall').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Customer Only App')).not.toBeInTheDocument();
+    expect(screen.queryByText('Agent Only App')).not.toBeInTheDocument();
+  });
+
+  it('keeps apps with no roles configured visible for backward compatibility', () => {
+    useDirectoryResults([{ ...mallApp, supportedRoles: [] }, rewardsApp]);
+    currentUserMock.mockReturnValue({ data: { role: 'BUSINESS' }, isLoading: false });
+
+    renderDirectory();
+
+    expect(screen.getAllByText(/0 of 2 available/i).length).toBeGreaterThan(0);
+  });
+
   it('unlocks products covered by an active access pass', () => {
     useDirectoryResults();
     currentUserMock.mockReturnValue({ data: { role: 'BUSINESS' }, isLoading: false });

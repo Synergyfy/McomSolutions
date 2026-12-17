@@ -898,6 +898,17 @@ export default function DashboardAllProducts({
   const isAdmin = userRole === 'ADMIN';
   const gatingEnabled = isBusinessUser && !isAdmin;
 
+  // Business accounts only see apps whose Roles & Profile Synchronization
+  // selection includes BUSINESS. An empty selection means "all roles" (legacy apps).
+  const visibleApps = useMemo(() => {
+    if (!isBusinessUser) return dbApps;
+    return dbApps.filter((app) => {
+      const roles = app.supportedRoles;
+      if (!roles || roles.length === 0) return true;
+      return roles.some((role) => String(role).toUpperCase() === 'BUSINESS');
+    });
+  }, [dbApps, isBusinessUser]);
+
   const { data: profile, isLoading: profileLoading } = useProfile(gatingEnabled);
   const { data: accessPolicy = {}, isLoading: policyLoading } = useProgrammeAccessPolicy(gatingEnabled);
   const { data: purchasesRes, isLoading: purchasesLoading } = useAccessPurchases(gatingEnabled);
@@ -1258,7 +1269,7 @@ export default function DashboardAllProducts({
   ]);
 
   const filteredApps = useMemo(() => {
-    return dbApps.filter((app) => {
+    return visibleApps.filter((app) => {
       const meta = resolveAppMeta(app);
 
       if (filter === 'mcom' && meta.ecosystem !== 'mcom') return false;
@@ -1274,7 +1285,7 @@ export default function DashboardAllProducts({
         (app.description && app.description.toLowerCase().includes(q))
       );
     });
-  }, [dbApps, filter, search]);
+  }, [visibleApps, filter, search]);
 
   const externalProducts = useMemo(() => {
     const items = externalProductsRes?.data ?? [];
@@ -1325,12 +1336,12 @@ export default function DashboardAllProducts({
 
   const counts = useMemo(() => {
     return {
-      all: dbApps.length,
-      mcom: dbApps.filter((a) => resolveAppMeta(a).ecosystem === 'mcom').length,
-      gbs: dbApps.filter((a) => resolveAppMeta(a).ecosystem === 'gbs').length,
-      system: dbApps.filter((a) => a.isSystemApp).length,
+      all: visibleApps.length,
+      mcom: visibleApps.filter((a) => resolveAppMeta(a).ecosystem === 'mcom').length,
+      gbs: visibleApps.filter((a) => resolveAppMeta(a).ecosystem === 'gbs').length,
+      system: visibleApps.filter((a) => a.isSystemApp).length,
     };
-  }, [dbApps]);
+  }, [visibleApps]);
 
   const accessSummary = useMemo(() => {
     if (!gatingEnabled) {
@@ -1432,8 +1443,8 @@ export default function DashboardAllProducts({
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500 shadow-[0_0_5px_rgba(16,185,129,0.7)]" />
               <span>
                 {gatingEnabled
-                  ? `${categorisedApps.accessible.length} of ${dbApps.length} available`
-                  : `${dbApps.length} Apps`}
+                  ? `${categorisedApps.accessible.length} of ${visibleApps.length} available`
+                  : `${visibleApps.length} Apps`}
               </span>
             </span>
           </div>
@@ -1473,7 +1484,7 @@ export default function DashboardAllProducts({
               icon: CheckCircle2,
               count: gatingEnabled
                 ? categorisedApps.accessible.length
-                : dbApps.length,
+                : visibleApps.length,
               activeClass: 'bg-emerald-50 text-emerald-700',
             },
             {
