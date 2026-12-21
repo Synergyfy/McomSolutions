@@ -66,7 +66,13 @@ export class LocalAffiliatePublicController {
         httpOnly: false,
       });
 
-      return res.redirect(HttpStatus.FOUND, resolved.destinationUrl);
+      // Referral offers store a frontend route (e.g. /getstarted/business) as
+      // their destination; resolve it against the configured frontend origin.
+      const target = resolved.destinationUrl.startsWith('/')
+        ? `${this.frontendUrl()}${resolved.destinationUrl}`
+        : resolved.destinationUrl;
+
+      return res.redirect(HttpStatus.FOUND, target);
     } catch (error) {
       this.logger.error(
         `Redirect failed for ${code}: ${

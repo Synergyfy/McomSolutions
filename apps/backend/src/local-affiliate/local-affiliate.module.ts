@@ -5,12 +5,12 @@ import { AuthModule } from '../auth/auth.module';
 import { GeographyModule } from '../geography/geography.module';
 import { MeshInboundModule } from '../mesh-inbound/mesh-inbound.module';
 import { AccessModule } from '../access/access.module';
+import { LocalAffiliateReferralModule } from './local-affiliate-referral.module';
 
 import { LocalAffiliateService } from './local-affiliate.service';
 import { AffiliateCatalogueService } from './affiliate-catalogue.service';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
 import { AffiliateConversionService } from './affiliate-conversion.service';
-import { AffiliateRewardService } from './affiliate-reward.service';
 import { AffiliateRedemptionService } from './affiliate-redemption.service';
 import { AffiliateAdminService } from './affiliate-admin.service';
 
@@ -37,6 +37,7 @@ import { LocalAffiliateJobs } from './local-affiliate.jobs';
     GeographyModule,
     MeshInboundModule,
     AccessModule,
+    LocalAffiliateReferralModule,
     ScheduleModule,
   ],
   controllers: [
@@ -52,15 +53,14 @@ import { LocalAffiliateJobs } from './local-affiliate.jobs';
     AffiliateCatalogueService,
     AffiliateTrackingService,
     AffiliateConversionService,
-    AffiliateRewardService,
     AffiliateRedemptionService,
     AffiliateAdminService,
     LocalAffiliateJobs,
   ],
   exports: [
+    LocalAffiliateReferralModule,
     LocalAffiliateService,
     AffiliateCatalogueService,
-    AffiliateRewardService,
     AffiliateConversionService,
     AffiliateRedemptionService,
   ],

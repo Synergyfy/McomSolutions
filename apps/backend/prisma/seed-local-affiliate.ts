@@ -163,7 +163,6 @@ async function ensureOffer(input: {
   integrationLevel: AffiliateIntegrationLevel;
   type?: AffiliateOfferType;
   rewardRuleId?: string;
-  redemptionMethod?: string;
   customerBenefit?: any;
   status?: AffiliateOfferStatus;
   identityUnverifiable?: boolean;
@@ -185,7 +184,6 @@ async function ensureOffer(input: {
       eligibilityScope: 'GLOBAL',
       customerBenefit: (input.customerBenefit ?? DEMO) as any,
       rewardRuleId: input.rewardRuleId ?? null,
-      redemptionMethod: input.redemptionMethod ?? 'NONE',
       status: input.status ?? AffiliateOfferStatus.ACTIVE,
       identityUnverifiable: input.identityUnverifiable ?? true,
       approvedAt: new Date(),
@@ -280,7 +278,6 @@ async function main() {
     destinationUrl: 'https://mall.example.com/product/barber-premium-cut',
     integrationLevel: AffiliateIntegrationLevel.PROVIDER_WEBHOOK,
     rewardRuleId: ruleBooking.id,
-    redemptionMethod: 'PLATFORM_CODE',
     customerBenefit: { type: 'PERCENTAGE_DISCOUNT', value: 15, label: '15% off your cut' },
   });
 
@@ -293,7 +290,6 @@ async function main() {
     destinationUrl: 'https://restaurant.example.com/offers/meal-deal',
     integrationLevel: AffiliateIntegrationLevel.MANUAL_CONFIRMATION,
     rewardRuleId: ruleBooking.id,
-    redemptionMethod: 'PLATFORM_CODE',
     customerBenefit: { type: 'PERCENTAGE_DISCOUNT', value: 10, label: '10% off the bill' },
   });
 
@@ -330,7 +326,6 @@ async function main() {
     destinationUrl: 'https://tamina.example.com/cleaning',
     integrationLevel: AffiliateIntegrationLevel.REDEMPTION_CODE,
     rewardRuleId: ruleBooking.id,
-    redemptionMethod: 'PLATFORM_CODE',
     customerBenefit: { type: 'PERCENTAGE_DISCOUNT', value: 20, label: '20% off first clean' },
   });
 
@@ -343,7 +338,6 @@ async function main() {
     destinationUrl: 'https://mall.example.com/offers/link-only',
     integrationLevel: AffiliateIntegrationLevel.LINK_ONLY,
     rewardRuleId: ruleClick.id,
-    redemptionMethod: 'NONE',
   });
 
   void offerTamina;

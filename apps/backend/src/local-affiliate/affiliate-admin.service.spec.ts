@@ -177,15 +177,32 @@ describe('AffiliateAdminService', () => {
       });
     });
 
-    it('rejects a rule for any other qualifying event', async () => {
+    it('rejects unsupported qualifying events', async () => {
       await expect(
         service.createRewardRule(
-          { ...dto, qualifyingEvent: 'APPROVED_PURCHASE' },
+          { ...dto, qualifyingEvent: 'VERIFIED_REDEMPTION' },
           'admin-1',
         ),
       ).rejects.toMatchObject({
-        response: { message: 'ONLY_LINK_CLICK_RULES_SUPPORTED' },
+        response: { message: 'UNSUPPORTED_REWARD_EVENT' },
       });
+    });
+
+    it('allows onboarding-completion and purchase rules', async () => {
+      await service.createRewardRule(
+        { ...dto, qualifyingEvent: 'ONBOARDING_COMPLETED' },
+        'admin-1',
+      );
+      await service.createRewardRule(
+        { ...dto, qualifyingEvent: 'APPROVED_PURCHASE' },
+        'admin-1',
+      );
+      const events = prisma.affiliateRewardRule.create.mock.calls.map(
+        (call: any[]) => call[0].data.qualifyingEvent,
+      );
+      expect(events).toEqual(
+        expect.arrayContaining(['ONBOARDING_COMPLETED', 'APPROVED_PURCHASE']),
+      );
     });
 
     it('rejects a non-points reward type', async () => {

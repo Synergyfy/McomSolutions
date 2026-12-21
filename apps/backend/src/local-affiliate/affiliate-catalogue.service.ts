@@ -489,8 +489,9 @@ export class AffiliateCatalogueService {
       },
       category: offer.category ?? null,
       customerBenefit: offer.customerBenefit,
-      redemptionMethod: offer.redemptionMethod,
       integrationLevel: offer.integrationLevel,
+      isReferralOffer: offer.isReferralOffer ?? false,
+      referralRoles: offer.referralRoles ?? [],
       promoterRoles: offer.promoterRoles ?? [],
       reward: rule
         ? {

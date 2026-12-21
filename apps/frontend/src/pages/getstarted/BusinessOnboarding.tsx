@@ -31,6 +31,7 @@ import {
   getStoredAffiliateInvite,
   persistAffiliateInviteFromSearchParams,
   persistReferralCodeFromSearchParams,
+  getStoredAffiliateTrackingCode,
 } from '../../lib/referral';
 import { validatePostcode, normalizeUkPostcode } from '../../lib/validation';
 import { isAuthOrOnboardingRedirect } from '../../lib/redirects';
@@ -1492,6 +1493,7 @@ function BusinessOnboardingInner() {
           getStoredAffiliateInvite() ||
           searchParams.get('affiliateInvite') ||
           undefined,
+        localAffiliateTrackingCode: getStoredAffiliateTrackingCode() || undefined,
       });
 
       const { auth, user, listing } = res.data;
@@ -4582,6 +4584,7 @@ function BusinessOnboardingInner() {
             getStoredAffiliateInvite() ||
             searchParams.get('affiliateInvite') ||
             undefined,
+          localAffiliateTrackingCode: getStoredAffiliateTrackingCode() || undefined,
         };
 
         const res = await apiClient.post('/google-business/complete-onboarding', onboardingPayload);

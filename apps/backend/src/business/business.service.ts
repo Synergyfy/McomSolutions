@@ -11,6 +11,7 @@ import { ResolvedPostcode } from '../geography/postcode.service';
 import { BusinessAcquisitionService } from '../affiliate/business-acquisition.service';
 import { ProfileSyncService } from '../profile-sync/profile-sync.service';
 import { generateUniqueReferralCode } from '../common/referral/referral.util';
+import { AffiliateReferralService } from '../local-affiliate/affiliate-referral.service';
 import { MembershipLevel, MembershipTier, Role, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
@@ -36,6 +37,7 @@ export interface CompleteOnboardingInput {
   source?: string;
   photos?: any[];
   affiliateInvite?: string;
+  localAffiliateTrackingCode?: string;
   [key: string]: unknown;
 }
 
@@ -185,6 +187,7 @@ export class BusinessService {
     private businessAcquisition: BusinessAcquisitionService,
     private profileSync: ProfileSyncService,
     @Optional() @InjectQueue(TASK_EVENT_QUEUE) private taskEventQueue?: Queue<TaskEventJobData>,
+    @Optional() private readonly affiliateReferrals?: AffiliateReferralService,
   ) { }
 
   private async emitTaskEvent(
@@ -1116,6 +1119,7 @@ export class BusinessService {
           });
           await this.promoteAcquisitionOnboarding(updatedUser.businessProfile.id);
         }
+        await this.awardLocalAffiliateOnboarding(updatedUser.businessProfile.id);
       }
       const loginRes = await this.authService.login(updatedUser);
       return {
@@ -1140,6 +1144,15 @@ export class BusinessService {
     // create so older clients and Google-claim flows are covered too.
     const referralCode = await generateUniqueReferralCode(this.prisma);
 
+    // A local-affiliate referral offer link attributes the new business to the
+    // affiliate's CHS identity and lets onboarding/purchase rewards fire later.
+    const localReferralLink = data.localAffiliateTrackingCode
+      ? await this.affiliateReferrals?.resolveTrackingCode(
+          String(data.localAffiliateTrackingCode),
+          Role.BUSINESS,
+        )
+      : null;
+
     const newUser = await this.prisma.user.create({
       data: {
         email: email,
@@ -1149,7 +1162,10 @@ export class BusinessService {
         firstName: data.firstName || '',
         lastName: data.lastName || '',
         registrationSource: affiliateInvitation ? '247gbs-affiliate' : data.source || 'direct',
-        referredById: affiliateInvitation?.affiliateUserId ?? undefined,
+        referredById:
+          affiliateInvitation?.affiliateUserId ??
+          localReferralLink?.localAffiliate.userId ??
+          undefined,
         businessProfile: {
           create: {
             businessName: data.businessName,
@@ -1184,6 +1200,14 @@ export class BusinessService {
     }
 
     if (newUser.businessProfile) {
+      if (localReferralLink) {
+        await this.affiliateReferrals?.linkReferredUser({
+          referredUserId: newUser.id,
+          trackingLinkId: localReferralLink.id,
+          offerId: localReferralLink.offerId,
+          localAffiliateId: localReferralLink.localAffiliateId,
+        });
+      }
       await this.assignBusinessLocation(newUser.businessProfile.id, {
         postcode: resolvedPostcode.postcode,
         resolvedPostcode,
@@ -1208,6 +1232,7 @@ export class BusinessService {
         });
         await this.promoteAcquisitionOnboarding(newUser.businessProfile.id);
       }
+      await this.awardLocalAffiliateOnboarding(newUser.businessProfile.id);
       await this.prisma.notification.createMany({
         data: [
           {
@@ -1364,6 +1389,7 @@ export class BusinessService {
     // A profile edit can be the step that completes onboarding for a business
     // an affiliate introduced. Promotion is idempotent.
     void this.promoteAcquisitionOnboarding(businessId);
+    void this.awardLocalAffiliateOnboarding(businessId);
 
     // Fan out to apps that (a) support the BUSINESS role and (b) registered a
     // profile-sync endpoint. Fire-and-forget: the profile is already saved.
@@ -1420,6 +1446,19 @@ export class BusinessService {
     } catch (error) {
       this.logger.warn(
         `Could not promote acquisition onboarding for business ${businessId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
+  private async awardLocalAffiliateOnboarding(businessId: string) {
+    if (!this.affiliateReferrals) return;
+    try {
+      await this.affiliateReferrals.awardOnboardingForBusiness(businessId);
+    } catch (error) {
+      this.logger.warn(
+        `Could not award local affiliate onboarding reward for business ${businessId}: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );

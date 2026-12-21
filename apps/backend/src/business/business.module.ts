@@ -8,6 +8,7 @@ import { TASK_EVENT_QUEUE } from '../queue/queue.constants';
 import { GeographyModule } from '../geography/geography.module';
 import { BusinessAcquisitionModule } from '../affiliate/business-acquisition.module';
 import { ProfileSyncModule } from '../profile-sync/profile-sync.module';
+import { LocalAffiliateReferralModule } from '../local-affiliate/local-affiliate-referral.module';
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { ProfileSyncModule } from '../profile-sync/profile-sync.module';
     GeographyModule,
     BusinessAcquisitionModule,
     ProfileSyncModule,
+    LocalAffiliateReferralModule,
     BullModule.registerQueue({
       name: TASK_EVENT_QUEUE,
     }),
