@@ -1016,6 +1016,7 @@ function RedemptionOfferForm({
         ) : null}
         {step < STEPS.length - 1 ? (
           <button
+            key="wizard-next"
             type="button"
             className={btnPrimary}
             onClick={goNext}
@@ -1024,7 +1025,7 @@ function RedemptionOfferForm({
             Next <ArrowRight className="h-3 w-3" />
           </button>
         ) : (
-          <button type="submit" className={btnPrimary} disabled={!canSubmit}>
+          <button key="wizard-submit" type="submit" className={btnPrimary} disabled={!canSubmit}>
             <Save className="h-3 w-3" />
             {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Create reward'}
           </button>

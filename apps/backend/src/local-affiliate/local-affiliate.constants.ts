@@ -35,6 +35,23 @@ export const AFFILIATE_ELIGIBLE_ROLES: Role[] = [
  */
 export const AFFILIATE_PROMOTER_ROLES: Role[] = AFFILIATE_ELIGIBLE_ROLES;
 
+/** Roles a referral offer may target. Empty target list = all users. */
+export const REFERRAL_ROLES: string[] = [
+  Role.BUSINESS,
+  Role.CUSTOMER,
+  Role.PARTNER,
+  Role.AGENT,
+  Role.CONSULTANT,
+  Role.ACCOUNT_MANAGER,
+];
+
+/** Qualifying events that can be rewarded through Admin → Affiliate Rewards. */
+export const CREATABLE_REWARD_RULE_EVENTS: AffiliateQualifyingEvent[] = [
+  AffiliateQualifyingEvent.LINK_CLICK,
+  AffiliateQualifyingEvent.ONBOARDING_COMPLETED,
+  AffiliateQualifyingEvent.APPROVED_PURCHASE,
+];
+
 /** Events that imply a purchase-like outcome and therefore need a click. */
 export const PURCHASE_LIKE_EVENTS: AffiliateQualifyingEvent[] = [
   AffiliateQualifyingEvent.APPROVED_PURCHASE,
@@ -49,6 +66,7 @@ const ALL_EVENTS: AffiliateQualifyingEvent[] = [
   AffiliateQualifyingEvent.APPROVED_PURCHASE,
   AffiliateQualifyingEvent.VERIFIED_REDEMPTION,
   AffiliateQualifyingEvent.CANCELLED_REFUNDED,
+  AffiliateQualifyingEvent.ONBOARDING_COMPLETED,
 ];
 
 /**

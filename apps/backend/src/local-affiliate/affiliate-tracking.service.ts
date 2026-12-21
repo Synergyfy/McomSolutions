@@ -3,7 +3,7 @@ import { Request } from 'express';
 import { PrismaService } from '../prisma/prisma.service';
 import { AffiliateCatalogueService } from './affiliate-catalogue.service';
 import { AffiliateRewardService } from './affiliate-reward.service';
-import { hashIp } from './local-affiliate.util';
+import { appendQueryParam, hashIp } from './local-affiliate.util';
 
 export interface ResolvedClick {
   trackingLinkId: string;
@@ -47,6 +47,11 @@ export class AffiliateTrackingService {
         where: { code },
         include: {
           offer: true,
+          localAffiliate: {
+            select: {
+              user: { select: { referralCode: true } },
+            },
+          },
         },
       });
     } catch (error) {
@@ -61,10 +66,20 @@ export class AffiliateTrackingService {
     if (!link || !link.isActive || !link.offer) return null;
     if (link.offer.status !== 'ACTIVE') return null;
 
-    const destination = this.catalogue.buildTrackingDestination(
+    let destination = this.catalogue.buildTrackingDestination(
       link.code,
       link.offer.destinationUrl,
     );
+    // Referral offers register a new CHS identity. Pass the referring user's
+    // normal referral code so `referredById` is recorded on the new account
+    // while the local-affiliate tracking code drives the offer rewards.
+    if (link.offer.isReferralOffer && link.localAffiliate?.user?.referralCode) {
+      destination = appendQueryParam(
+        destination,
+        'ref',
+        link.localAffiliate.user.referralCode,
+      );
+    }
 
     // Click persistence is best-effort. A failure must not block the visitor.
     try {

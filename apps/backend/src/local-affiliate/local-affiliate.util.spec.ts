@@ -1,5 +1,6 @@
 import {
   appendQueryParam,
+  buildReferralDestinationPath,
   generateTrackingCode,
   generateVoucherCode,
   hashIp,
@@ -160,6 +161,32 @@ describe('local-affiliate utilities', () => {
       expect(isHttpUrl('javascript:alert(1)')).toBe(false);
       expect(isHttpUrl('/relative')).toBe(false);
       expect(isHttpUrl('not a url')).toBe(false);
+    });
+  });
+
+  describe('buildReferralDestinationPath', () => {
+    it('routes single roles to their signup pages', () => {
+      expect(buildReferralDestinationPath(['BUSINESS'])).toBe(
+        '/getstarted/business?entry=signup',
+      );
+      expect(buildReferralDestinationPath(['CUSTOMER'])).toBe('/register/customer');
+      expect(buildReferralDestinationPath(['AGENT'])).toBe(
+        '/register/affiliate/signup?role=agent',
+      );
+      expect(buildReferralDestinationPath(['ACCOUNT_MANAGER'])).toBe(
+        '/register/affiliate/signup?role=account-manager',
+      );
+    });
+
+    it('routes all users or mixed roles to the general registration page', () => {
+      expect(buildReferralDestinationPath([])).toBe('/register');
+      expect(buildReferralDestinationPath(['BUSINESS', 'CUSTOMER'])).toBe('/register');
+    });
+
+    it('routes multiple affiliate roles to the affiliate chooser', () => {
+      expect(
+        buildReferralDestinationPath(['AGENT', 'CONSULTANT', 'ACCOUNT_MANAGER']),
+      ).toBe('/register/affiliate');
     });
   });
 });

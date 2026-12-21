@@ -55,6 +55,124 @@ const PROMOTER_ROLE_OPTIONS: Array<{ value: string; label: string; hint: string 
   { value: 'ACCOUNT_MANAGER', label: 'Account managers', hint: 'Managed accounts' },
 ];
 
+const AFFILIATE_SIGNUP_ROLES = ['AGENT', 'CONSULTANT', 'ACCOUNT_MANAGER'] as const;
+
+const REFERRAL_ROLE_OPTIONS: Array<{ value: string; label: string; hint: string }> = [
+  { value: 'BUSINESS', label: 'Business', hint: 'Business owners and companies' },
+  { value: 'CUSTOMER', label: 'Customer', hint: 'Individual CHS customers' },
+  { value: 'AGENT', label: 'Agent', hint: 'Field and commission agents' },
+  { value: 'CONSULTANT', label: 'Consultant', hint: 'Advisory consultants' },
+  { value: 'ACCOUNT_MANAGER', label: 'Account manager', hint: 'Managed accounts' },
+  { value: 'PARTNER', label: 'Partner', hint: 'Partner accounts' },
+];
+
+type ReferralAudiencePreset =
+  | 'ALL'
+  | 'BUSINESS'
+  | 'CUSTOMER'
+  | 'AFFILIATES'
+  | 'AGENT'
+  | 'CUSTOM';
+
+const REFERRAL_AUDIENCE_OPTIONS: Array<{
+  value: Exclude<ReferralAudiencePreset, 'CUSTOM'>;
+  title: string;
+  description: string;
+}> = [
+  {
+    value: 'ALL',
+    title: 'All users',
+    description: 'Anyone can register through the link. They land on the general registration chooser.',
+  },
+  {
+    value: 'BUSINESS',
+    title: 'Businesses only',
+    description: 'Sends visitors straight to the business onboarding flow.',
+  },
+  {
+    value: 'CUSTOMER',
+    title: 'Customers only',
+    description: 'Sends visitors to the customer registration page.',
+  },
+  {
+    value: 'AFFILIATES',
+    title: 'Affiliates only',
+    description: 'Sends visitors to the affiliate role chooser (agent, consultant or account manager).',
+  },
+  {
+    value: 'AGENT',
+    title: 'Agents only',
+    description: 'Sends visitors straight to the agent signup form.',
+  },
+];
+
+const AFFILIATE_ROLE_SLUG: Record<string, string> = {
+  AGENT: 'agent',
+  CONSULTANT: 'consultant',
+  ACCOUNT_MANAGER: 'account-manager',
+};
+
+function rolesForReferralPreset(
+  preset: Exclude<ReferralAudiencePreset, 'CUSTOM'>,
+): string[] {
+  switch (preset) {
+    case 'ALL':
+      return [];
+    case 'BUSINESS':
+      return ['BUSINESS'];
+    case 'CUSTOMER':
+      return ['CUSTOMER'];
+    case 'AFFILIATES':
+      return [...AFFILIATE_SIGNUP_ROLES];
+    case 'AGENT':
+      return ['AGENT'];
+  }
+}
+
+function referralPresetFromRoles(roles: string[]): ReferralAudiencePreset {
+  const normalized = [...roles].map((role) => role.toUpperCase()).sort();
+  if (normalized.length === 0) return 'ALL';
+  if (normalized.length === 1) {
+    if (normalized[0] === 'BUSINESS') return 'BUSINESS';
+    if (normalized[0] === 'CUSTOMER') return 'CUSTOMER';
+    if (normalized[0] === 'AGENT') return 'AGENT';
+  }
+  const affiliates = [...AFFILIATE_SIGNUP_ROLES].sort();
+  if (
+    normalized.length === affiliates.length &&
+    normalized.every((role, index) => role === affiliates[index])
+  ) {
+    return 'AFFILIATES';
+  }
+  return 'CUSTOM';
+}
+
+function referralDestinationPath(roles: string[]): string {
+  const normalized = roles.map((role) => role.toUpperCase()).filter(Boolean);
+  if (normalized.length === 0) return '/register';
+  if (normalized.length === 1) {
+    const role = normalized[0];
+    if (role === 'BUSINESS') return '/getstarted/business?entry=signup';
+    if (role === 'CUSTOMER') return '/register/customer';
+    if ((AFFILIATE_SIGNUP_ROLES as readonly string[]).includes(role)) {
+      return `/register/affiliate/signup?role=${AFFILIATE_ROLE_SLUG[role]}`;
+    }
+    return '/register';
+  }
+  if (normalized.every((role) => (AFFILIATE_SIGNUP_ROLES as readonly string[]).includes(role))) {
+    return '/register/affiliate';
+  }
+  return '/register';
+}
+
+function referralAudienceLabel(roles: string[]): string {
+  if (roles.length === 0) return 'All users';
+  const labels = roles.map(
+    (role) => REFERRAL_ROLE_OPTIONS.find((option) => option.value === role)?.label ?? role,
+  );
+  return labels.join(', ');
+}
+
 const STATUS_OPTIONS: Array<{ value: string; title: string; description: string }> = [
   {
     value: 'DRAFT',
@@ -149,6 +267,9 @@ function OfferForm({ offer }: { offer: any | null }) {
   const initialPromoterRoles: string[] = Array.isArray(offer?.promoterRoles)
     ? offer.promoterRoles
     : [];
+  const initialReferralRoles: string[] = Array.isArray(offer?.referralRoles)
+    ? offer.referralRoles
+    : [];
 
   const [step, setStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -158,11 +279,14 @@ function OfferForm({ offer }: { offer: any | null }) {
     description: offer?.description ?? '',
     imageUrl: offer?.imageUrl ?? '',
     destinationUrl: offer?.destinationUrl ?? '',
+    isReferralOffer: Boolean(offer?.isReferralOffer),
     customerBenefitLabel: offer?.customerBenefit?.label
       ? String(offer.customerBenefit.label)
       : '',
     rewardRuleId: offer?.rewardRuleId ?? '',
-    redemptionMethod: offer?.redemptionMethod ?? 'NONE',
+    onboardingRewardRuleId: offer?.onboardingRewardRuleId ?? '',
+    purchaseRewardSource: offer?.purchaseRewardSource ?? 'NONE',
+    purchaseRewardRuleId: offer?.purchaseRewardRuleId ?? '',
     holdDays: String(offer?.holdDays ?? 0),
     startsAt: toDateInput(offer?.startsAt),
     endsAt: toDateInput(offer?.endsAt),
@@ -172,12 +296,23 @@ function OfferForm({ offer }: { offer: any | null }) {
     initialPromoterRoles.length > 0 ? 'SPECIFIC' : 'ALL',
   );
   const [promoterRoles, setPromoterRoles] = useState<string[]>(initialPromoterRoles);
+  const [referralRoles, setReferralRoles] = useState<string[]>(initialReferralRoles);
+  const [referralAudience, setReferralAudience] = useState<ReferralAudiencePreset>(() =>
+    referralPresetFromRoles(initialReferralRoles),
+  );
 
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
 
   const toggleRole = (role: string) =>
     setPromoterRoles((current) =>
+      current.includes(role)
+        ? current.filter((item) => item !== role)
+        : [...current, role],
+    );
+
+  const toggleReferralRole = (role: string) =>
+    setReferralRoles((current) =>
       current.includes(role)
         ? current.filter((item) => item !== role)
         : [...current, role],
@@ -195,8 +330,39 @@ function OfferForm({ offer }: { offer: any | null }) {
     () => (rules.data?.data ?? []).filter((rule: any) => rule.qualifyingEvent === 'LINK_CLICK'),
     [rules.data],
   );
+  const onboardingRules = useMemo(
+    () =>
+      (rules.data?.data ?? []).filter(
+        (rule: any) => rule.qualifyingEvent === 'ONBOARDING_COMPLETED',
+      ),
+    [rules.data],
+  );
+  const purchaseRules = useMemo(
+    () =>
+      (rules.data?.data ?? []).filter(
+        (rule: any) => rule.qualifyingEvent === 'APPROVED_PURCHASE',
+      ),
+    [rules.data],
+  );
+
+  const wizardSteps = useMemo(
+    () =>
+      STEPS.map((wizardStep) =>
+        wizardStep.key === 'link' && form.isReferralOffer
+          ? { ...wizardStep, label: 'Referral target', hint: 'Who they register as' }
+          : wizardStep,
+      ),
+    [form.isReferralOffer],
+  );
 
   const urlLooksValid = /^https?:\/\/\S+$/i.test(form.destinationUrl.trim());
+  const referralAudienceValid =
+    referralAudience !== 'CUSTOM' || referralRoles.length > 0;
+  const activeReferralRoles =
+    referralAudience === 'CUSTOM'
+      ? referralRoles
+      : rolesForReferralPreset(referralAudience);
+  const referralDestination = referralDestinationPath(activeReferralRoles);
   const titleError =
     form.title.trim().length > 0 && form.title.trim().length < 3
       ? 'Use at least 3 characters.'
@@ -218,7 +384,7 @@ function OfferForm({ offer }: { offer: any | null }) {
       case 'basics':
         return form.title.trim().length >= 3 && form.description.trim().length >= 20;
       case 'link':
-        return urlLooksValid;
+        return form.isReferralOffer ? referralAudienceValid : urlLooksValid;
       case 'promoters':
         return audienceValid;
       default:
@@ -234,7 +400,9 @@ function OfferForm({ offer }: { offer: any | null }) {
       case 'basics':
         return 'Add a title of at least 3 characters and a description of at least 20.';
       case 'link':
-        return 'Enter the full offer link, starting with http:// or https://.';
+        return form.isReferralOffer
+          ? 'Choose at least one referral role, or switch back to all users.'
+          : 'Enter the full offer link, starting with http:// or https://.';
       case 'promoters':
         return 'Choose at least one account type, or allow all users.';
       default:
@@ -260,16 +428,27 @@ function OfferForm({ offer }: { offer: any | null }) {
       subtitle: form.subtitle.trim() || null,
       description: form.description.trim(),
       imageUrl: form.imageUrl || null,
-      destinationUrl: form.destinationUrl.trim(),
+      ...(form.isReferralOffer
+        ? {}
+        : { destinationUrl: form.destinationUrl.trim() }),
+      isReferralOffer: form.isReferralOffer,
+      referralRoles: form.isReferralOffer ? activeReferralRoles : [],
       customerBenefit: form.customerBenefitLabel.trim()
         ? { type: 'LABEL', label: form.customerBenefitLabel.trim() }
         : null,
       promoterRoles: promoterAudience === 'ALL' ? [] : promoterRoles,
-      redemptionMethod: form.redemptionMethod,
       holdDays: Number(form.holdDays) || 0,
       startsAt: form.startsAt || null,
       endsAt: form.endsAt || null,
       rewardRuleId: form.rewardRuleId || null,
+      onboardingRewardRuleId: form.isReferralOffer
+        ? form.onboardingRewardRuleId || null
+        : null,
+      purchaseRewardSource: form.isReferralOffer ? form.purchaseRewardSource : 'NONE',
+      purchaseRewardRuleId:
+        form.isReferralOffer && form.purchaseRewardSource === 'AFFILIATE_RULE'
+          ? form.purchaseRewardRuleId || null
+          : null,
       status: form.status,
     };
 
@@ -297,6 +476,13 @@ function OfferForm({ offer }: { offer: any | null }) {
   };
 
   const selectedRule = linkClickRules.find((rule: any) => rule.id === form.rewardRuleId);
+  const selectedOnboardingRule = onboardingRules.find(
+    (rule: any) => rule.id === form.onboardingRewardRuleId,
+  );
+  const selectedPurchaseRule = purchaseRules.find(
+    (rule: any) => rule.id === form.purchaseRewardRuleId,
+  );
+  const referralRoleSummary = referralAudienceLabel(activeReferralRoles);
   const audienceLabel =
     promoterAudience === 'ALL'
       ? 'All users'
@@ -351,13 +537,43 @@ function OfferForm({ offer }: { offer: any | null }) {
 
       {error ? <ErrorNote message={error} /> : null}
 
-      <WizardStepper steps={STEPS} current={step} onSelect={setStep} />
+      <WizardStepper steps={wizardSteps} current={step} onSelect={setStep} />
 
       {STEPS[step].key === 'basics' ? (
         <Section
           title="Basics"
           description="What affiliates and customers see on the offer card and offer page."
         >
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-slate-900">Referral offer</p>
+              <p className="mt-0.5 max-w-2xl text-[11px] leading-snug text-slate-500">
+                Send visitors to a CHS signup page instead of an external link, and reward the
+                affiliate across three stages: click, onboarding completed, and membership or
+                access-pass purchase.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={form.isReferralOffer}
+              aria-label="Referral offer"
+              onClick={() => set('isReferralOffer', !form.isReferralOffer)}
+              className={cx(
+                'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors',
+                form.isReferralOffer
+                  ? 'border-orange-600 bg-orange-600'
+                  : 'border-slate-300 bg-slate-200',
+              )}
+            >
+              <span
+                className={cx(
+                  'inline-block h-4 w-4 rounded-full bg-white shadow transition-transform',
+                  form.isReferralOffer ? 'translate-x-[22px]' : 'translate-x-[3px]',
+                )}
+              />
+            </button>
+          </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field
               id="offer-title"
@@ -444,35 +660,118 @@ function OfferForm({ offer }: { offer: any | null }) {
       ) : null}
 
       {STEPS[step].key === 'link' ? (
-        <Section
-          title="Where it points"
-          description="The link affiliates share and the destination it redirects visitors to."
-        >
-          <div className="grid gap-3">
-            <Field
-              id="offer-destination"
-              label="Offer link"
-              hint="Where a visitor lands after clicking an affiliate's share link. Paste the full https:// link from MCOM Mall (product, offer or business page). It is never shown to affiliates."
-              error={destinationError ?? undefined}
-            >
-              <div className="relative">
-                <Link2 className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
-                <input
-                  id="offer-destination"
-                  value={form.destinationUrl}
-                  onChange={(e) => set('destinationUrl', e.target.value)}
-                  placeholder="https://mall.mcom.com/offer/weekend-brunch"
-                  className={cx(fieldInput, 'pl-8 font-mono text-[11px]')}
+        form.isReferralOffer ? (
+          <Section
+            title="Referral target"
+            description="Who can register through this referral link. The signup destination is built automatically from the roles you choose."
+          >
+            <div className="grid gap-3">
+              <div className="grid gap-2 sm:grid-cols-2">
+                {REFERRAL_AUDIENCE_OPTIONS.map((option) => (
+                  <ChoiceCard
+                    key={option.value}
+                    selected={referralAudience === option.value}
+                    onSelect={() => {
+                      setReferralAudience(option.value);
+                      setReferralRoles(rolesForReferralPreset(option.value));
+                    }}
+                    title={option.title}
+                    description={option.description}
+                  />
+                ))}
+                <ChoiceCard
+                  selected={referralAudience === 'CUSTOM'}
+                  onSelect={() => setReferralAudience('CUSTOM')}
+                  title="Select roles"
+                  description="Pick exactly which account types can register through this link."
                 />
               </div>
-            </Field>
-            <div className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-snug text-slate-500 ring-1 ring-inset ring-slate-200">
-              Each affiliate gets their own tracking link that forwards visitors to this
-              address with a single opaque <code className="font-mono">laf</code> code
-              appended. The destination itself is never shown to affiliates.
+
+              {referralAudience === 'CUSTOM' ? (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    Roles to refer
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {REFERRAL_ROLE_OPTIONS.map((option) => {
+                      const selected = referralRoles.includes(option.value);
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          onClick={() => toggleReferralRole(option.value)}
+                          aria-pressed={selected}
+                          title={option.hint}
+                          className={cx(
+                            'inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors',
+                            selected
+                              ? 'border-orange-400 bg-orange-50 text-orange-800'
+                              : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50',
+                          )}
+                        >
+                          <span
+                            className={cx(
+                              'flex h-3.5 w-3.5 items-center justify-center rounded-[4px] border',
+                              selected
+                                ? 'border-orange-600 bg-orange-600 text-white'
+                                : 'border-slate-300 bg-white',
+                            )}
+                          >
+                            {selected ? <Check className="h-2.5 w-2.5" /> : null}
+                          </span>
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-snug text-slate-500 ring-1 ring-inset ring-slate-200">
+                <p className="font-semibold text-slate-700">Visitors will be sent to</p>
+                <p className="mt-1 break-all font-mono text-[11px] text-slate-800">
+                  {referralDestination}
+                </p>
+                <p className="mt-1">
+                  Each affiliate gets their own tracking link pointing at this page with a single
+                  opaque <code className="font-mono">laf</code> code and the referrer's{' '}
+                  <code className="font-mono">ref</code> appended. The referred account is still
+                  recorded as referred by the affiliate's CHS identity.
+                </p>
+              </div>
             </div>
-          </div>
-        </Section>
+          </Section>
+        ) : (
+          <Section
+            title="Where it points"
+            description="The link affiliates share and the destination it redirects visitors to."
+          >
+            <div className="grid gap-3">
+              <Field
+                id="offer-destination"
+                label="Offer link"
+                hint="Where a visitor lands after clicking an affiliate's share link. Paste the full https:// link from MCOM Mall (product, offer or business page). It is never shown to affiliates."
+                error={destinationError ?? undefined}
+              >
+                <div className="relative">
+                  <Link2 className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                  <input
+                    id="offer-destination"
+                    value={form.destinationUrl}
+                    onChange={(e) => set('destinationUrl', e.target.value)}
+                    placeholder="https://mall.mcom.com/offer/weekend-brunch"
+                    className={cx(fieldInput, 'pl-8 font-mono text-[11px]')}
+                  />
+                </div>
+              </Field>
+              <div className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-snug text-slate-500 ring-1 ring-inset ring-slate-200">
+                Each affiliate gets their own tracking link that forwards visitors to this
+                address with a single opaque <code className="font-mono">laf</code> code
+                appended. The destination itself is never shown to affiliates.
+              </div>
+            </div>
+          </Section>
+        )
       ) : null}
 
       {STEPS[step].key === 'promoters' ? (
@@ -547,33 +846,159 @@ function OfferForm({ offer }: { offer: any | null }) {
       ) : null}
 
       {STEPS[step].key === 'reward' ? (
-        <Section
-          title="Affiliate reward"
-          description="What the affiliate earns. Link-only offers can only reward clicks."
-        >
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field
-              id="offer-rule"
-              label="Reward rule"
-              hint="What the affiliate earns from this offer. Only link-click rules are allowed here: a link-only offer can record a click, but cannot verify a sale, booking or redemption."
-              className="sm:col-span-2"
-            >
-              <select
-                id="offer-rule"
-                value={form.rewardRuleId}
-                onChange={(e) => set('rewardRuleId', e.target.value)}
-                className={fieldInput}
-              >
-                <option value="">No affiliate reward (traffic only)</option>
-                {linkClickRules.map((rule: any) => (
-                  <option key={rule.id} value={rule.id}>
-                    v{rule.version} · {rule.name}
+        form.isReferralOffer ? (
+          <Section
+            title="Referral rewards"
+            description="Configure what the affiliate earns at each stage of the referral. Each stage is optional."
+          >
+            <div className="grid gap-3">
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="text-xs font-semibold text-slate-900">1 · Click</p>
+                <p className="mb-2 mt-0.5 text-[11px] text-slate-500">
+                  Points when someone clicks the affiliate's referral link.
+                </p>
+                <select
+                  id="offer-rule"
+                  value={form.rewardRuleId}
+                  onChange={(e) => set('rewardRuleId', e.target.value)}
+                  className={fieldInput}
+                >
+                  <option value="">No click reward</option>
+                  {linkClickRules.map((rule: any) => (
+                    <option key={rule.id} value={rule.id}>
+                      v{rule.version} · {rule.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="text-xs font-semibold text-slate-900">
+                  2 · Business fully onboarded
+                </p>
+                <p className="mb-2 mt-0.5 text-[11px] text-slate-500">
+                  Points when the referred account completes onboarding.
+                </p>
+                <select
+                  id="offer-onboarding-rule"
+                  value={form.onboardingRewardRuleId}
+                  onChange={(e) => set('onboardingRewardRuleId', e.target.value)}
+                  className={fieldInput}
+                >
+                  <option value="">No onboarding reward</option>
+                  {onboardingRules.map((rule: any) => (
+                    <option key={rule.id} value={rule.id}>
+                      v{rule.version} · {rule.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-3">
+                <p className="text-xs font-semibold text-slate-900">
+                  3 · Membership or access-pass purchase
+                </p>
+                <p className="mb-2 mt-0.5 text-[11px] text-slate-500">
+                  The most important stage: what the affiliate earns when the referred business
+                  pays for a membership or access pass.
+                </p>
+                <select
+                  id="offer-purchase-source"
+                  value={form.purchaseRewardSource}
+                  onChange={(e) => set('purchaseRewardSource', e.target.value)}
+                  className={fieldInput}
+                >
+                  <option value="NONE">No purchase reward</option>
+                  <option value="REFERRAL_CONFIG">
+                    Use the referral reward from Admin → Referrals
                   </option>
-                ))}
-              </select>
-            </Field>
-          </div>
-        </Section>
+                  <option value="AFFILIATE_RULE">
+                    Use a reward rule from Admin → Affiliate Rewards
+                  </option>
+                </select>
+
+                {form.purchaseRewardSource === 'REFERRAL_CONFIG' ? (
+                  <p className="mt-2 text-[11px] leading-snug text-slate-500">
+                    Uses the active referral configuration (role and plan eligibility included).
+                    The GBP reward is converted to points at 100 points per £1 and paid to the
+                    local affiliate. The standard referral commission is skipped for this
+                    purchase so it is not paid twice.
+                  </p>
+                ) : null}
+
+                {form.purchaseRewardSource === 'AFFILIATE_RULE' ? (
+                  <div className="mt-2">
+                    <label
+                      htmlFor="offer-purchase-rule"
+                      className="mb-1 block text-[11px] font-medium text-slate-600"
+                    >
+                      Purchase reward rule
+                    </label>
+                    <select
+                      id="offer-purchase-rule"
+                      value={form.purchaseRewardRuleId}
+                      onChange={(e) => set('purchaseRewardRuleId', e.target.value)}
+                      className={fieldInput}
+                    >
+                      <option value="">Choose a purchase reward rule</option>
+                      {purchaseRules.map((rule: any) => (
+                        <option key={rule.id} value={rule.id}>
+                          v{rule.version} · {rule.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-snug text-slate-500 ring-1 ring-inset ring-slate-200">
+                Need new rewards? Create click, onboarding and purchase point rules in{' '}
+                <Link
+                  to="/admin/affiliate-rewards"
+                  className="font-semibold text-orange-700 hover:underline"
+                >
+                  Admin → Affiliate Rewards
+                </Link>
+                , or manage the global purchase reward in{' '}
+                <Link
+                  to="/admin/referrals"
+                  className="font-semibold text-orange-700 hover:underline"
+                >
+                  Admin → Referrals
+                </Link>
+                .
+              </div>
+            </div>
+          </Section>
+        ) : (
+          <Section
+            title="Affiliate reward"
+            description="What the affiliate earns. Link-only offers can only reward clicks."
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field
+                id="offer-rule"
+                label="Reward rule"
+                hint="What the affiliate earns from this offer. Only link-click rules are allowed here: a link-only offer can record a click, but cannot verify a sale, booking or redemption."
+                className="sm:col-span-2"
+              >
+                <select
+                  id="offer-rule"
+                  value={form.rewardRuleId}
+                  onChange={(e) => set('rewardRuleId', e.target.value)}
+                  className={fieldInput}
+                >
+                  <option value="">No affiliate reward (traffic only)</option>
+                  {linkClickRules.map((rule: any) => (
+                    <option key={rule.id} value={rule.id}>
+                      v{rule.version} · {rule.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          </Section>
+        )
       ) : null}
 
       {STEPS[step].key === 'availability' ? (
@@ -628,33 +1053,6 @@ function OfferForm({ offer }: { offer: any | null }) {
                 then they become available to spend.
               </p>
             </Field>
-
-            <Field
-              id="offer-redemption"
-              label="Redemption method"
-              hint="How the referred customer uses what they were promised — not how the affiliate is paid. 'None' needs no code (the benefit is applied automatically). 'Platform code' issues a MCOM code the customer shows. 'Provider code' is a code issued by the business. 'Manual' is redeemed by an admin."
-            >
-              <select
-                id="offer-redemption"
-                value={form.redemptionMethod}
-                onChange={(e) => set('redemptionMethod', e.target.value)}
-                className={fieldInput}
-              >
-                <option value="NONE">None — no code needed</option>
-                <option value="PLATFORM_CODE">MCOM platform code</option>
-                <option value="PROVIDER_CODE">Business/provider code</option>
-                <option value="MANUAL">Manual — admin confirms</option>
-              </select>
-              <p className="mt-1 text-[10px] leading-snug text-slate-500">
-                {form.redemptionMethod === 'NONE'
-                  ? 'The customer simply shows the offer page or reference.'
-                  : form.redemptionMethod === 'PLATFORM_CODE'
-                    ? 'MCOM generates a code the customer shows at the venue.'
-                    : form.redemptionMethod === 'PROVIDER_CODE'
-                      ? 'The business issues its own code for the customer.'
-                      : 'An admin marks each redemption as used by hand.'}
-              </p>
-            </Field>
           </div>
         </Section>
       ) : null}
@@ -688,11 +1086,19 @@ function OfferForm({ offer }: { offer: any | null }) {
             <div className="grid gap-x-6 sm:grid-cols-2">
               <div>
                 <SummaryRow label="Title" value={form.title.trim() || '—'} />
+                {form.isReferralOffer ? (
+                  <SummaryRow label="Offer type" value="Referral offer" />
+                ) : null}
+                {form.isReferralOffer ? (
+                  <SummaryRow label="Referral target" value={referralRoleSummary} />
+                ) : null}
                 <SummaryRow
-                  label="Offer link"
+                  label={form.isReferralOffer ? 'Signup destination' : 'Offer link'}
                   value={
                     <span className="break-all font-mono text-[10px]">
-                      {form.destinationUrl.trim() || '—'}
+                      {form.isReferralOffer
+                        ? referralDestination
+                        : form.destinationUrl.trim() || '—'}
                     </span>
                   }
                 />
@@ -700,11 +1106,35 @@ function OfferForm({ offer }: { offer: any | null }) {
               </div>
               <div>
                 <SummaryRow
-                  label="Reward rule"
+                  label={form.isReferralOffer ? 'Click reward' : 'Reward rule'}
                   value={
                     selectedRule ? `v${selectedRule.version} · ${selectedRule.name}` : 'None'
                   }
                 />
+                {form.isReferralOffer ? (
+                  <>
+                    <SummaryRow
+                      label="Onboarding reward"
+                      value={
+                        selectedOnboardingRule
+                          ? `v${selectedOnboardingRule.version} · ${selectedOnboardingRule.name}`
+                          : 'None'
+                      }
+                    />
+                    <SummaryRow
+                      label="Purchase reward"
+                      value={
+                        form.purchaseRewardSource === 'REFERRAL_CONFIG'
+                          ? 'Referral reward configuration'
+                          : form.purchaseRewardSource === 'AFFILIATE_RULE'
+                            ? selectedPurchaseRule
+                              ? `v${selectedPurchaseRule.version} · ${selectedPurchaseRule.name}`
+                              : 'Not selected'
+                            : 'None'
+                      }
+                    />
+                  </>
+                ) : null}
                 <SummaryRow
                   label="Runs"
                   value={`${formatDate(form.startsAt || null)} → ${
@@ -734,6 +1164,7 @@ function OfferForm({ offer }: { offer: any | null }) {
         ) : null}
         {step < STEPS.length - 1 ? (
           <button
+            key="wizard-next"
             type="button"
             className={btnPrimary}
             onClick={goNext}
@@ -742,7 +1173,7 @@ function OfferForm({ offer }: { offer: any | null }) {
             Next <ArrowRight className="h-3 w-3" />
           </button>
         ) : (
-          <button type="submit" className={btnPrimary} disabled={!canSubmit}>
+          <button key="wizard-submit" type="submit" className={btnPrimary} disabled={!canSubmit}>
             <Save className="h-3 w-3" />
             {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Create offer'}
           </button>

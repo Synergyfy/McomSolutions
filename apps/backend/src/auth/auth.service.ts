@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Optional,
   BadRequestException,
   ConflictException,
   UnauthorizedException,
@@ -32,6 +33,7 @@ import { LocationAssignmentService } from '../geography/location-assignment.serv
 import type { ResolvedPostcode } from '../geography/postcode.service';
 import { BusinessAcquisitionService } from '../affiliate/business-acquisition.service';
 import { ProfileSyncService } from '../profile-sync/profile-sync.service';
+import { AffiliateReferralService } from '../local-affiliate/affiliate-referral.service';
 import { appSupportsRole } from '../common/profile-sync/profile-sync.constants';
 import {
   OTP_COOLDOWN_SECONDS,
@@ -59,6 +61,7 @@ export class AuthService {
     private locationAssignment: LocationAssignmentService,
     private businessAcquisition: BusinessAcquisitionService,
     private profileSync: ProfileSyncService,
+    @Optional() private readonly affiliateReferrals?: AffiliateReferralService,
   ) {}
 
   private getSmtpTransporter(): nodemailer.Transporter | null {
@@ -839,6 +842,13 @@ export class AuthService {
       ? await this.businessAcquisition.resolveInvitationForRegistration(data.affiliateInvite)
       : null;
 
+    const localReferralLink = data.localAffiliateTrackingCode
+      ? await this.affiliateReferrals?.resolveTrackingCode(
+          String(data.localAffiliateTrackingCode),
+          Role.BUSINESS,
+        )
+      : null;
+
     // Create user, business profile, and wallet atomically.
     // Phase 5: a trashed row may still hold the email (hidden by the
     // soft-delete extension) — translate the unique violation to a 409.
@@ -847,6 +857,7 @@ export class AuthService {
       newUser = await this.prisma.$transaction(async (tx) => {
       const referredById =
         affiliateInvitation?.affiliateUserId ??
+        localReferralLink?.localAffiliate.userId ??
         (await this.resolveReferrerId(tx, data.referredByCode));
       const referralCode = await generateUniqueReferralCode(tx);
       const user = await tx.user.create({
@@ -934,6 +945,14 @@ export class AuthService {
           );
         }
       }
+      if (localReferralLink) {
+        await this.affiliateReferrals?.linkReferredUser({
+          referredUserId: newUser.id,
+          trackingLinkId: localReferralLink.id,
+          offerId: localReferralLink.offerId,
+          localAffiliateId: localReferralLink.localAffiliateId,
+        });
+      }
     }
 
     return this.login(newUser);
@@ -976,11 +995,20 @@ export class AuthService {
     const salt = await bcrypt.genSalt(12);
     const passwordHash = await bcrypt.hash(data.password || 'password123', salt);
 
+    const localReferralLink = data.localAffiliateTrackingCode
+      ? await this.affiliateReferrals?.resolveTrackingCode(
+          String(data.localAffiliateTrackingCode),
+          Role.CUSTOMER,
+        )
+      : null;
+
     // Create user + wallet atomically (Phase 5: see registerBusiness for P2002 note)
     let newUser;
     try {
       newUser = await this.prisma.$transaction(async (tx) => {
-      const referredById = await this.resolveReferrerId(tx, data.referredByCode);
+      const referredById =
+        localReferralLink?.localAffiliate.userId ??
+        (await this.resolveReferrerId(tx, data.referredByCode));
       const referralCode = await generateUniqueReferralCode(tx);
       const user = await tx.user.create({
         data: {
@@ -1024,6 +1052,15 @@ export class AuthService {
       }
     }
 
+    if (localReferralLink) {
+      await this.affiliateReferrals?.linkReferredUser({
+        referredUserId: newUser.id,
+        trackingLinkId: localReferralLink.id,
+        offerId: localReferralLink.offerId,
+        localAffiliateId: localReferralLink.localAffiliateId,
+      });
+    }
+
     return this.login(newUser);
   }
 
@@ -1061,11 +1098,20 @@ export class AuthService {
 
     const phone = data.phone || data.phoneNumber || null;
 
+    const localReferralLink = data.localAffiliateTrackingCode
+      ? await this.affiliateReferrals?.resolveTrackingCode(
+          String(data.localAffiliateTrackingCode),
+          targetRole,
+        )
+      : null;
+
     // Phase 5: see registerBusiness for P2002 note.
     let affiliateUser;
     try {
       affiliateUser = await this.prisma.$transaction(async (tx) => {
-      const referredById = await this.resolveReferrerId(tx, data.referredByCode);
+      const referredById =
+        localReferralLink?.localAffiliate.userId ??
+        (await this.resolveReferrerId(tx, data.referredByCode));
       const referralCode = await generateUniqueReferralCode(tx);
       const user = await tx.user.create({
         data: {
@@ -1156,6 +1202,15 @@ export class AuthService {
           error instanceof Error ? error.message : String(error)
         }`,
       );
+    }
+
+    if (localReferralLink) {
+      await this.affiliateReferrals?.linkReferredUser({
+        referredUserId: affiliateUser.id,
+        trackingLinkId: localReferralLink.id,
+        offerId: localReferralLink.offerId,
+        localAffiliateId: localReferralLink.localAffiliateId,
+      });
     }
 
     return this.login(affiliateUser);

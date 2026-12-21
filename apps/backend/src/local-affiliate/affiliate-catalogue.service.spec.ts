@@ -75,7 +75,6 @@ describe('AffiliateCatalogueService', () => {
       media: [],
       rewardRuleId: null,
       customerBenefit: null,
-      redemptionMethod: 'PLATFORM_CODE',
       integrationLevel: 'REDEMPTION_CODE',
       eligibilityScope: 'GLOBAL',
       eligibility: null,

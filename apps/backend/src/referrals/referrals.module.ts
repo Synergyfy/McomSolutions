@@ -7,9 +7,10 @@ import { ReferralConfigPublicController } from './referral-config-public.control
 import { ReferralAdminController } from './referral-admin.controller';
 import { ReferralConfigService } from './referral-config.service';
 import { ReferralCommissionService } from './referral-commission.service';
+import { LocalAffiliateReferralModule } from '../local-affiliate/local-affiliate-referral.module';
 
 @Module({
-  imports: [PrismaModule, WalletModule],
+  imports: [PrismaModule, WalletModule, LocalAffiliateReferralModule],
   controllers: [
     ReferralsController,
     ReferralConfigPublicController,

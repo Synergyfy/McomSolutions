@@ -41,8 +41,9 @@ export interface AffiliateOfferSummary {
   } | null;
   category: { slug: string; name: string } | null;
   customerBenefit: Record<string, unknown> | null;
-  redemptionMethod: string;
   integrationLevel: string;
+  isReferralOffer?: boolean;
+  referralRoles?: string[];
   promoterRoles?: string[];
   reward: {
     id: string;

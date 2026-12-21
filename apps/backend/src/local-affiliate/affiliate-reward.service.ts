@@ -503,6 +503,88 @@ export class AffiliateRewardService {
     };
   }
 
+  /**
+   * Credits an explicit number of units for a conversion without needing a
+   * stored reward rule. Used when a referral offer's purchase reward is
+   * delegated to the global ReferralConfig (percentage / fixed GBP), which is
+   * converted to points and awarded straight to the local affiliate.
+   */
+  async creditConversionDirect(
+    conversionId: string,
+    opts: {
+      units: number;
+      description: string;
+      metadata?: Record<string, unknown>;
+      unit?: AffiliateRewardUnit;
+    },
+  ) {
+    const conversion = await this.prisma.affiliateConversion.findUnique({
+      where: { id: conversionId },
+    });
+    if (!conversion?.localAffiliateId) return null;
+    if (!Number.isFinite(opts.units) || opts.units <= 0) return null;
+
+    const unit = opts.unit ?? AffiliateRewardUnit.POINTS;
+    const units = roundUnits(toDecimal(opts.units), unit);
+    const idempotencyKey = `conversion:${conversionId}:direct`;
+    const existing = await this.prisma.affiliateRewardLedger.findUnique({
+      where: { idempotencyKey },
+    });
+    if (existing) {
+      return {
+        ledgerId: existing.id,
+        units: Number(existing.units),
+        unit: existing.unit,
+        status: existing.status,
+        skipped: false,
+      };
+    }
+
+    const now = new Date();
+    const created = await this.prisma.affiliateRewardLedger.create({
+      data: {
+        localAffiliateId: conversion.localAffiliateId,
+        conversionId: conversion.id,
+        campaignId: conversion.campaignId ?? null,
+        offerId: conversion.offerId ?? null,
+        entryType: AffiliateLedgerEntryType.CREDIT,
+        unit,
+        units,
+        status: AffiliateRewardStatus.AVAILABLE,
+        idempotencyKey,
+        description: opts.description,
+        metadata: (opts.metadata ?? {}) as Prisma.InputJsonValue,
+        approvedAt: now,
+        availableAt: now,
+      },
+    });
+
+    await this.prisma.affiliateLedgerEvent.create({
+      data: {
+        ledgerId: created.id,
+        fromStatus: null,
+        toStatus: AffiliateRewardStatus.AVAILABLE,
+        actorType: 'SYSTEM',
+        reason: 'Reward evaluated from referral configuration',
+      },
+    });
+
+    await this.prisma.localAffiliateProfile
+      .update({
+        where: { id: conversion.localAffiliateId },
+        data: { firstRewardAt: now },
+      })
+      .catch(() => undefined);
+
+    return {
+      ledgerId: created.id,
+      units: Number(created.units),
+      unit: created.unit,
+      status: created.status,
+      skipped: false,
+    };
+  }
+
   private describeCredit(
     rule: AffiliateRewardRule,
     units: Prisma.Decimal,

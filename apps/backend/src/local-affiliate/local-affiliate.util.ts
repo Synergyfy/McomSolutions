@@ -1,6 +1,9 @@
 import { Prisma } from '@prisma/client';
 import * as crypto from 'crypto';
-import { formatAffiliateCode } from './local-affiliate.constants';
+import {
+  formatAffiliateCode,
+  REFERRAL_ROLES,
+} from './local-affiliate.constants';
 
 /** Minimal Prisma surface needed for code allocation (client or tx). */
 export interface RawQueryClient {
@@ -128,6 +131,44 @@ export function isHttpUrl(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Referral offers target one or more CHS signup routes. The destination is
+ * derived from the selected roles — never from a client-supplied URL.
+ */
+export function normalizeReferralRoles(roles?: string[] | null): string[] {
+  if (!roles || roles.length === 0) return [];
+  const normalized = [
+    ...new Set(roles.map((role) => String(role).trim().toUpperCase()).filter(Boolean)),
+  ];
+  return normalized.filter((role) => REFERRAL_ROLES.includes(role as any));
+}
+
+const AFFILIATE_SIGNUP_ROLES = ['AGENT', 'CONSULTANT', 'ACCOUNT_MANAGER'] as const;
+
+const AFFILIATE_ROLE_SLUG: Record<string, string> = {
+  AGENT: 'agent',
+  CONSULTANT: 'consultant',
+  ACCOUNT_MANAGER: 'account-manager',
+};
+
+export function buildReferralDestinationPath(roles?: string[] | null): string {
+  const normalized = normalizeReferralRoles(roles);
+  if (normalized.length === 0) return '/register';
+  if (normalized.length === 1) {
+    const role = normalized[0];
+    if (role === 'BUSINESS') return '/getstarted/business?entry=signup';
+    if (role === 'CUSTOMER') return '/register/customer';
+    if ((AFFILIATE_SIGNUP_ROLES as readonly string[]).includes(role)) {
+      return `/register/affiliate/signup?role=${AFFILIATE_ROLE_SLUG[role]}`;
+    }
+    return '/register';
+  }
+  if (normalized.every((role) => (AFFILIATE_SIGNUP_ROLES as readonly string[]).includes(role))) {
+    return '/register/affiliate';
+  }
+  return '/register';
 }
 
 /**

@@ -8,16 +8,23 @@ import {
   AffiliateIntegrationLevel,
   AffiliateOfferStatus,
   AffiliateOfferType,
+  AffiliatePurchaseRewardSource,
+  AffiliateQualifyingEvent,
   AffiliateRewardUnit,
   Prisma,
   Role,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AffiliateRewardService } from './affiliate-reward.service';
-import { AFFILIATE_PROMOTER_ROLES } from './local-affiliate.constants';
 import {
+  AFFILIATE_PROMOTER_ROLES,
+  CREATABLE_REWARD_RULE_EVENTS,
+} from './local-affiliate.constants';
+import {
+  buildReferralDestinationPath,
   isHttpUrl,
   nextAffiliateCode,
+  normalizeReferralRoles,
   titleFromUrl,
   uniqueSlug,
 } from './local-affiliate.util';
@@ -56,12 +63,12 @@ export class AffiliateAdminService {
    * but no new ones can be published.
    */
   async createRewardRule(dto: CreateRewardRuleDto, adminUserId: string) {
-    if (dto.qualifyingEvent !== 'LINK_CLICK') {
+    if (!CREATABLE_REWARD_RULE_EVENTS.includes(dto.qualifyingEvent)) {
       throw new BadRequestException({
         statusCode: 400,
-        message: 'ONLY_LINK_CLICK_RULES_SUPPORTED',
+        message: 'UNSUPPORTED_REWARD_EVENT',
         errors: [
-          'Reward rules can only be created for link clicks right now. Existing rules for other events remain available for history.',
+          'Reward rules can only be created for link clicks, business onboarding completion, or purchases right now. Existing rules for other events remain available for history.',
         ],
       });
     }
@@ -69,21 +76,21 @@ export class AffiliateAdminService {
       throw new BadRequestException({
         statusCode: 400,
         message: 'ONLY_POINTS_REWARDS_SUPPORTED',
-        errors: ['Link-click rewards can only pay points — not discounts, vouchers or credit.'],
+        errors: ['Affiliate rewards can only pay points — not discounts, vouchers or credit.'],
       });
     }
     if (dto.calculation && dto.calculation !== 'FIXED') {
       throw new BadRequestException({
         statusCode: 400,
         message: 'ONLY_FIXED_POINTS_SUPPORTED',
-        errors: ['Link-click rewards must use a fixed number of points.'],
+        errors: ['Affiliate rewards must use a fixed number of points.'],
       });
     }
     if (dto.unit && dto.unit !== 'POINTS') {
       throw new BadRequestException({
         statusCode: 400,
         message: 'ONLY_POINTS_UNIT_SUPPORTED',
-        errors: ['Link-click rewards can only be denominated in points.'],
+        errors: ['Affiliate rewards can only be denominated in points.'],
       });
     }
     if (dto.fixedUnits === undefined || dto.fixedUnits <= 0) {
@@ -106,7 +113,7 @@ export class AffiliateAdminService {
           version,
           isCurrent: true,
           name: dto.name,
-          qualifyingEvent: 'LINK_CLICK',
+          qualifyingEvent: dto.qualifyingEvent,
           rewardType: 'POINTS',
           calculation: 'FIXED',
           unit: 'POINTS',
@@ -116,7 +123,7 @@ export class AffiliateAdminService {
           tiers: null,
           maxRewardUnits: null,
           minPurchaseMinor: null,
-          // A click is observed by us, so it is verified immediately.
+          // These events are observed by the platform, so they verify immediately.
           approvalMode: 'AUTOMATIC',
           reversalPolicy: dto.reversalPolicy ?? 'NO_REVERSAL',
           expiryDays: dto.expiryDays ?? null,
@@ -209,28 +216,51 @@ export class AffiliateAdminService {
       });
     }
 
-    if (!isHttpUrl(dto.destinationUrl)) {
-      throw new BadRequestException({
-        statusCode: 400,
-        message: 'INVALID_DESTINATION_URL',
-        errors: ['destinationUrl must be an absolute http(s) URL'],
-      });
+    const isReferralOffer = dto.isReferralOffer === true;
+    let destinationUrl: string;
+    if (isReferralOffer) {
+      destinationUrl = buildReferralDestinationPath(dto.referralRoles);
+    } else {
+      if (!dto.destinationUrl || !isHttpUrl(dto.destinationUrl)) {
+        throw new BadRequestException({
+          statusCode: 400,
+          message: 'INVALID_DESTINATION_URL',
+          errors: ['destinationUrl must be an absolute http(s) URL'],
+        });
+      }
+      destinationUrl = dto.destinationUrl;
     }
 
-    if (dto.rewardRuleId) {
-      const rule = await this.prisma.affiliateRewardRule.findUnique({
-        where: { id: dto.rewardRuleId },
-      });
-      if (!rule) throw new NotFoundException('Reward rule not found');
-      // External offers are link-only until internal offers exist: a clicked
-      // link can be recorded, but a sale cannot be verified.
-      this.rewards.assertVerifiable(
-        AffiliateIntegrationLevel.LINK_ONLY,
-        rule.qualifyingEvent,
-      );
-    }
+    const referralRoles = isReferralOffer
+      ? this.normalizeOfferReferralRoles(dto.referralRoles)
+      : [];
+    const onboardingRewardRuleId = isReferralOffer
+      ? dto.onboardingRewardRuleId || null
+      : null;
+    const purchaseRewardSource = isReferralOffer
+      ? (dto.purchaseRewardSource ?? AffiliatePurchaseRewardSource.NONE)
+      : AffiliatePurchaseRewardSource.NONE;
+    const purchaseRewardRuleId =
+      isReferralOffer && purchaseRewardSource === AffiliatePurchaseRewardSource.AFFILIATE_RULE
+        ? dto.purchaseRewardRuleId || null
+        : null;
+    const integrationLevel = isReferralOffer
+      ? AffiliateIntegrationLevel.MANUAL_CONFIRMATION
+      : AffiliateIntegrationLevel.LINK_ONLY;
+    const rewardRuleId = dto.rewardRuleId || null;
 
-    const title = dto.title?.trim() || titleFromUrl(dto.destinationUrl);
+    await this.validateOfferRewardConfig({
+      isReferralOffer,
+      integrationLevel,
+      rewardRuleId,
+      onboardingRewardRuleId,
+      purchaseRewardSource,
+      purchaseRewardRuleId,
+    });
+
+    const title =
+      dto.title?.trim() ||
+      (isReferralOffer ? 'Referral offer' : titleFromUrl(destinationUrl));
     const promoterRoles = this.normalizePromoterRoles(dto.promoterRoles);
     const status = dto.status ?? AffiliateOfferStatus.DRAFT;
     const publishNow = status === AffiliateOfferStatus.ACTIVE;
@@ -245,21 +275,25 @@ export class AffiliateAdminService {
         subtitle: dto.subtitle ?? null,
         description: dto.description ?? null,
         imageUrl: dto.imageUrl ?? null,
-        destinationUrl: dto.destinationUrl,
-        integrationLevel: AffiliateIntegrationLevel.LINK_ONLY,
+        destinationUrl,
+        integrationLevel,
         trackingMethod: dto.trackingMethod ?? 'INTERNAL_REDIRECT',
         eligibilityScope: dto.eligibilityScope ?? 'GLOBAL',
         eligibility: (dto.eligibility ?? null) as Prisma.InputJsonValue | null,
         promoterRoles,
         customerBenefit: (dto.customerBenefit ?? null) as Prisma.InputJsonValue | null,
-        rewardRuleId: dto.rewardRuleId ?? null,
-        redemptionMethod: dto.redemptionMethod ?? 'NONE',
+        rewardRuleId,
+        isReferralOffer,
+        referralRoles,
+        onboardingRewardRuleId,
+        purchaseRewardSource,
+        purchaseRewardRuleId,
         holdDays: dto.holdDays ?? 0,
         status,
         startsAt: dto.startsAt ? new Date(dto.startsAt) : null,
         endsAt: dto.endsAt ? new Date(dto.endsAt) : null,
         allowOwnerPromotion: dto.allowOwnerPromotion ?? false,
-        identityUnverifiable: true,
+        identityUnverifiable: !isReferralOffer,
         createdByUserId: adminUserId,
         approvedByUserId: publishNow ? adminUserId : null,
         approvedAt: publishNow ? new Date() : null,
@@ -271,8 +305,12 @@ export class AffiliateAdminService {
 
   async updateOffer(id: string, dto: UpdateOfferDto, adminUserId?: string) {
     const offer = await this.requireOffer(id);
+    const isReferralOffer =
+      dto.isReferralOffer !== undefined
+        ? dto.isReferralOffer
+        : Boolean(offer.isReferralOffer);
 
-    if (dto.destinationUrl && !isHttpUrl(dto.destinationUrl)) {
+    if (!isReferralOffer && dto.destinationUrl !== undefined && !isHttpUrl(dto.destinationUrl)) {
       throw new BadRequestException({
         statusCode: 400,
         message: 'INVALID_DESTINATION_URL',
@@ -280,15 +318,44 @@ export class AffiliateAdminService {
       });
     }
 
-    const ruleId =
-      dto.rewardRuleId !== undefined ? dto.rewardRuleId : offer.rewardRuleId;
-    if (ruleId) {
-      const rule = await this.prisma.affiliateRewardRule.findUnique({
-        where: { id: ruleId },
-      });
-      if (!rule) throw new NotFoundException('Reward rule not found');
-      this.rewards.assertVerifiable(offer.integrationLevel, rule.qualifyingEvent);
-    }
+    const referralRoles = isReferralOffer
+      ? dto.referralRoles !== undefined
+        ? this.normalizeOfferReferralRoles(dto.referralRoles)
+        : (offer.referralRoles ?? [])
+      : [];
+    const destinationUrl = isReferralOffer
+      ? buildReferralDestinationPath(referralRoles)
+      : (dto.destinationUrl ?? offer.destinationUrl);
+    const integrationLevel = isReferralOffer
+      ? AffiliateIntegrationLevel.MANUAL_CONFIRMATION
+      : (offer.integrationLevel ?? AffiliateIntegrationLevel.LINK_ONLY);
+    const rewardRuleId =
+      dto.rewardRuleId !== undefined ? dto.rewardRuleId || null : offer.rewardRuleId;
+    const onboardingRewardRuleId = isReferralOffer
+      ? dto.onboardingRewardRuleId !== undefined
+        ? dto.onboardingRewardRuleId || null
+        : offer.onboardingRewardRuleId
+      : null;
+    const purchaseRewardSource = isReferralOffer
+      ? (dto.purchaseRewardSource ??
+        offer.purchaseRewardSource ??
+        AffiliatePurchaseRewardSource.NONE)
+      : AffiliatePurchaseRewardSource.NONE;
+    const purchaseRewardRuleId =
+      isReferralOffer && purchaseRewardSource === AffiliatePurchaseRewardSource.AFFILIATE_RULE
+        ? dto.purchaseRewardRuleId !== undefined
+          ? dto.purchaseRewardRuleId || null
+          : offer.purchaseRewardRuleId
+        : null;
+
+    await this.validateOfferRewardConfig({
+      isReferralOffer,
+      integrationLevel,
+      rewardRuleId,
+      onboardingRewardRuleId,
+      purchaseRewardSource,
+      purchaseRewardRuleId,
+    });
 
     const nextStatus = dto.status as AffiliateOfferStatus | undefined;
     const publishNow =
@@ -302,9 +369,8 @@ export class AffiliateAdminService {
         ...(dto.subtitle !== undefined ? { subtitle: dto.subtitle } : {}),
         ...(dto.description !== undefined ? { description: dto.description } : {}),
         ...(dto.imageUrl !== undefined ? { imageUrl: dto.imageUrl } : {}),
-        ...(dto.destinationUrl !== undefined
-          ? { destinationUrl: dto.destinationUrl }
-          : {}),
+        destinationUrl,
+        integrationLevel,
         ...(dto.categoryId !== undefined ? { categoryId: dto.categoryId } : {}),
         ...(dto.eligibilityScope !== undefined
           ? { eligibilityScope: dto.eligibilityScope }
@@ -318,10 +384,13 @@ export class AffiliateAdminService {
         ...(dto.customerBenefit !== undefined
           ? { customerBenefit: dto.customerBenefit as Prisma.InputJsonValue }
           : {}),
-        ...(dto.rewardRuleId !== undefined ? { rewardRuleId: dto.rewardRuleId } : {}),
-        ...(dto.redemptionMethod !== undefined
-          ? { redemptionMethod: dto.redemptionMethod }
-          : {}),
+        rewardRuleId,
+        isReferralOffer,
+        referralRoles,
+        onboardingRewardRuleId,
+        purchaseRewardSource,
+        purchaseRewardRuleId,
+        identityUnverifiable: !isReferralOffer,
         ...(dto.holdDays !== undefined ? { holdDays: dto.holdDays } : {}),
         ...(dto.startsAt !== undefined
           ? { startsAt: dto.startsAt ? new Date(dto.startsAt) : null }
@@ -347,7 +416,7 @@ export class AffiliateAdminService {
 
   async approveOffer(id: string, adminUserId: string) {
     const offer = await this.requireOffer(id);
-    if (!isHttpUrl(offer.destinationUrl)) {
+    if (!offer.isReferralOffer && !isHttpUrl(offer.destinationUrl)) {
       throw new BadRequestException('Offer destination URL is not valid');
     }
     if (offer.rewardRuleId) {
@@ -649,6 +718,97 @@ export class AffiliateAdminService {
     const offer = await this.prisma.affiliateOffer.findUnique({ where: { id } });
     if (!offer) throw new NotFoundException('Offer not found');
     return offer;
+  }
+
+  /**
+   * Validates the reward rule(s) attached to an offer. Standard offers are
+   * link-only, so only LINK_CLICK rules are accepted. Referral offers can wire
+   * one rule per stage: click, onboarding completion and purchase.
+   */
+  private async validateOfferRewardConfig(input: {
+    isReferralOffer: boolean;
+    integrationLevel: AffiliateIntegrationLevel;
+    rewardRuleId?: string | null;
+    onboardingRewardRuleId?: string | null;
+    purchaseRewardSource?: AffiliatePurchaseRewardSource;
+    purchaseRewardRuleId?: string | null;
+  }) {
+    const checkRule = async (
+      ruleId: string,
+      expectedEvent: AffiliateQualifyingEvent | null,
+      errorCode: string,
+      message: string,
+    ) => {
+      const rule = await this.prisma.affiliateRewardRule.findUnique({
+        where: { id: ruleId },
+      });
+      if (!rule) throw new NotFoundException('Reward rule not found');
+      if (expectedEvent && rule.qualifyingEvent !== expectedEvent) {
+        throw new BadRequestException({
+          statusCode: 400,
+          message: errorCode,
+          errors: [message],
+        });
+      }
+      this.rewards.assertVerifiable(input.integrationLevel, rule.qualifyingEvent);
+      return rule;
+    };
+
+    if (!input.isReferralOffer) {
+      if (input.rewardRuleId) {
+        await checkRule(input.rewardRuleId, null, 'INVALID_REWARD_RULE', 'Invalid reward rule');
+      }
+      return;
+    }
+
+    if (input.rewardRuleId) {
+      await checkRule(
+        input.rewardRuleId,
+        AffiliateQualifyingEvent.LINK_CLICK,
+        'INVALID_CLICK_REWARD_RULE',
+        'Click rewards must use a LINK_CLICK reward rule.',
+      );
+    }
+    if (input.onboardingRewardRuleId) {
+      await checkRule(
+        input.onboardingRewardRuleId,
+        AffiliateQualifyingEvent.ONBOARDING_COMPLETED,
+        'INVALID_ONBOARDING_REWARD_RULE',
+        'Onboarding rewards must use an ONBOARDING_COMPLETED reward rule.',
+      );
+    }
+    if (input.purchaseRewardSource === AffiliatePurchaseRewardSource.AFFILIATE_RULE) {
+      if (!input.purchaseRewardRuleId) {
+        throw new BadRequestException({
+          statusCode: 400,
+          message: 'PURCHASE_REWARD_RULE_REQUIRED',
+          errors: ['Choose a purchase reward rule or switch the purchase reward source.'],
+        });
+      }
+      await checkRule(
+        input.purchaseRewardRuleId,
+        AffiliateQualifyingEvent.APPROVED_PURCHASE,
+        'INVALID_PURCHASE_REWARD_RULE',
+        'Purchase rewards must use an APPROVED_PURCHASE reward rule.',
+      );
+    }
+  }
+
+  private normalizeOfferReferralRoles(roles?: Role[] | string[] | null): string[] {
+    const normalized = normalizeReferralRoles(roles as string[] | null);
+    const requested = new Set(
+      (roles ?? []).map((role) => String(role).trim().toUpperCase()).filter(Boolean),
+    );
+    if (requested.size !== normalized.length) {
+      throw new BadRequestException({
+        statusCode: 400,
+        message: 'INVALID_REFERRAL_ROLES',
+        errors: [
+          `Referral roles must be one of: ${['BUSINESS', 'CUSTOMER', 'PARTNER', 'AGENT', 'CONSULTANT', 'ACCOUNT_MANAGER'].join(', ')}.`,
+        ],
+      });
+    }
+    return normalized;
   }
 
   /**

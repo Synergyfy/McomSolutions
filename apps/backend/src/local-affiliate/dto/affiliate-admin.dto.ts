@@ -21,6 +21,7 @@ import {
   AffiliateEligibilityScope,
   AffiliateOfferStatus,
   AffiliateOfferType,
+  AffiliatePurchaseRewardSource,
   AffiliateQualifyingEvent,
   AffiliateReversalPolicy,
   AffiliateRewardCalculation,
@@ -116,13 +117,37 @@ export class CreateOfferDto {
   @MaxLength(1000)
   imageUrl?: string;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     example: 'https://mall.example.com/product/barber-premium-cut',
-    description: 'The offer link copied from MCOM Mall (or another source).',
+    description:
+      'The offer link copied from MCOM Mall (or another source). Optional for referral offers, whose destination is derived from referralRoles.',
   })
+  @IsOptional()
   @IsUrl({ require_tld: false })
   @MaxLength(2000)
-  destinationUrl: string;
+  destinationUrl?: string;
+
+  @ApiPropertyOptional({
+    example: false,
+    description:
+      'Referral offers send visitors to a CHS registration route derived from referralRoles and reward clicks, onboarding and purchases.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  isReferralOffer?: boolean;
+
+  @ApiPropertyOptional({
+    enum: Role,
+    isArray: true,
+    example: ['BUSINESS'],
+    description:
+      'Roles the referred person may register as. Empty = all users. Used to derive the signup destination for referral offers.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsEnum(Role, { each: true })
+  referralRoles?: Role[];
 
   @ApiPropertyOptional({ enum: AffiliateTrackingMethod })
   @IsOptional()
@@ -166,11 +191,33 @@ export class CreateOfferDto {
   @MaxLength(40)
   rewardRuleId?: string;
 
-  @ApiPropertyOptional({ example: 'PLATFORM_CODE', enum: ['NONE', 'PLATFORM_CODE', 'PROVIDER_CODE', 'MANUAL'] })
+  @ApiPropertyOptional({
+    example: 'clxonboardingrule',
+    description: 'Stage-2 (ONBOARDING_COMPLETED) reward rule for referral offers',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(40)
-  redemptionMethod?: string;
+  onboardingRewardRuleId?: string | null;
+
+  @ApiPropertyOptional({
+    enum: AffiliatePurchaseRewardSource,
+    default: AffiliatePurchaseRewardSource.NONE,
+    description:
+      'Stage-3 purchase reward source for referral offers: none, ReferralConfig, or an affiliate APPROVED_PURCHASE rule.',
+  })
+  @IsOptional()
+  @IsEnum(AffiliatePurchaseRewardSource)
+  purchaseRewardSource?: AffiliatePurchaseRewardSource;
+
+  @ApiPropertyOptional({
+    example: 'clxpurchaserule',
+    description: 'Stage-3 reward rule used when purchaseRewardSource=AFFILIATE_RULE',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  purchaseRewardRuleId?: string | null;
 
   @ApiPropertyOptional({ example: 0, description: 'Days to hold before a reward becomes available' })
   @IsOptional()

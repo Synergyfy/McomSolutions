@@ -104,6 +104,7 @@ model User {
   affiliateTaskEvents             AffiliateTaskEvent[]       @relation("AffiliateTaskEventActor")
   // ── Local Affiliate (consumer affiliate programme) ──
   localAffiliateProfile           LocalAffiliateProfile?
+  localAffiliateReferral          AffiliateReferral?         @relation("LocalAffiliateReferredUser")
   // ── Cross-platform meeting scheduling ──
   meetingsCreated                 Meeting[]                  @relation("MeetingCreator")
   meetingParticipations           MeetingParticipant[]       @relation("MeetingParticipant")
@@ -3592,6 +3593,7 @@ enum ReferralCommissionStatus {
   SKIPPED_ONE_TIME
   SKIPPED_NO_CONFIG
   SKIPPED_ZERO
+  SKIPPED_LOCAL_AFFILIATE
 }
 
 model ReferralConfig {
@@ -3740,6 +3742,16 @@ enum AffiliateQualifyingEvent {
   APPROVED_PURCHASE
   VERIFIED_REDEMPTION
   CANCELLED_REFUNDED
+  ONBOARDING_COMPLETED
+}
+
+/// Where the purchase-stage reward for a referral offer comes from.
+///   REFERRAL_CONFIG — the reward configured in Admin → Referrals.
+///   AFFILIATE_RULE  — an APPROVED_PURCHASE reward rule from Admin → Affiliate Rewards.
+enum AffiliatePurchaseRewardSource {
+  NONE
+  REFERRAL_CONFIG
+  AFFILIATE_RULE
 }
 
 enum AffiliateRewardType {
@@ -3881,6 +3893,7 @@ model LocalAffiliateProfile {
   trackingLinks     AffiliateTrackingLink[]
   rewardLedger      AffiliateRewardLedger[]
   rewardRedemptions AffiliateRewardRedemption[]
+  referrals         AffiliateReferral[]
 
   @@index([status])
   @@index([createdAt(sort: Desc)])
@@ -3953,8 +3966,20 @@ model AffiliateOffer {
   /// What the REFERRED CUSTOMER gets. Separate from the affiliate reward (FR-10.1).
   customerBenefit  Json?   @map("customer_benefit")
   /// The affiliate reward: AffiliateRewardRule.id (no FK — rules are versioned).
+  /// For referral offers this is the stage-1 (link click) reward rule.
   rewardRuleId     String? @map("reward_rule_id")
-  redemptionMethod String  @default("NONE") @map("redemption_method") // NONE | PLATFORM_CODE | PROVIDER_CODE | MANUAL
+  /// Referral offers send visitors to a registration route derived from
+  /// referralRoles instead of an external pasted link.
+  isReferralOffer  Boolean @default(false) @map("is_referral_offer")
+  /// Roles the referred person can be. Empty = all users. Derived destination
+  /// routes are built from this list by buildReferralDestinationPath().
+  referralRoles    String[] @default([]) @map("referral_roles")
+  /// Stage-2 reward rule for ONBOARDING_COMPLETED (referral offers only).
+  onboardingRewardRuleId String? @map("onboarding_reward_rule_id")
+  /// Stage-3 purchase reward source for referral offers.
+  purchaseRewardSource AffiliatePurchaseRewardSource @default(NONE) @map("purchase_reward_source")
+  /// Stage-3 reward rule for APPROVED_PURCHASE when purchaseRewardSource=AFFILIATE_RULE.
+  purchaseRewardRuleId String? @map("purchase_reward_rule_id")
   holdDays         Int     @default(0) @map("hold_days")
 
   status               AffiliateOfferStatus @default(DRAFT)
@@ -3973,11 +3998,13 @@ model AffiliateOffer {
   campaignLinks AffiliateCampaignOffer[]
   trackingLinks AffiliateTrackingLink[]
   vouchers      AffiliateVoucher[]
+  referrals     AffiliateReferral[]
 
   @@index([status, startsAt, endsAt])
   @@index([type])
   @@index([categoryId])
   @@index([businessId])
+  @@index([isReferralOffer])
   @@map("affiliate_offers")
 }
 
@@ -4126,12 +4153,37 @@ model AffiliateTrackingLink {
   clicks       AffiliateClick[]
   conversions  AffiliateConversion[]
   attributions AffiliateAttribution[]
+  referrals    AffiliateReferral[]
 
   @@unique([localAffiliateId, offerId, campaignKey])
   @@index([localAffiliateId, createdAt(sort: Desc)])
   @@index([offerId])
   @@index([code])
   @@map("affiliate_tracking_links")
+}
+
+/// Connects a referred CHS identity to the local-affiliate tracking link and
+/// offer that brought them in. One row per referred user; stages are stamped
+/// as they happen so onboarding/purchase rewards can be evaluated once.
+model AffiliateReferral {
+  id                   String                 @id @default(cuid())
+  referredUserId       String                 @unique @map("referred_user_id")
+  referredUser         User                   @relation("LocalAffiliateReferredUser", fields: [referredUserId], references: [id], onDelete: Cascade)
+  trackingLinkId       String                 @map("tracking_link_id")
+  trackingLink         AffiliateTrackingLink @relation(fields: [trackingLinkId], references: [id], onDelete: Cascade)
+  offerId              String                 @map("offer_id")
+  offer                AffiliateOffer        @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  localAffiliateId     String                 @map("local_affiliate_id")
+  localAffiliate       LocalAffiliateProfile @relation(fields: [localAffiliateId], references: [id], onDelete: Cascade)
+  onboardingCompletedAt DateTime?             @map("onboarding_completed_at")
+  purchaseCompletedAt  DateTime?              @map("purchase_completed_at")
+  createdAt            DateTime               @default(now()) @map("created_at")
+  updatedAt            DateTime               @updatedAt @map("updated_at")
+
+  @@index([offerId])
+  @@index([localAffiliateId])
+  @@index([trackingLinkId])
+  @@map("affiliate_referrals")
 }
 
 /// One row per visit through a tracking link.

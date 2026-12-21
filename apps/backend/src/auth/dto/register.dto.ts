@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEmail, IsNotEmpty, IsOptional, IsString, Matches, MinLength } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 
 export class RegisterDto {
   @ApiProperty({ example: 'user@example.com', description: 'User email address' })
@@ -139,6 +139,15 @@ export class RegisterDto {
   @IsOptional()
   @Matches(/^[A-Za-z0-9]{6,12}$/, { message: 'referredByCode must be 6-12 alphanumeric characters' })
   referredByCode?: string;
+
+  @ApiPropertyOptional({
+    example: 'k7Qm2xR9pA',
+    description: 'Local-affiliate tracking code from a referral offer link (?laf=CODE)',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(40)
+  localAffiliateTrackingCode?: string;
 
   @ApiPropertyOptional({
     example: '9f8c...',

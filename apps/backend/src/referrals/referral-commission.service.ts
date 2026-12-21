@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import {
   GlIntent,
@@ -12,6 +12,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { WalletService } from '../wallet/wallet.service';
 import { ReferralConfigService } from './referral-config.service';
+import { AffiliateReferralService } from '../local-affiliate/affiliate-referral.service';
 
 const MCOM_CENTRAL_PARTNER = {
   clientId: 'mcom-central',
@@ -42,6 +43,8 @@ export class ReferralCommissionService {
     private readonly prisma: PrismaService,
     private readonly referralConfig: ReferralConfigService,
     private readonly wallet: WalletService,
+    @Optional()
+    private readonly localAffiliateReferral?: AffiliateReferralService,
   ) {}
 
   /**
@@ -120,6 +123,24 @@ export class ReferralCommissionService {
           occurredAt: (input.occurredAt ?? new Date()).toISOString(),
         } as Prisma.InputJsonValue,
       };
+
+      // A referred business that arrived through a local-affiliate referral
+      // offer with a configured purchase reward is paid through the local
+      // affiliate ledger instead of the standard referral commission.
+      const localReferralOutcome = await this.localAffiliateReferral?.handlePurchase({
+        businessId: input.businessId,
+        sourceType: input.sourceType,
+        sourceId: input.sourceId,
+        planId: input.planId,
+        amountGbp,
+        occurredAt: input.occurredAt,
+      });
+      if (localReferralOutcome?.handled) {
+        return this.createSkipped(
+          base,
+          ReferralCommissionStatus.SKIPPED_LOCAL_AFFILIATE,
+        );
+      }
 
       if (!config || !config.isActive) {
         return this.createSkipped(base, ReferralCommissionStatus.SKIPPED_NO_CONFIG);

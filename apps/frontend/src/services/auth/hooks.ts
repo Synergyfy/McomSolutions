@@ -143,6 +143,7 @@ export interface RegisterData {
   openingHours?: string;
   socialMedia?: string;
   referredByCode?: string;
+  localAffiliateTrackingCode?: string;
 }
 
 export interface ResetPasswordData {

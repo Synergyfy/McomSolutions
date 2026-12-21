@@ -13,12 +13,14 @@ import { SsoUserGuard } from './guards/sso-user.guard';
 import { GeographyModule } from '../geography/geography.module';
 import { BusinessAcquisitionModule } from '../affiliate/business-acquisition.module';
 import { ProfileSyncModule } from '../profile-sync/profile-sync.module';
+import { LocalAffiliateReferralModule } from '../local-affiliate/local-affiliate-referral.module';
 
 @Module({
   imports: [
     GeographyModule,
     BusinessAcquisitionModule,
     ProfileSyncModule,
+    LocalAffiliateReferralModule,
     PassportModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],

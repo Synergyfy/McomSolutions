@@ -299,6 +299,51 @@ function AffiliateDetail({ id, onClose }: { id: string; onClose: () => void }) {
 
 // ── 2. Offers & campaigns ────────────────────────────────────────────────
 
+interface ConfirmDialogState {
+  title: string;
+  description: string;
+  points: string[];
+  confirmLabel: string;
+  tone?: 'primary' | 'danger';
+  onConfirm: () => void;
+}
+
+function ConfirmActionModal({
+  state,
+  onClose,
+}: {
+  state: ConfirmDialogState;
+  onClose: () => void;
+}) {
+  return (
+    <Modal title={state.title} description={state.description} onClose={onClose}>
+      <ul className="space-y-1.5 text-[11px] leading-snug text-slate-600">
+        {state.points.map((point) => (
+          <li key={point} className="flex gap-2">
+            <span className="mt-1 h-1 w-1 shrink-0 rounded-full bg-slate-400" />
+            <span>{point}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-4 flex justify-end gap-2">
+        <button type="button" className={btn} onClick={onClose}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className={state.tone === 'danger' ? btnDanger : btnPrimary}
+          onClick={() => {
+            state.onConfirm();
+            onClose();
+          }}
+        >
+          {state.confirmLabel}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 export function AffiliateOffersAdminPanel() {
   const offers = useAdminOffers({ limit: 25 });
   const campaigns = useAdminCampaigns();
@@ -313,8 +358,76 @@ export function AffiliateOffersAdminPanel() {
   const end = useAdminAffiliateMutation((id: string) => localAffiliateAdminApi.endOffer(id));
   const pauseCampaign = useAdminAffiliateMutation((id: string) => localAffiliateAdminApi.pauseCampaign(id));
   const endCampaign = useAdminAffiliateMutation((id: string) => localAffiliateAdminApi.endCampaign(id));
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
 
   const offerRows = offers.data?.data ?? [];
+
+  const askApproveOffer = (offer: any) =>
+    setConfirmDialog({
+      title: `Approve “${offer.title}”?`,
+      description: 'This publishes the offer to the affiliate marketplace.',
+      points: [
+        'The offer becomes ACTIVE immediately and you are recorded as the approver.',
+        'Affiliates can see it, create tracking links and start promoting it straight away.',
+        'Rewards start accruing for qualifying activity as soon as it is live.',
+      ],
+      confirmLabel: 'Approve offer',
+      onConfirm: () => approve.mutate(offer.id),
+    });
+
+  const askPauseOffer = (offer: any) =>
+    setConfirmDialog({
+      title: `Pause “${offer.title}”?`,
+      description: 'This temporarily takes the offer offline.',
+      points: [
+        'The offer is hidden from the affiliate marketplace.',
+        'Existing affiliate tracking links stop recording clicks and earning rewards while it is paused.',
+        'You can approve the offer again later to make it active.',
+      ],
+      confirmLabel: 'Pause offer',
+      onConfirm: () => pause.mutate(offer.id),
+    });
+
+  const askEndOffer = (offer: any) =>
+    setConfirmDialog({
+      title: `End “${offer.title}”?`,
+      description: 'This permanently closes the offer.',
+      points: [
+        'The offer is removed from the affiliate marketplace.',
+        'No new affiliate links can be created and existing links stop earning rewards.',
+        'Ending an offer cannot be undone.',
+      ],
+      confirmLabel: 'End offer',
+      tone: 'danger',
+      onConfirm: () => end.mutate(offer.id),
+    });
+
+  const askPauseCampaign = (campaign: any) =>
+    setConfirmDialog({
+      title: `Pause campaign “${campaign.name}”?`,
+      description: 'This temporarily stops the campaign.',
+      points: [
+        'The campaign status changes to PAUSED.',
+        'It is no longer treated as an active campaign while paused.',
+        'The campaign and its offer links remain available so you can resume later.',
+      ],
+      confirmLabel: 'Pause campaign',
+      onConfirm: () => pauseCampaign.mutate(campaign.id),
+    });
+
+  const askEndCampaign = (campaign: any) =>
+    setConfirmDialog({
+      title: `End campaign “${campaign.name}”?`,
+      description: 'This permanently closes the campaign.',
+      points: [
+        'The campaign status changes to ENDED.',
+        'It can no longer run or accept new activity.',
+        'Ending a campaign cannot be undone.',
+      ],
+      confirmLabel: 'End campaign',
+      tone: 'danger',
+      onConfirm: () => endCampaign.mutate(campaign.id),
+    });
 
   return (
     <div className="space-y-4">
@@ -419,16 +532,16 @@ export function AffiliateOffersAdminPanel() {
                             <Pencil className="h-3 w-3" /> Edit
                           </button>
                           {o.status !== 'ACTIVE' ? (
-                            <button className={btnPrimary} onClick={() => approve.mutate(o.id)}>
+                            <button className={btnPrimary} onClick={() => askApproveOffer(o)}>
                               <CheckCircle2 className="h-3 w-3" /> Approve
                             </button>
                           ) : (
-                            <button className={btn} onClick={() => pause.mutate(o.id)}>
+                            <button className={btn} onClick={() => askPauseOffer(o)}>
                               <XCircle className="h-3 w-3" /> Pause
                             </button>
                           )}
                           {o.status !== 'ENDED' ? (
-                            <button className={btnDanger} onClick={() => end.mutate(o.id)}>
+                            <button className={btnDanger} onClick={() => askEndOffer(o)}>
                               <Ban className="h-3 w-3" /> End
                             </button>
                           ) : null}
@@ -483,8 +596,8 @@ export function AffiliateOffersAdminPanel() {
                     <StatusBadge status={c.status} />
                     {c.status !== 'ENDED' ? (
                       <>
-                        <button className={btn} onClick={() => pauseCampaign.mutate(c.id)}>Pause</button>
-                        <button className={btnDanger} onClick={() => endCampaign.mutate(c.id)}>End</button>
+                        <button className={btn} onClick={() => askPauseCampaign(c)}>Pause</button>
+                        <button className={btnDanger} onClick={() => askEndCampaign(c)}>End</button>
                       </>
                     ) : null}
                   </div>
@@ -495,6 +608,12 @@ export function AffiliateOffersAdminPanel() {
         </Section>
       )}
 
+      {confirmDialog ? (
+        <ConfirmActionModal
+          state={confirmDialog}
+          onClose={() => setConfirmDialog(null)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -555,7 +674,7 @@ export function AffiliateRewardsAdminPanel() {
       {tab === 'rules' ? (
         <Section
           title="Reward rules"
-          description="Only link-click point rules can be created right now. Older versions remain visible so history is never rewritten."
+          description="Create point rules for link clicks, business onboarding completion and purchases. Older versions remain visible so history is never rewritten."
           action={
             <button className={btnPrimary} onClick={() => setCreatingRule(true)}>
               <Plus className="h-3 w-3" /> Publish rule
@@ -802,8 +921,8 @@ export function AffiliateRewardsAdminPanel() {
 
       {creatingRule ? (
         <Modal
-          title="Publish a link-click rule"
-          description="Each tracked click on an offer using this rule earns a fixed number of points. Rules are versioned and immutable."
+          title="Publish a reward rule"
+          description="Choose the qualifying event and the fixed points awarded. Rules are versioned and immutable."
           onClose={() => setCreatingRule(false)}
         >
           <CreateRewardRuleForm
@@ -944,6 +1063,7 @@ function CreateRewardRuleForm({ onClose, onDone }: { onClose: () => void; onDone
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState({
     name: '',
+    qualifyingEvent: 'LINK_CLICK',
     pointsPerClick: '2',
     expiryDays: '365',
     capPerAffiliateUnits: '',
@@ -958,7 +1078,7 @@ function CreateRewardRuleForm({ onClose, onDone }: { onClose: () => void; onDone
     try {
       await createRule.mutateAsync({
         name: form.name.trim(),
-        qualifyingEvent: 'LINK_CLICK',
+        qualifyingEvent: form.qualifyingEvent,
         rewardType: 'POINTS',
         calculation: 'FIXED',
         unit: 'POINTS',
@@ -989,7 +1109,19 @@ function CreateRewardRuleForm({ onClose, onDone }: { onClose: () => void; onDone
           />
         </label>
         <label className={label}>
-          Points per click
+          Qualifying event
+          <select
+            value={form.qualifyingEvent}
+            onChange={(e) => setForm({ ...form, qualifyingEvent: e.target.value })}
+            className={input}
+          >
+            <option value="LINK_CLICK">Link click</option>
+            <option value="ONBOARDING_COMPLETED">Business onboarding completed</option>
+            <option value="APPROVED_PURCHASE">Membership or access-pass purchase</option>
+          </select>
+        </label>
+        <label className={label}>
+          Points awarded
           <input
             type="number"
             min={1}
@@ -1022,8 +1154,8 @@ function CreateRewardRuleForm({ onClose, onDone }: { onClose: () => void; onDone
       </div>
 
       <p className="mt-2 text-[11px] text-slate-500">
-        Link click is the only rule available right now. Points are credited automatically the
-        moment a tracked link is clicked.
+        Rules are versioned and immutable. Points are credited automatically when the chosen
+        event happens (link click, referred account onboarding, or referred business purchase).
       </p>
 
       {error ? <div className="mt-2"><ErrorNote message={error} /></div> : null}
