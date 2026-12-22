@@ -45,7 +45,11 @@ describe('ProgrammeService', () => {
     },
     userTaskAssignment: {
       findMany: jest.fn().mockResolvedValue([]),
+      count: jest.fn().mockResolvedValue(0),
       update: jest.fn(),
+    },
+    taskDefinition: {
+      count: jest.fn().mockResolvedValue(0),
     },
     programmeTaskStatus: {
       findMany: jest.fn().mockResolvedValue([]),
@@ -138,7 +142,33 @@ describe('ProgrammeService', () => {
   });
 
   describe('performAction branches', () => {
-    const base = { id: 'b1', status: 'active', currentDay: 4, extendedBy: 0, completedMissions: [] };
+    const base = {
+      id: 'b1',
+      businessId: 'biz-1',
+      businessName: 'Acme',
+      status: 'active',
+      currentDay: 4,
+      extendedBy: 0,
+      completedMissions: [],
+    };
+
+    beforeEach(() => {
+      mockPrisma.businessProfile.findUnique.mockResolvedValue({ userId: 'user-1' });
+      mockPrisma.userTaskAssignment.count.mockResolvedValue(1);
+      mockPrisma.taskDefinition.count.mockResolvedValue(0);
+    });
+
+    it('rejects pausing when the programme has no tasks', async () => {
+      mockPrisma.businessProgramme.findUnique.mockResolvedValue(base);
+      mockPrisma.userTaskAssignment.count.mockResolvedValue(0);
+      mockPrisma.taskDefinition.count.mockResolvedValue(0);
+      mockPrisma.businessProgramme.update.mockClear();
+
+      await expect(service.performAction('b1', 'pause')).rejects.toThrow(
+        'Cannot pause a programme with no tasks',
+      );
+      expect(mockPrisma.businessProgramme.update).not.toHaveBeenCalled();
+    });
 
     it('pauses an active programme and records the pause timestamp', async () => {
       mockPrisma.businessProgramme.findUnique.mockResolvedValue(base);

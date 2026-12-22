@@ -18,7 +18,7 @@ import {
   UpdateTaskStatusDto,
   UpdateProgrammeSettingsDto,
 } from './dto/programme.dto';
-import { Prisma } from '@prisma/client';
+import { Prisma, TaskAudience } from '@prisma/client';
 
 @Injectable()
 export class ProgrammeService {
@@ -365,6 +365,9 @@ export class ProgrammeService {
     if (programme.status === 'completed') {
       throw new BadRequestException('Completed programmes cannot be paused');
     }
+    if (!(await this.hasProgrammeTasks(programme))) {
+      throw new BadRequestException('Cannot pause a programme with no tasks');
+    }
     // Idempotent: pausing an already-paused programme keeps the original clock
     // stop point so the paused duration is never double counted.
     if (programme.status === 'paused') {
@@ -383,6 +386,36 @@ export class ProgrammeService {
       actorName,
     );
     return { success: true, data: updated };
+  }
+
+  /**
+   * Pausing only makes sense while the business has programme work: either
+   * task assignments for its owner or active business-facing task definitions.
+   * Once admin deletes every programme task, the pause endpoint must reject.
+   */
+  private async hasProgrammeTasks(programme: {
+    businessId?: string | null;
+  }): Promise<boolean> {
+    const owner = programme.businessId
+      ? await this.prisma.businessProfile.findUnique({
+          where: { id: programme.businessId },
+          select: { userId: true },
+        })
+      : null;
+
+    const [assignmentCount, definitionCount] = await Promise.all([
+      owner?.userId
+        ? this.prisma.userTaskAssignment.count({ where: { userId: owner.userId } })
+        : Promise.resolve(0),
+      this.prisma.taskDefinition.count({
+        where: {
+          isActive: true,
+          targetAudience: { in: [TaskAudience.BUSINESS, TaskAudience.BOTH] },
+        },
+      }),
+    ]);
+
+    return assignmentCount > 0 || definitionCount > 0;
   }
 
   private async resumeProgrammeById(id: string, actorName: string) {
