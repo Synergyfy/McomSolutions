@@ -99,6 +99,21 @@ describe('DashboardOverview membership badge', () => {
     expect(screen.queryByText(/Day \d+ of \d+/)).not.toBeInTheDocument();
   });
 
+  it('hides the pause programme button when no tasks are configured', () => {
+    profileMock.mockReturnValue({ data: { id: 'biz-1', businessName: 'Acme Ltd' } });
+    myTasksMock.mockReturnValue({
+      data: { data: [], meta: { totalProgrammeDays: 0, configuredTaskCount: 0 } },
+      isLoading: false,
+    });
+    myProgrammeMock.mockReturnValue({
+      data: { data: { startedAt: '2026-10-29T09:12:00.000Z', currentDay: 1, extendedBy: 0 } },
+    });
+
+    render(<DashboardOverview />);
+
+    expect(screen.queryByRole('button', { name: /Pause programme/i })).not.toBeInTheDocument();
+  });
+
   it('derives the programme day from startedAt instead of the stale stored day', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-22T12:00:00.000Z'));

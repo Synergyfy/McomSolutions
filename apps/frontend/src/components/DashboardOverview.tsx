@@ -948,6 +948,7 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
   };
 
   const toggleProgrammePause = async () => {
+    if (!programmePaused && !hasProgramme) return;
     try {
       if (programmePaused) {
         await resumeProgrammeMutation.mutateAsync();
@@ -1023,7 +1024,7 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
                 <span className="h-2 w-2 rounded-full bg-orange-500" />
                 {formatMembership(membership, membershipSub)}
               </span>
-              {profile?.id && (
+              {profile?.id && (hasProgramme || programmePaused) && (
                 <button
                   type="button"
                   onClick={toggleProgrammePause}
