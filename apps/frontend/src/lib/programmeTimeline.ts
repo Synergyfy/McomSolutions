@@ -29,10 +29,58 @@ export interface ProgrammeTimeline {
   endsAt: Date | null;
 }
 
-function toMs(value?: string | Date | null): number | null {
-  if (!value) return null;
-  const ms = value instanceof Date ? value.getTime() : new Date(value).getTime();
+export interface ProgrammeDayInput {
+  /** Persisted `currentDay` from the programme record (admin override/fast-track). */
+  currentDay?: number | null;
+  /** Enrolment date from `/programme/my-programme`. */
+  startedAt?: string | Date | null;
+  /** Pause instant; freezes the derived day while the programme is paused. */
+  pausedAt?: string | Date | null;
+  /** Programme length used to cap the day counter. */
+  totalDays?: number | null;
+  /** Override for "now" (tests). */
+  now?: string | Date | number | null;
+}
+
+function toMs(value?: string | Date | number | null): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const ms =
+    value instanceof Date
+      ? value.getTime()
+      : typeof value === 'number'
+        ? value
+        : new Date(value).getTime();
   return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Calendar programme day: Day 1 on the enrolment date, advancing daily.
+ *
+ * `currentDay` is only persisted when an admin manually changes it, so it stays
+ * at the default `1` for auto-enrolled businesses. The displayed day must
+ * therefore derive from `startedAt` (frozen at `pausedAt` while paused), while
+ * still respecting an admin fast-track that is ahead of the elapsed day.
+ */
+export function resolveProgrammeDay({
+  currentDay,
+  startedAt,
+  pausedAt,
+  totalDays,
+  now = Date.now(),
+}: ProgrammeDayInput): number {
+  const capRaw = Number(totalDays);
+  const cap = Number.isFinite(capRaw) && capRaw > 0 ? Math.max(1, Math.floor(capRaw)) : 90;
+  const storedRaw = Number(currentDay);
+  const stored =
+    Number.isFinite(storedRaw) && storedRaw > 0 ? Math.max(1, Math.floor(storedRaw)) : 1;
+
+  const startMs = toMs(startedAt);
+  if (startMs === null) return Math.min(stored, cap);
+
+  const referenceMs = toMs(pausedAt) ?? toMs(now) ?? Date.now();
+  const elapsed = Math.floor(Math.max(0, referenceMs - startMs) / DAY_MS) + 1;
+  const derived = Math.min(Math.max(elapsed, 1), cap);
+  return Math.min(Math.max(stored, derived), Math.max(cap, stored));
 }
 
 /**

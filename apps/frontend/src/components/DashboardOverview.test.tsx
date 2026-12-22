@@ -95,4 +95,32 @@ describe('DashboardOverview membership badge', () => {
     expect(screen.queryByText('Programme time remaining')).not.toBeInTheDocument();
     expect(screen.queryByTestId('programme-countdown')).not.toBeInTheDocument();
   });
+
+  it('derives the programme day from startedAt instead of the stale stored day', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-22T12:00:00.000Z'));
+    try {
+      profileMock.mockReturnValue({ data: { businessName: 'Acme Ltd' } });
+      myTasksMock.mockReturnValue({
+        data: { data: [], meta: { totalProgrammeDays: 0, configuredTaskCount: 0 } },
+        isLoading: false,
+      });
+      myProgrammeMock.mockReturnValue({
+        data: {
+          data: {
+            startedAt: '2026-10-29T09:12:00.000Z',
+            currentDay: 1,
+            extendedBy: 0,
+          },
+        },
+      });
+
+      render(<DashboardOverview />);
+
+      expect(screen.getAllByText(/Day 55/).length).toBeGreaterThan(0);
+      expect(screen.queryByText(/Day 1 of 90/)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

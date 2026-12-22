@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveProgrammeTimeline } from './programmeTimeline';
+import { resolveProgrammeDay, resolveProgrammeTimeline } from './programmeTimeline';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -78,5 +78,57 @@ describe('resolveProgrammeTimeline', () => {
     expect(timeline.totalDays).toBe(30);
     expect(timeline.startsAt).toBeNull();
     expect(timeline.endsAt).toBeNull();
+  });
+});
+
+describe('resolveProgrammeDay', () => {
+  it('derives the calendar day from startedAt when stored currentDay is still 1', () => {
+    expect(
+      resolveProgrammeDay({
+        currentDay: 1,
+        startedAt: '2026-12-01T00:00:00.000Z',
+        totalDays: 90,
+        now: '2026-12-22T00:00:00.000Z',
+      }),
+    ).toBe(22);
+  });
+
+  it('freezes the day at pausedAt while the programme is paused', () => {
+    expect(
+      resolveProgrammeDay({
+        currentDay: 1,
+        startedAt: '2026-12-01T00:00:00.000Z',
+        pausedAt: '2026-12-10T00:00:00.000Z',
+        totalDays: 90,
+        now: '2026-12-22T00:00:00.000Z',
+      }),
+    ).toBe(10);
+  });
+
+  it('keeps an admin fast-tracked day when it is ahead of elapsed time', () => {
+    expect(
+      resolveProgrammeDay({
+        currentDay: 50,
+        startedAt: '2026-12-20T00:00:00.000Z',
+        totalDays: 90,
+        now: '2026-12-22T00:00:00.000Z',
+      }),
+    ).toBe(50);
+  });
+
+  it('caps the derived day at the programme length', () => {
+    expect(
+      resolveProgrammeDay({
+        currentDay: 1,
+        startedAt: '2026-01-01T00:00:00.000Z',
+        totalDays: 90,
+        now: '2026-12-22T00:00:00.000Z',
+      }),
+    ).toBe(90);
+  });
+
+  it('falls back to the stored day without a start date', () => {
+    expect(resolveProgrammeDay({ currentDay: 4, totalDays: 90 })).toBe(4);
+    expect(resolveProgrammeDay({ currentDay: 1, totalDays: 90 })).toBe(1);
   });
 });

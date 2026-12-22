@@ -5,6 +5,7 @@ import {
   Shield, Globe, Gift, Dices, FileSearch,
 } from 'lucide-react';
 import { formatMembership } from '../lib/membership';
+import { resolveProgrammeDay } from '../lib/programmeTimeline';
 import { useProfile, useMyTasks, useMyProgramme, useProgrammePhases } from '../services/business/hooks';
 
 const PHASE_ICONS = [Shield, Globe, Gift, Dices, Users, FileSearch];
@@ -73,11 +74,14 @@ export default function FirstDashboardWelcome({ onDismiss }: { onDismiss: () => 
   if (!membership) membership = 'Bronze';
   if (!membershipSub) membershipSub = 'Standard';
 
-  const startedAtMs = programmeData?.startedAt ? new Date(programmeData.startedAt).getTime() : NaN;
-  const derivedDay = Number.isFinite(startedAtMs)
-    ? Math.min(90, Math.max(1, Math.floor((Date.now() - startedAtMs) / 86400000) + 1))
-    : 1;
-  const currentDay = programmeData?.currentDay ?? derivedDay;
+  const programmePaused =
+    programmeData?.paused === true || programmeData?.status === 'paused';
+  const currentDay = resolveProgrammeDay({
+    currentDay: programmeData?.currentDay,
+    startedAt: programmeData?.startedAt,
+    pausedAt: programmePaused ? programmeData?.pausedAt : undefined,
+    totalDays: programmeDays,
+  });
 
   const totalTasks = tasks.length;
   const completedCount = tasks.filter((task: any) => String(task.status || '').toUpperCase() === 'COMPLETED').length;
