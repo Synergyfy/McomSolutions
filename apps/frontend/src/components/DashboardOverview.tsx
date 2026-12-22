@@ -7,13 +7,13 @@ import {
   BarChart3, Heart, Lock, Sparkles, Play, Pause, RotateCcw, ExternalLink, Briefcase,
   Send, Loader2, Shield, Globe, Gift, Dices
 } from 'lucide-react';
-import { getProgrammeDay, TaskStatus } from '../lib/programmeData';
+import { TaskStatus } from '../lib/programmeData';
 import ImageCropModal from './ImageCropModal';
 import { useProfile, useMyTasks, useStartMyTask, useCompleteMyTask, useMyProgramme, useProgrammePhases, useUploadBusinessFile, useAccountManager, usePlatformAccess, useCreateAffiliateTask, usePauseMyProgramme, useResumeMyProgramme } from '../services/business/hooks';
 import ProgrammeCountdown from './ProgrammeCountdown';
 import ProgrammeTaskRow from './ProgrammeTaskRow';
 import ProgrammeTaskGroup from './ProgrammeTaskGroup';
-import { resolveProgrammeTimeline } from '../lib/programmeTimeline';
+import { resolveProgrammeDay, resolveProgrammeTimeline } from '../lib/programmeTimeline';
 import { groupProgrammeTasks } from '../lib/programmeTaskGroups';
 import { formatMembership } from '../lib/membership';
 import { cn } from '../lib/utils';
@@ -739,7 +739,12 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
     }));
   }, [phasesRes]);
 
-  const currentDay = programmeData?.currentDay ?? getProgrammeDay();
+  const currentDay = resolveProgrammeDay({
+    currentDay: programmeData?.currentDay,
+    startedAt: programmeData?.startedAt,
+    pausedAt: programmePaused ? programmePausedAt : undefined,
+    totalDays: programmeDays,
+  });
   const currentPhase = activePhases.find((p: any) => currentDay >= p.dayStart && currentDay <= p.dayEnd) ?? null;
   const currentPhaseIndex = activePhases.findIndex((p: any) => p.id === (currentPhase as any)?.id);
 
