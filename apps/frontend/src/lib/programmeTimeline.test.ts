@@ -13,6 +13,7 @@ describe('resolveProgrammeTimeline', () => {
       ],
     });
 
+    expect(timeline.hasProgramme).toBe(true);
     expect(timeline.totalDays).toBe(28);
     expect(timeline.startsAt?.toISOString()).toBe('2026-01-01T00:00:00.000Z');
     expect(timeline.endsAt?.getTime()).toBe(
@@ -39,6 +40,7 @@ describe('resolveProgrammeTimeline', () => {
       startedAt: '2026-01-01T00:00:00.000Z',
     });
 
+    expect(timeline.hasProgramme).toBe(false);
     expect(timeline.totalDays).toBe(90);
     expect(timeline.startsAt).toBeNull();
     expect(timeline.endsAt).toBeNull();

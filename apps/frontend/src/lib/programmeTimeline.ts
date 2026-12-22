@@ -21,6 +21,8 @@ export interface ProgrammeTimelineInput {
 }
 
 export interface ProgrammeTimeline {
+  /** Whether any programme work exists (assigned tasks or configured task windows). */
+  hasProgramme: boolean;
   /** Programme length in days = Σ of every task's configured deadline window. */
   totalDays: number;
   /** Clock start: when the first task was assigned (falls back to enrolment). */
@@ -131,6 +133,7 @@ export function resolveProgrammeTimeline({
   const extension = Number(extendedDays) > 0 ? Number(extendedDays) : 0;
 
   return {
+    hasProgramme,
     totalDays,
     startsAt: startMs !== null ? new Date(startMs) : null,
     endsAt: startMs !== null ? new Date(startMs + (totalDays + extension) * DAY_MS) : null,
