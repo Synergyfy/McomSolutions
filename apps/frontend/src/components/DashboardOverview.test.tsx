@@ -62,4 +62,15 @@ describe('DashboardOverview membership badge', () => {
 
     expect(screen.getByText('Silver Pro')).toBeInTheDocument();
   });
+
+  it('shows the empty state instead of hardcoded tasks when the task engine has none', () => {
+    profileMock.mockReturnValue({ data: { businessName: 'Acme Ltd' } });
+
+    render(<DashboardOverview />);
+
+    expect(screen.getByText('No active tasks available right now. Check back soon!')).toBeInTheDocument();
+    expect(screen.queryByText('Business Verification & Profile Foundation')).not.toBeInTheDocument();
+    expect(screen.queryByText('Upload Logo & Brand Assets')).not.toBeInTheDocument();
+    expect(screen.getByText('No programme phases configured.')).toBeInTheDocument();
+  });
 });

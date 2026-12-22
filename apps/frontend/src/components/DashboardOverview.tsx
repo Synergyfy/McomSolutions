@@ -5,15 +5,11 @@ import {
   Users, FileSearch,
   User, HeadphonesIcon, Calendar, ChevronRight, AlertCircle,
   BarChart3, Heart, Lock, Sparkles, Play, Pause, RotateCcw, ExternalLink, Briefcase,
-  Send, Loader2
+  Send, Loader2, Shield, Globe, Gift, Dices
 } from 'lucide-react';
-import {
-  PROGRAMME_PHASES, getPhaseForDay, getProgrammeDay,
-  getTaskStatus, setTaskStatus, TaskStatus
-} from '../lib/programmeData';
-import type { ProgrammeMission } from '../lib/programmeData';
+import { getProgrammeDay, TaskStatus } from '../lib/programmeData';
 import ImageCropModal from './ImageCropModal';
-import { useProfile, useMyTasks, useStartMyTask, useCompleteMyTask, useMyProgramme, useCompleteMission, useProgrammePhases, useUploadBusinessFile, useAccountManager, usePlatformAccess, useCreateAffiliateTask, usePauseMyProgramme, useResumeMyProgramme } from '../services/business/hooks';
+import { useProfile, useMyTasks, useStartMyTask, useCompleteMyTask, useMyProgramme, useProgrammePhases, useUploadBusinessFile, useAccountManager, usePlatformAccess, useCreateAffiliateTask, usePauseMyProgramme, useResumeMyProgramme } from '../services/business/hooks';
 import ProgrammeCountdown from './ProgrammeCountdown';
 import ProgrammeTaskRow from './ProgrammeTaskRow';
 import ProgrammeTaskGroup from './ProgrammeTaskGroup';
@@ -640,6 +636,8 @@ function DelegateTaskModal({
  * Profile relations such as sector/category may arrive either as plain strings
  * or as `{ id, name }` objects — never render the raw object.
  */
+const PHASE_ICONS = [Shield, Globe, Gift, Dices, Users, FileSearch];
+
 function displayLabel(value: unknown): string {
   if (value == null) return '';
   if (typeof value === 'string') return value;
@@ -687,15 +685,11 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
   const uploadFileMutation = useUploadBusinessFile();
 
   const { data: myProgrammeRes } = useMyProgramme();
-  const completeMissionMutation = useCompleteMission();
   const { data: phasesRes } = useProgrammePhases();
 
   const programmeData = (myProgrammeRes as any)?.data;
-  const completedMissionIds: string[] = Array.isArray(programmeData?.completedMissions)
-    ? programmeData.completedMissions
-    : [];
   const taskMeta = (myTasksRes as any)?.meta;
-  const apiTasks = myTasksRes?.data;
+  const apiTasks = Array.isArray(myTasksRes?.data) ? myTasksRes.data : [];
 
   // Pause state comes from the programme record (source of truth) and is
   // echoed back by the task engine meta too.
@@ -728,31 +722,25 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
   const programmeDays = programmeTimeline.totalDays;
   const programmeEndsAt = programmeTimeline.endsAt;
 
-  // DB phases are the source of truth; static PROGRAMME_PHASES is the fallback.
-  // Merge DB day-ranges/missions over static icons so the UI never breaks.
+  // Programme phases come from the admin-managed /programme/phases endpoint.
+  // There is no static fallback: if nothing is configured we show none.
   const activePhases = useMemo(() => {
     const dbPhases = (phasesRes as any)?.data;
-    if (Array.isArray(dbPhases) && dbPhases.length > 0) {
-      return dbPhases.map((p: any, i: number) => {
-        const fallback = PROGRAMME_PHASES[i] || PROGRAMME_PHASES[0];
-        return {
-          ...fallback,
-          ...p,
-          id: p.id ?? fallback.id,
-          name: p.name ?? fallback.name,
-          dayStart: p.dayStart ?? fallback.dayStart,
-          dayEnd: p.dayEnd ?? fallback.dayEnd,
-          icon: fallback.icon,
-          missions: Array.isArray(p.missions) && p.missions.length > 0 ? p.missions : fallback.missions,
-        };
-      });
-    }
-    return PROGRAMME_PHASES;
+    if (!Array.isArray(dbPhases) || dbPhases.length === 0) return [];
+    return dbPhases.map((p: any, i: number) => ({
+      ...p,
+      id: p.id,
+      name: p.name ?? '',
+      dayStart: p.dayStart,
+      dayEnd: p.dayEnd,
+      description: p.description ?? '',
+      icon: PHASE_ICONS[i % PHASE_ICONS.length],
+      missions: Array.isArray(p.missions) ? p.missions : [],
+    }));
   }, [phasesRes]);
 
   const currentDay = programmeData?.currentDay ?? getProgrammeDay();
-  const currentPhase = activePhases.find((p: any) => currentDay >= p.dayStart && currentDay <= p.dayEnd)
-    ?? getPhaseForDay(currentDay);
+  const currentPhase = activePhases.find((p: any) => currentDay >= p.dayStart && currentDay <= p.dayEnd) ?? null;
   const currentPhaseIndex = activePhases.findIndex((p: any) => p.id === (currentPhase as any)?.id);
 
   // Real backend tasks
@@ -770,46 +758,41 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
     localStorage.setItem('businessTaskStatuses', JSON.stringify(taskStatuses));
   }, [taskStatuses]);
 
-  const hasApiTasks =
-    (Array.isArray(apiTasks) && apiTasks.length > 0) ||
-    Number((myTasksRes as any)?.meta?.configuredTaskCount ?? 0) > 0;
+  const hasApiTasks = apiTasks.length > 0;
 
   const allMissions = useMemo(() => {
-    if (hasApiTasks) {
-      return apiTasks.map((t: any) => {
-        const isCompleted = t.status === 'COMPLETED';
-        const isInProgress = t.status === 'IN_PROGRESS';
-        const isExpired = t.status === 'EXPIRED';
-        const st = isCompleted ? 'completed' : isInProgress ? 'in_progress' : isExpired ? 'expired' : (taskStatuses[t.id] || 'not_started');
+    return apiTasks.map((t: any) => {
+      const isCompleted = t.status === 'COMPLETED';
+      const isInProgress = t.status === 'IN_PROGRESS';
+      const isExpired = t.status === 'EXPIRED';
+      const st = isCompleted ? 'completed' : isInProgress ? 'in_progress' : isExpired ? 'expired' : (taskStatuses[t.id] || 'not_started');
 
-        return {
-          id: t.id,
-          taskId: t.taskId,
-          title: t.title,
-          description: t.description,
-          instructions: t.description,
-          featureKey: t.featureKey,
-          taskSource: t.taskSource || 'INTERNAL',
-          platform: t.platform || 'mcom_central',
-          externalAppName: t.externalAppName || null,
-          externalAppUrl: t.externalAppUrl || null,
-          externalClientId: t.externalClientId || null,
-          rewardCouponEnabled: !!t.rewardCouponEnabled,
-          rewardCoupon: t.rewardCoupon || null,
-          delegation: t.delegation || null,
-          submissionType: t.submissionType || 'AUTO',
-          actionUrl: t.actionUrl || null,
-          actionLabel: t.actionLabel || null,
-          estimatedMinutes: t.daysRemaining !== undefined ? `${t.daysRemaining}d left` : '7d',
-          deadlineAt: t.deadlineAt ?? null,
-          deadlineDays: t.daysRemaining,
-          status: st,
-          system: t.externalAppName || (t.platform && t.platform !== 'mcom_central' ? t.platform : 'MCOM Central'),
-        };
-      });
-    }
-    return currentPhase?.missions || [];
-  }, [hasApiTasks, apiTasks, currentPhase, taskStatuses]);
+      return {
+        id: t.id,
+        taskId: t.taskId,
+        title: t.title,
+        description: t.description,
+        instructions: t.description,
+        featureKey: t.featureKey,
+        taskSource: t.taskSource || 'INTERNAL',
+        platform: t.platform || 'mcom_central',
+        externalAppName: t.externalAppName || null,
+        externalAppUrl: t.externalAppUrl || null,
+        externalClientId: t.externalClientId || null,
+        rewardCouponEnabled: !!t.rewardCouponEnabled,
+        rewardCoupon: t.rewardCoupon || null,
+        delegation: t.delegation || null,
+        submissionType: t.submissionType || 'AUTO',
+        actionUrl: t.actionUrl || null,
+        actionLabel: t.actionLabel || null,
+        estimatedMinutes: t.daysRemaining !== undefined ? `${t.daysRemaining}d left` : '7d',
+        deadlineAt: t.deadlineAt ?? null,
+        deadlineDays: t.daysRemaining,
+        status: st,
+        system: t.externalAppName || (t.platform && t.platform !== 'mcom_central' ? t.platform : 'MCOM Central'),
+      };
+    });
+  }, [apiTasks, taskStatuses]);
 
   // Split the programme into what still needs attention vs. what is already
   // closed out. Outstanding tasks are ordered by the soonest deadline so the
@@ -818,27 +801,18 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
     return groupProgrammeTasks({
       tasks: allMissions,
       useApiStatus: hasApiTasks,
-      completedMissionIds,
       localStatuses: taskStatuses,
       now: programmeReferenceNow,
     });
-  }, [allMissions, hasApiTasks, completedMissionIds, taskStatuses, programmeReferenceNow]);
+  }, [allMissions, hasApiTasks, taskStatuses, programmeReferenceNow]);
 
   const totalTasksCount = allMissions.length;
   const completedTasksCount = taskGroups.completed.length;
-  const computedProgress = totalTasksCount > 0 ? Math.round((completedTasksCount / totalTasksCount) * 100) : Math.min(100, Math.round((currentDay / programmeDays) * 100));
-
-  const isMissionCompleted = (missionId: string) => {
-    if (completedMissionIds.includes(missionId)) return true;
-    return (taskStatuses[missionId] || 'not_started') === 'completed';
-  };
+  const computedProgress = totalTasksCount > 0 ? Math.round((completedTasksCount / totalTasksCount) * 100) : 0;
 
   const status = (id: string): TaskStatus => {
-    const found = allMissions.find((m: any) => m.id === id);
-    if (found && hasApiTasks) {
-      return found.status;
-    }
-    if (completedMissionIds.includes(id)) return 'completed';
+    const found = allMissions.find((m: any) => m.id === id || m.taskId === id);
+    if (found) return found.status;
     return taskStatuses[id] || 'not_started';
   };
 
@@ -919,14 +893,14 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
   };
 
   const cancelStart = () => {
-    if (activeMission && !hasApiTasks) {
+    if (activeMission) {
       setTaskStatuses(prev => ({ ...prev, [activeMission.id]: 'not_started' }));
     }
     setModalOpen(false);
     setActiveMission(null);
   };
 
-  const markComplete = async (mission: any, isApiTask: boolean) => {
+  const markComplete = async (mission: any) => {
     if (programmePaused) {
       alert('Your programme is paused. Resume it to continue with tasks.');
       return;
@@ -937,17 +911,11 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
       ? { actionUrl: mission?.actionUrl || undefined, openedAt: new Date().toISOString() }
       : undefined;
     try {
-      if (isApiTask) {
-        await completeTaskMutation.mutateAsync({ assignmentId: id, submissionData });
-      } else {
-        await completeMissionMutation.mutateAsync(id);
-      }
+      await completeTaskMutation.mutateAsync({ assignmentId: id, submissionData });
     } catch (err: any) {
       // Backend rejected the completion (e.g. link not opened, expired task).
-      if (isApiTask) {
-        alert(err?.response?.data?.message || err?.message || 'Could not complete this task.');
-        return;
-      }
+      alert(err?.response?.data?.message || err?.message || 'Could not complete this task.');
+      return;
     }
     // Optimistic fallback for instant UI response
     setTaskStatuses(prev => ({ ...prev, [id]: 'completed' }));
@@ -958,11 +926,7 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
       alert('Your programme is paused. Resume it to continue with tasks.');
       return;
     }
-    if (hasApiTasks) {
-      await completeTaskMutation.mutateAsync({ assignmentId: mission.id, submissionData });
-    } else {
-      await completeMissionMutation.mutateAsync(mission.id);
-    }
+    await completeTaskMutation.mutateAsync({ assignmentId: mission.id, submissionData });
     setTaskStatuses(prev => ({ ...prev, [mission.id]: 'completed' }));
     setModalOpen(false);
     setActiveMission(null);
@@ -989,7 +953,14 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
     }
   };
 
-  const nextPhase = currentPhaseIndex < activePhases.length - 1 ? activePhases[currentPhaseIndex + 1] : null;
+  // Upcoming card is derived from real assigned tasks only.
+  const upcomingItems = taskGroups.active.slice(0, 3).map((task: any) => ({
+    label: task.status === 'in_progress' ? 'In progress' : 'Up next',
+    task: task.title,
+    time: task.deadlineAt
+      ? new Date(task.deadlineAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+      : '',
+  }));
 
   return (
     <div className="space-y-4 sm:space-y-6 animate-in fade-in duration-500 overflow-x-hidden">
@@ -1111,7 +1082,7 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
             </div>
             <div className="rounded-xl bg-gray-50 px-3 py-2.5">
               <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Current phase</p>
-              <p className="mt-1 truncate text-sm font-bold text-gray-900">{currentPhase?.name || 'Foundation'}</p>
+              <p className="mt-1 truncate text-sm font-bold text-gray-900">{currentPhase?.name || 'Not configured'}</p>
             </div>
             <div className="col-span-2 rounded-xl bg-gray-50 px-3 py-2.5 sm:col-span-1">
               <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Programme day</p>
@@ -1149,7 +1120,7 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
                 <p className="text-[11px] sm:text-xs text-gray-400 truncate">
                   {hasApiTasks
                     ? `${completedTasksCount} of ${totalTasksCount} done${taskGroups.expired.length > 0 ? ` · ${taskGroups.expired.length} expired` : ''}${programmePaused ? ' · paused' : ''}`
-                    : currentPhase?.name}
+                    : 'No tasks assigned'}
                 </p>
               </div>
             </div>
@@ -1191,7 +1162,7 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
                       onStart={handleStart}
                       onOpenLink={openTaskLink}
                       onContinue={handleGoToAction}
-                      onComplete={(m) => markComplete(m, hasApiTasks)}
+                      onComplete={(m) => markComplete(m)}
                       onDelegate={openDelegateForTask}
                     />
                   ))}
@@ -1217,7 +1188,7 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
                       onStart={handleStart}
                       onOpenLink={openTaskLink}
                       onContinue={handleGoToAction}
-                      onComplete={(m) => markComplete(m, hasApiTasks)}
+                      onComplete={(m) => markComplete(m)}
                       onDelegate={openDelegateForTask}
                     />
                   ))}
@@ -1243,7 +1214,7 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
                       onStart={handleStart}
                       onOpenLink={openTaskLink}
                       onContinue={handleGoToAction}
-                      onComplete={(m) => markComplete(m, hasApiTasks)}
+                      onComplete={(m) => markComplete(m)}
                       onDelegate={openDelegateForTask}
                     />
                   ))}
@@ -1262,11 +1233,16 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
         >
           <h3 className="font-bold text-gray-900 mb-4">Phase Status</h3>
           <div className="space-y-2">
+            {activePhases.length === 0 && (
+              <p className="py-6 text-center text-xs text-gray-400 bg-gray-50 rounded-xl">
+                No programme phases configured.
+              </p>
+            )}
             {activePhases.map((phase, i) => {
               const Icon = phase.icon;
               const phaseMissions = Array.isArray(phase.missions) ? phase.missions : [];
               const completedInPhase = phaseMissions.filter((mission: any) =>
-                completedMissionIds.includes(mission.id) || status(mission.id) === 'completed'
+                status(mission.id) === 'completed' || status(mission.taskId) === 'completed'
               ).length;
               const isCompleted = phaseMissions.length > 0 && completedInPhase === phaseMissions.length;
               const isCurrent = i === currentPhaseIndex && !isCompleted;
@@ -1347,11 +1323,11 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
         >
           <h3 className="font-bold text-gray-900 text-sm sm:text-base mb-4 sm:mb-5">Upcoming</h3>
           <div className="space-y-3">
-            {[
-              { label: 'Tomorrow', task: nextPhase?.missions[0]?.title || 'Continue current tasks', time: '10 min' },
-              { label: 'This week', task: 'Complete all Foundation phase tasks', time: '' },
-              { label: 'Next phase', task: nextPhase ? `${nextPhase.name} — ${nextPhase.description.split('.')[0]}` : 'Coming soon', time: `Day ${nextPhase?.dayStart || 8}` },
-            ].map((item, i) => (
+            {upcomingItems.length === 0 ? (
+              <p className="p-3 bg-gray-50 rounded-xl text-xs text-gray-400">
+                No upcoming tasks scheduled.
+              </p>
+            ) : upcomingItems.map((item, i) => (
               <div key={i} className="flex items-center gap-2.5 sm:gap-3 p-3 bg-gray-50 rounded-xl">
                 <div className="w-8 h-8 bg-orange-100 rounded-lg flex items-center justify-center shrink-0">
                   <Calendar className="w-4 h-4 text-orange-500" />
