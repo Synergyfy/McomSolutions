@@ -498,6 +498,52 @@ describe('BusinessService', () => {
       expect(result.subCategory).toBe('retail-subcategory');
       expect(result.openingHours).toBe('Monday: 09:00 - 18:00, Tuesday: 09:00 - 18:00');
     });
+
+    it('resolves catalogue ids to readable labels and persists the relation ids', async () => {
+      const mutablePrisma = mockPrisma as any;
+      mutablePrisma.sector = {
+        findUnique: jest.fn().mockResolvedValue({ id: 'sec-retail', name: 'Retail & Fashion' }),
+      };
+      mutablePrisma.category.findUnique = jest.fn().mockResolvedValue({
+        id: 'cat-accessories',
+        name: 'Accessories & Gifts',
+        sectorId: 'sec-retail',
+      });
+      mutablePrisma.subCategory = {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'sub-accessories',
+          name: 'Accessories',
+          categoryId: 'cat-accessories',
+        }),
+      };
+
+      try {
+        mockPrisma.businessProfile.findFirst.mockResolvedValue({ id: 'b1' });
+        mockPrisma.businessProfile.update.mockImplementation((args: any) =>
+          Promise.resolve({ id: args.where.id, ...args.data }),
+        );
+
+        const result = await service.updateProfile('b1', {
+          sectorId: 'sec-retail',
+          categoryId: 'cat-accessories',
+          subCategoryId: 'sub-accessories',
+        });
+
+        expect(result).toMatchObject({
+          industry: 'Retail & Fashion',
+          category: 'Accessories & Gifts',
+          subCategory: 'Accessories',
+          sectorId: 'sec-retail',
+          categoryId: 'cat-accessories',
+          subCategoryId: 'sub-accessories',
+          country: 'United Kingdom',
+        });
+      } finally {
+        delete mutablePrisma.sector;
+        delete mutablePrisma.subCategory;
+        delete mutablePrisma.category.findUnique;
+      }
+    });
   });
 
   // ─── generateApiKey ────────────────────────────

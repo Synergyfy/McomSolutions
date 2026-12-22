@@ -1308,9 +1308,84 @@ export class BusinessService {
     }
     const phone = updates.businessPhone || updates.phone;
     const description = updates.shortDescription || updates.description;
-    const industry = updates.sectorId || updates.industry;
-    const subCategory = updates.subCategoryId || updates.subCategory;
-    const category = updates.categoryId || updates.category;
+
+    // Resolve catalogue selections to both FK ids and human-readable labels so
+    // the profile never stores/displays raw ids such as "sec-retail".
+    let sectorId: string | null | undefined = updates.sectorId;
+    let categoryId: string | null | undefined = updates.categoryId;
+    let subCategoryId: string | null | undefined = updates.subCategoryId;
+    let industry = updates.industry;
+    let category = updates.category;
+    let subCategory = updates.subCategory;
+
+    if (typeof sectorId === 'string') {
+      const normalized = sectorId.trim();
+      if (!normalized) {
+        sectorId = null;
+        industry = industry ?? '';
+      } else if (typeof this.prisma.sector?.findUnique === 'function') {
+        const sector = await this.prisma.sector.findUnique({
+          where: { id: normalized },
+          select: { id: true, name: true },
+        });
+        if (!sector) {
+          throw new BadRequestException('Selected industry was not found.');
+        }
+        sectorId = sector.id;
+        industry = sector.name;
+      } else {
+        sectorId = normalized;
+        industry = industry || normalized;
+      }
+    }
+
+    if (typeof categoryId === 'string') {
+      const normalized = categoryId.trim();
+      if (!normalized) {
+        categoryId = null;
+        category = category ?? '';
+      } else if (typeof this.prisma.category?.findUnique === 'function') {
+        const catalogCategory = await this.prisma.category.findUnique({
+          where: { id: normalized },
+          select: { id: true, name: true, sectorId: true },
+        });
+        if (!catalogCategory) {
+          throw new BadRequestException('Selected category was not found.');
+        }
+        if (sectorId && catalogCategory.sectorId !== sectorId) {
+          throw new BadRequestException('Selected category does not belong to the selected industry.');
+        }
+        categoryId = catalogCategory.id;
+        category = catalogCategory.name;
+      } else {
+        categoryId = normalized;
+        category = category || normalized;
+      }
+    }
+
+    if (typeof subCategoryId === 'string') {
+      const normalized = subCategoryId.trim();
+      if (!normalized) {
+        subCategoryId = null;
+        subCategory = subCategory ?? '';
+      } else if (typeof this.prisma.subCategory?.findUnique === 'function') {
+        const catalogSubCategory = await this.prisma.subCategory.findUnique({
+          where: { id: normalized },
+          select: { id: true, name: true, categoryId: true },
+        });
+        if (!catalogSubCategory) {
+          throw new BadRequestException('Selected sub category was not found.');
+        }
+        if (categoryId && catalogSubCategory.categoryId !== categoryId) {
+          throw new BadRequestException('Selected sub category does not belong to the selected category.');
+        }
+        subCategoryId = catalogSubCategory.id;
+        subCategory = catalogSubCategory.name;
+      } else {
+        subCategoryId = normalized;
+        subCategory = subCategory || normalized;
+      }
+    }
 
     // Serialize businessHours array if present
     let openingHours = updates.openingHours;
@@ -1351,6 +1426,10 @@ export class BusinessService {
         category,
         subCategory,
         industry,
+        country: 'United Kingdom',
+        sectorId: sectorId === undefined ? undefined : sectorId,
+        categoryId: categoryId === undefined ? undefined : categoryId,
+        subCategoryId: subCategoryId === undefined ? undefined : subCategoryId,
         businessType,
       },
     });
@@ -1359,9 +1438,9 @@ export class BusinessService {
       await this.assignBusinessLocation(businessId, {
         postcode,
         resolvedPostcode,
-        sectorId: updates.sectorId,
-        categoryId: updates.categoryId,
-        subCategoryId: updates.subCategoryId,
+        sectorId,
+        categoryId,
+        subCategoryId,
         industry,
         category,
         subCategory,

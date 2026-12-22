@@ -1,17 +1,34 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { motion } from 'motion/react';
 import {
   Building2, Globe, MapPin, Phone, Mail, Link2,
-  Instagram, Twitter, Facebook, CheckCircle2, AlertCircle,
-  Edit2, Upload, ShieldCheck, Camera, Plus, ExternalLink, Loader2
+  Instagram, CheckCircle2, AlertCircle,
+  Edit2, Upload, ShieldCheck, Camera, ExternalLink, Loader2, Clock,
 } from 'lucide-react';
 import { useProfile, useUpdateProfile, useGenerateApiKey, useUploadBusinessFile } from '../services/business/hooks';
 import { useAuthenticatedAssetUrl } from '../hooks/useAuthenticatedAssetUrl';
 import { useReferralInfo } from '../services/referrals/hooks';
+import {
+  useGetSectors,
+  useGetCategoriesBySector,
+  useGetSubCategoriesByCategory,
+} from '../hooks/useCategoryData';
+import {
+  parseBusinessHours,
+  serializeBusinessHours,
+  createDefaultBusinessHours,
+  type BusinessHoursValue,
+} from '../lib/businessHours';
+import {
+  isValidUkPostcode,
+  normalizeUkPostcode,
+  validatePostcode,
+} from '../lib/validation';
 import ReferralLinkCard from './ReferralLinkCard';
 import ImageCropModal, { dataUrlToFile } from './ImageCropModal';
+import BusinessHoursEditor from './BusinessHoursEditor';
+import FieldTooltip from './common/FieldTooltip';
 
-/** Fields the profile form may send. Only changed values are transmitted. */
+/** Flat profile fields that are saved verbatim when edited. */
 const EDITABLE_PROFILE_FIELDS = [
   'businessName',
   'businessType',
@@ -20,14 +37,102 @@ const EDITABLE_PROFILE_FIELDS = [
   'address',
   'postcode',
   'website',
-  'openingHours',
   'socialMedia',
-  'industry',
-  'category',
 ] as const;
+
+const UK_COUNTRY = 'United Kingdom';
+
+const BUSINESS_TYPE_OPTIONS = [
+  { value: 'products', label: 'Products' },
+  { value: 'services', label: 'Services' },
+  { value: 'both', label: 'Products & Services' },
+];
+
+function formatBusinessTypeLabel(value: string): string {
+  const match = BUSINESS_TYPE_OPTIONS.find(
+    (option) => option.value === value.trim().toLowerCase(),
+  );
+  return match?.label || value || 'Not specified';
+}
+
+interface CatalogueItem {
+  id: string;
+  name: string;
+}
+
+function findCatalogueMatch<T extends CatalogueItem>(
+  items: T[],
+  candidateId: string,
+  candidateLabel: string,
+): T | undefined {
+  const id = (candidateId || '').trim().toLowerCase();
+  const label = (candidateLabel || '').trim().toLowerCase();
+  if (id) {
+    const byId = items.find((item) => item.id.toLowerCase() === id);
+    if (byId) return byId;
+  }
+  const needle = label || id;
+  if (!needle) return undefined;
+  return items.find((item) => {
+    const name = item.name.trim().toLowerCase();
+    return (
+      name === needle ||
+      item.id.toLowerCase() === needle ||
+      name.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') === needle
+    );
+  });
+}
+
+interface BusinessProfileData {
+  businessName?: string | null;
+  businessType?: string | null;
+  description?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  country?: string | null;
+  address?: string | null;
+  postcode?: string | null;
+  website?: string | null;
+  openingHours?: string | null;
+  socialMedia?: string | null;
+  industry?: string | null;
+  category?: string | null;
+  subCategory?: string | null;
+  sectorId?: string | null;
+  categoryId?: string | null;
+  subCategoryId?: string | null;
+  sector?: { id: string; name: string } | null;
+  categoryRef?: { id: string; name: string } | null;
+  subCategoryRef?: { id: string; name: string } | null;
+  isOnGoogle?: boolean;
+  apiKey?: string | null;
+  logoUrl?: string | null;
+  bannerUrl?: string | null;
+}
+
+function FormLabel({
+  htmlFor,
+  children,
+  tooltip,
+}: {
+  htmlFor?: string;
+  children: React.ReactNode;
+  tooltip: string;
+}) {
+  return (
+    <label
+      htmlFor={htmlFor}
+      className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-gray-400"
+    >
+      <span>{children}</span>
+      <FieldTooltip text={tooltip} label="About this field" />
+    </label>
+  );
+}
 
 export default function DashboardBusinessProfile() {
   const { data: profile, isLoading: loading } = useProfile();
+  const profileData = profile as BusinessProfileData | undefined;
   const { data: referralInfo, isLoading: referralLoading } = useReferralInfo();
   const { mutateAsync: updateProfile } = useUpdateProfile();
   const { mutateAsync: generateApiKey } = useGenerateApiKey();
@@ -44,20 +149,23 @@ export default function DashboardBusinessProfile() {
   const [cropSrc, setCropSrc] = useState('');
   const [cropTarget, setCropTarget] = useState<'logo' | 'banner'>('logo');
   const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [postcodeTouched, setPostcodeTouched] = useState(false);
   const [formData, setFormData] = useState({
     businessName: '',
     businessType: '',
     description: '',
     email: '',
     phone: '',
-    country: '',
     address: '',
     postcode: '',
     website: '',
-    openingHours: '',
     socialMedia: '',
     industry: '',
     category: '',
+    subCategory: '',
+    sectorId: '',
+    categoryId: '',
+    subCategoryId: '',
     isOnGoogle: false,
     apiKey: '',
     logoUrl: '',
@@ -66,42 +174,162 @@ export default function DashboardBusinessProfile() {
   // Last values loaded from the server — used to send only fields that changed.
   const baselineRef = useRef<typeof formData | null>(null);
 
+  const [hours, setHours] = useState<BusinessHoursValue>(() => createDefaultBusinessHours());
+  const [hoursBaseline, setHoursBaseline] = useState<BusinessHoursValue>(() => createDefaultBusinessHours());
+  const [hoursRecognized, setHoursRecognized] = useState(true);
+  const [savedHoursRaw, setSavedHoursRaw] = useState('');
+
+  const {
+    data: sectors = [],
+    isLoading: sectorsLoading,
+    error: sectorsError,
+  } = useGetSectors();
+  const {
+    data: categories = [],
+    isLoading: categoriesLoading,
+    error: categoriesError,
+  } = useGetCategoriesBySector(formData.sectorId || undefined);
+  const {
+    data: subcategories = [],
+    isLoading: subcategoriesLoading,
+    error: subcategoriesError,
+  } = useGetSubCategoriesByCategory(formData.categoryId || undefined);
+
   useEffect(() => {
-    if (profile) {
-      const nextFormData = {
-        businessName: profile.businessName || '',
-        businessType: profile.businessType || '',
-        description: profile.description || '',
-        email: profile.email || '',
-        phone: profile.phone || '',
-        country: profile.country || '',
-        address: profile.address || '',
-        postcode: profile.postcode || '',
-        website: profile.website || '',
-        openingHours: profile.openingHours || '',
-        socialMedia: profile.socialMedia || '',
-        industry: profile.industry || '',
-        category: profile.category || '',
-        isOnGoogle: profile.isOnGoogle || false,
-        apiKey: profile.apiKey || '',
-        logoUrl: profile.logoUrl || '',
-        bannerUrl: profile.bannerUrl || '',
-      };
-      setFormData(nextFormData);
-      baselineRef.current = nextFormData;
+    if (!profileData) return;
+    const nextFormData = {
+      businessName: profileData.businessName || '',
+      businessType: profileData.businessType || '',
+      description: profileData.description || '',
+      email: profileData.email || '',
+      phone: profileData.phone || '',
+      address: profileData.address || '',
+      postcode: profileData.postcode || '',
+      website: profileData.website || '',
+      socialMedia: profileData.socialMedia || '',
+      industry: profileData.sector?.name || profileData.industry || '',
+      category: profileData.categoryRef?.name || profileData.category || '',
+      subCategory: profileData.subCategoryRef?.name || profileData.subCategory || '',
+      sectorId: profileData.sectorId || profileData.sector?.id || '',
+      categoryId: profileData.categoryId || profileData.categoryRef?.id || '',
+      subCategoryId: profileData.subCategoryId || profileData.subCategoryRef?.id || '',
+      isOnGoogle: profileData.isOnGoogle || false,
+      apiKey: profileData.apiKey || '',
+      logoUrl: profileData.logoUrl || '',
+      bannerUrl: profileData.bannerUrl || '',
+    };
+    setFormData(nextFormData);
+    baselineRef.current = nextFormData;
+
+    const parsedHours = parseBusinessHours(profileData.openingHours);
+    setHours(parsedHours.value);
+    setHoursBaseline(parsedHours.value);
+    setHoursRecognized(parsedHours.recognized);
+    setSavedHoursRaw(profileData.openingHours || '');
+    setPostcodeTouched(false);
+  }, [profileData]);
+
+  // Legacy rows can store catalogue ids (e.g. "sec-retail") in the text
+  // columns without the FK. Resolve those against the live catalogue so the
+  // dropdowns and display always show the human-readable name.
+  useEffect(() => {
+    if (sectorsLoading || sectorsError || sectors.length === 0) return;
+    const currentId = formData.sectorId;
+    if (currentId && sectors.some((sector) => sector.id === currentId)) return;
+    const match = findCatalogueMatch(sectors, currentId, formData.industry);
+    const nextId = match?.id ?? '';
+    if (nextId === currentId) return;
+    setFormData((prev) => (prev.sectorId === nextId ? prev : { ...prev, sectorId: nextId }));
+    if (baselineRef.current) {
+      baselineRef.current = { ...baselineRef.current, sectorId: nextId };
     }
-  }, [profile]);
+  }, [sectors, sectorsLoading, sectorsError, formData.sectorId, formData.industry]);
+
+  useEffect(() => {
+    if (!formData.sectorId) return;
+    if (categoriesLoading || categoriesError || categories.length === 0) return;
+    const currentId = formData.categoryId;
+    if (currentId && categories.some((category) => category.id === currentId)) return;
+    const match = findCatalogueMatch(categories, currentId, formData.category);
+    const nextId = match?.id ?? '';
+    if (nextId === currentId) return;
+    setFormData((prev) => (prev.categoryId === nextId ? prev : { ...prev, categoryId: nextId }));
+    if (baselineRef.current) {
+      baselineRef.current = { ...baselineRef.current, categoryId: nextId };
+    }
+  }, [
+    categories,
+    categoriesLoading,
+    categoriesError,
+    formData.sectorId,
+    formData.categoryId,
+    formData.category,
+  ]);
+
+  useEffect(() => {
+    if (!formData.categoryId) return;
+    if (subcategoriesLoading || subcategoriesError || subcategories.length === 0) return;
+    const currentId = formData.subCategoryId;
+    if (currentId && subcategories.some((subcategory) => subcategory.id === currentId)) return;
+    const match = findCatalogueMatch(subcategories, currentId, formData.subCategory);
+    const nextId = match?.id ?? '';
+    if (nextId === currentId) return;
+    setFormData((prev) => (prev.subCategoryId === nextId ? prev : { ...prev, subCategoryId: nextId }));
+    if (baselineRef.current) {
+      baselineRef.current = { ...baselineRef.current, subCategoryId: nextId };
+    }
+  }, [
+    subcategories,
+    subcategoriesLoading,
+    subcategoriesError,
+    formData.categoryId,
+    formData.subCategoryId,
+    formData.subCategory,
+  ]);
 
   // Local backend uploads are protected by Bearer auth, so resolve them through
   // the authenticated API client before rendering.
   const logoDisplayUrl = useAuthenticatedAssetUrl(formData.logoUrl);
   const bannerDisplayUrl = useAuthenticatedAssetUrl(formData.bannerUrl);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+  const handleChange = (
+    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>,
+  ) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
-  const UK_POSTCODE_REGEX = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/i;
+  const handleSectorChange = (sectorId: string) => {
+    const sector = sectors.find((item) => item.id === sectorId);
+    setFormData((prev) => ({
+      ...prev,
+      sectorId,
+      industry: sector?.name || '',
+      categoryId: '',
+      category: '',
+      subCategoryId: '',
+      subCategory: '',
+    }));
+  };
+
+  const handleCategoryChange = (categoryId: string) => {
+    const category = categories.find((item) => item.id === categoryId);
+    setFormData((prev) => ({
+      ...prev,
+      categoryId,
+      category: category?.name || '',
+      subCategoryId: '',
+      subCategory: '',
+    }));
+  };
+
+  const handleSubCategoryChange = (subCategoryId: string) => {
+    const subCategory = subcategories.find((item) => item.id === subCategoryId);
+    setFormData((prev) => ({
+      ...prev,
+      subCategoryId,
+      subCategory: subCategory?.name || '',
+    }));
+  };
 
   const handlePostcodeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     // UK postcode characters only; normalised to upper case.
@@ -110,6 +338,20 @@ export default function DashboardBusinessProfile() {
       .replace(/[^A-Z0-9 ]/g, '')
       .slice(0, 8);
     setFormData((prev) => ({ ...prev, postcode: value }));
+  };
+
+  const handlePostcodeBlur = () => {
+    setPostcodeTouched(true);
+    setFormData((prev) => {
+      const value = prev.postcode.trim();
+      if (!value || !isValidUkPostcode(value)) return prev;
+      return { ...prev, postcode: normalizeUkPostcode(value) };
+    });
+  };
+
+  const handleHoursChange = (next: BusinessHoursValue) => {
+    setHours(next);
+    setHoursRecognized(true);
   };
 
   const uploadBusinessImage = async (file: File, target: 'logo' | 'banner') => {
@@ -196,6 +438,16 @@ export default function DashboardBusinessProfile() {
     setCropOpen(false);
   };
 
+  const handleCancel = () => {
+    if (baselineRef.current) setFormData(baselineRef.current);
+    setHours(hoursBaseline);
+    const parsed = parseBusinessHours(savedHoursRaw);
+    setHoursRecognized(parsed.recognized);
+    setPostcodeTouched(false);
+    setError(null);
+    setEditing(false);
+  };
+
   const handleSave = async () => {
     setSaving(true);
     setError(null);
@@ -208,12 +460,32 @@ export default function DashboardBusinessProfile() {
       }
     }
 
+    if (formData.sectorId !== baseline.sectorId) {
+      payload.sectorId = formData.sectorId;
+      payload.industry = formData.sectorId ? formData.industry : '';
+    }
+    if (formData.categoryId !== baseline.categoryId) {
+      payload.categoryId = formData.categoryId;
+      payload.category = formData.categoryId ? formData.category : '';
+    }
+    if (formData.subCategoryId !== baseline.subCategoryId) {
+      payload.subCategoryId = formData.subCategoryId;
+      payload.subCategory = formData.subCategoryId ? formData.subCategory : '';
+    }
+
+    const serializedHours = serializeBusinessHours(hours);
+    if (serializedHours !== serializeBusinessHours(hoursBaseline)) {
+      payload.openingHours = serializedHours;
+    }
+
     // Only validate the postcode when the user actually changed it. Legacy
     // profiles with a non-UK postcode must still be able to edit other fields.
     if (payload.postcode !== undefined) {
-      const normalisedPostcode = payload.postcode.trim().toUpperCase();
-      if (normalisedPostcode && !UK_POSTCODE_REGEX.test(normalisedPostcode)) {
-        setError('Please enter a valid UK postcode (e.g. SW1A 1AA).');
+      const normalisedPostcode = normalizeUkPostcode(payload.postcode.trim());
+      const postcodeError = validatePostcode(normalisedPostcode, false);
+      if (postcodeError) {
+        setPostcodeTouched(true);
+        setError(postcodeError);
         setSaving(false);
         return;
       }
@@ -223,7 +495,10 @@ export default function DashboardBusinessProfile() {
     try {
       if (Object.keys(payload).length > 0) {
         await updateProfile(payload);
-        baselineRef.current = { ...baseline, ...payload } as typeof formData;
+        baselineRef.current = { ...formData };
+        setHoursBaseline(hours);
+        setSavedHoursRaw(serializedHours);
+        setPostcodeTouched(false);
       }
       setEditing(false);
     } catch (err: any) {
@@ -251,9 +526,32 @@ export default function DashboardBusinessProfile() {
     );
   }
 
-  const socialLinks = [
-    { id: 'instagram', label: 'Social Link', icon: Instagram, placeholder: 'Enter handles or links', name: 'socialMedia', value: formData.socialMedia },
-  ];
+  const selectedSector = sectors.find((sector) => sector.id === formData.sectorId);
+  const selectedCategory = categories.find((category) => category.id === formData.categoryId);
+  const selectedSubCategory = subcategories.find(
+    (subcategory) => subcategory.id === formData.subCategoryId,
+  );
+  const industryLabel = selectedSector?.name || formData.industry || 'Not specified';
+  const categoryLabel = selectedCategory?.name || formData.category || 'Not specified';
+  const subCategoryLabel =
+    selectedSubCategory?.name || formData.subCategory || 'Not specified';
+  const displayHours = savedHoursRaw
+    ? hoursRecognized
+      ? serializeBusinessHours(hours)
+      : savedHoursRaw
+    : 'Not specified';
+  const postcodeError =
+    postcodeTouched && formData.postcode.trim() !== '' && !isValidUkPostcode(formData.postcode)
+      ? 'Please enter a valid UK postcode (e.g. SW1A 1AA).'
+      : null;
+  const businessTypeOptions =
+    formData.businessType &&
+    !BUSINESS_TYPE_OPTIONS.some((option) => option.value === formData.businessType)
+      ? [
+          ...BUSINESS_TYPE_OPTIONS,
+          { value: formData.businessType, label: formData.businessType },
+        ]
+      : BUSINESS_TYPE_OPTIONS;
 
   return (
     <div className="space-y-8 animate-in fade-in duration-500">
@@ -266,7 +564,7 @@ export default function DashboardBusinessProfile() {
         <div className="flex gap-3">
           {editing ? (
             <>
-              <button disabled={saving} onClick={() => setEditing(false)} className="px-7 py-3 rounded-full border border-gray-200 hover:bg-gray-50 font-bold text-gray-600 transition-colors disabled:opacity-50">Cancel</button>
+              <button disabled={saving} onClick={handleCancel} className="px-7 py-3 rounded-full border border-gray-200 hover:bg-gray-50 font-bold text-gray-600 transition-colors disabled:opacity-50">Cancel</button>
               <button disabled={saving} onClick={handleSave} className="px-7 py-3 rounded-full bg-orange-500 hover:bg-orange-600 text-white font-bold transition-colors shadow-md shadow-orange-500/20 disabled:opacity-50">
                 {saving ? 'Saving...' : 'Save Changes'}
               </button>
@@ -405,14 +703,66 @@ export default function DashboardBusinessProfile() {
           <div className="flex-1 min-w-0">
             {editing ? (
               <div className="space-y-4">
-                <input name="businessName" value={formData.businessName} onChange={handleChange} className="w-full text-3xl font-black bg-gray-50 border border-gray-200 rounded-2xl px-5 py-3 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-900" />
-                <input name="businessType" value={formData.businessType} onChange={handleChange} className="w-full bg-gray-50 border border-gray-200 rounded-2xl px-5 py-3 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-700 font-semibold" />
-                <textarea name="description" value={formData.description} onChange={handleChange} rows={3} className="w-full bg-gray-50 border border-gray-200 rounded-2xl px-5 py-3 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-600 text-sm resize-none" />
+                <div>
+                  <FormLabel
+                    htmlFor="profile-business-name"
+                    tooltip="The public business name shown to customers across all MCOM platforms."
+                  >
+                    Business Name
+                  </FormLabel>
+                  <input
+                    id="profile-business-name"
+                    name="businessName"
+                    value={formData.businessName}
+                    onChange={handleChange}
+                    placeholder="Enter your business name"
+                    className="w-full text-3xl font-black bg-gray-50 border border-gray-200 rounded-2xl px-5 py-3 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-900"
+                  />
+                </div>
+                <div>
+                  <FormLabel
+                    htmlFor="profile-business-type"
+                    tooltip="What your business mainly offers — products, services, or both."
+                  >
+                    Business Type
+                  </FormLabel>
+                  <select
+                    id="profile-business-type"
+                    name="businessType"
+                    value={formData.businessType}
+                    onChange={handleChange}
+                    className="w-full bg-gray-50 border border-gray-200 rounded-2xl px-5 py-3 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-700 font-semibold"
+                  >
+                    <option value="">Select business type</option>
+                    {businessTypeOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <FormLabel
+                    htmlFor="profile-description"
+                    tooltip="A short description of your business shown on your public storefront."
+                  >
+                    Description
+                  </FormLabel>
+                  <textarea
+                    id="profile-description"
+                    name="description"
+                    value={formData.description}
+                    onChange={handleChange}
+                    rows={3}
+                    placeholder="Describe your business..."
+                    className="w-full bg-gray-50 border border-gray-200 rounded-2xl px-5 py-3 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-600 text-sm resize-none"
+                  />
+                </div>
               </div>
             ) : (
               <>
                 <h3 className="text-3xl font-black text-gray-900 mb-1">{formData.businessName || 'Business Name'}</h3>
-                <p className="text-orange-500 font-bold text-base mb-4">{formData.businessType || 'Type'}</p>
+                <p className="text-orange-500 font-bold text-base mb-4">{formatBusinessTypeLabel(formData.businessType)}</p>
                 <p className="text-gray-500 text-sm leading-relaxed max-w-2xl">{formData.description || 'No description provided.'}</p>
               </>
             )}
@@ -440,35 +790,233 @@ export default function DashboardBusinessProfile() {
             <Building2 className="w-5 h-5 text-orange-500" /> Business Information
           </h3>
           <div className="space-y-5">
-            {[
-              { label: 'Industry', name: 'industry', icon: Building2 },
-              { label: 'Category', name: 'category', icon: Building2 },
-              { label: 'Country', name: 'country', icon: Globe },
-              { label: 'Business Hours', name: 'openingHours', icon: AlertCircle },
-            ].map(field => {
-              const Icon = field.icon;
-              return (
-                <div key={field.name}>
-                  <label className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-2 block">{field.label}</label>
-                  {editing ? (
-                    <input name={field.name} value={(formData as any)[field.name]} onChange={handleChange} className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-900 font-semibold text-sm" />
-                  ) : (
-                    <div className="flex items-center gap-3">
-                      <Icon className="w-4 h-4 text-gray-300 flex-shrink-0" />
-                      <span className="text-gray-800 font-semibold text-sm">{(formData as any)[field.name] || 'Not specified'}</span>
-                    </div>
-                  )}
+            {/* Industry */}
+            <div>
+              <FormLabel
+                htmlFor="profile-industry"
+                tooltip="The broad industry your business belongs to. Used for discovery, insights and recommendations."
+              >
+                Industry
+              </FormLabel>
+              {editing ? (
+                <select
+                  id="profile-industry"
+                  value={formData.sectorId}
+                  onChange={(event) => handleSectorChange(event.target.value)}
+                  disabled={sectorsLoading || !!sectorsError || sectors.length === 0}
+                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-900 font-semibold text-sm disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed"
+                >
+                  <option value="">
+                    {sectorsLoading
+                      ? 'Loading industries…'
+                      : sectorsError
+                        ? 'Industries unavailable'
+                        : sectors.length
+                          ? 'Select an industry'
+                          : 'No industries available'}
+                  </option>
+                  {formData.sectorId &&
+                    !sectors.some((sector) => sector.id === formData.sectorId) && (
+                      <option value={formData.sectorId}>
+                        {formData.industry || formData.sectorId}
+                      </option>
+                    )}
+                  {sectors.map((sector) => (
+                    <option key={sector.id} value={sector.id}>
+                      {sector.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="flex items-center gap-3">
+                  <Building2 className="w-4 h-4 text-gray-300 flex-shrink-0" />
+                  <span className="text-gray-800 font-semibold text-sm">{industryLabel}</span>
                 </div>
-              );
-            })}
+              )}
+            </div>
+
+            {/* Category */}
+            <div>
+              <FormLabel
+                htmlFor="profile-category"
+                tooltip="The specific group within your industry. Used to match your business with customers and opportunities."
+              >
+                Category
+              </FormLabel>
+              {editing ? (
+                <select
+                  id="profile-category"
+                  value={formData.categoryId}
+                  onChange={(event) => handleCategoryChange(event.target.value)}
+                  disabled={
+                    !formData.sectorId ||
+                    categoriesLoading ||
+                    !!categoriesError ||
+                    categories.length === 0
+                  }
+                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-900 font-semibold text-sm disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed"
+                >
+                  <option value="">
+                    {!formData.sectorId
+                      ? 'Select an industry first'
+                      : categoriesLoading
+                        ? 'Loading categories…'
+                        : categoriesError
+                          ? 'Categories unavailable'
+                          : categories.length
+                            ? 'Select a category'
+                            : 'No categories for this industry'}
+                  </option>
+                  {formData.categoryId &&
+                    !categories.some((category) => category.id === formData.categoryId) && (
+                      <option value={formData.categoryId}>
+                        {formData.category || formData.categoryId}
+                      </option>
+                    )}
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="flex items-center gap-3">
+                  <Building2 className="w-4 h-4 text-gray-300 flex-shrink-0" />
+                  <span className="text-gray-800 font-semibold text-sm">{categoryLabel}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Sub Category */}
+            <div>
+              <FormLabel
+                htmlFor="profile-subcategory"
+                tooltip="The exact type of business you run. Helps refine search results and recommendations."
+              >
+                Sub Category
+              </FormLabel>
+              {editing ? (
+                <select
+                  id="profile-subcategory"
+                  value={formData.subCategoryId}
+                  onChange={(event) => handleSubCategoryChange(event.target.value)}
+                  disabled={
+                    !formData.categoryId ||
+                    subcategoriesLoading ||
+                    !!subcategoriesError ||
+                    subcategories.length === 0
+                  }
+                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-900 font-semibold text-sm disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed"
+                >
+                  <option value="">
+                    {!formData.categoryId
+                      ? 'Select a category first'
+                      : subcategoriesLoading
+                        ? 'Loading sub categories…'
+                        : subcategoriesError
+                          ? 'Sub categories unavailable'
+                          : subcategories.length
+                            ? 'Select a sub category'
+                            : 'No sub categories for this category'}
+                  </option>
+                  {formData.subCategoryId &&
+                    !subcategories.some(
+                      (subcategory) => subcategory.id === formData.subCategoryId,
+                    ) && (
+                      <option value={formData.subCategoryId}>
+                        {formData.subCategory || formData.subCategoryId}
+                      </option>
+                    )}
+                  {subcategories.map((subcategory) => (
+                    <option key={subcategory.id} value={subcategory.id}>
+                      {subcategory.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="flex items-center gap-3">
+                  <Building2 className="w-4 h-4 text-gray-300 flex-shrink-0" />
+                  <span className="text-gray-800 font-semibold text-sm">
+                    {subCategoryLabel}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {(sectorsError || categoriesError || subcategoriesError) && editing && (
+              <p className="text-xs font-medium text-red-600">
+                Could not load the full category catalog. Check your connection and try again.
+              </p>
+            )}
+
+            {/* Country — fixed to the United Kingdom */}
+            <div>
+              <FormLabel
+                htmlFor="profile-country"
+                tooltip="Businesses on Central Hub are limited to the United Kingdom. Country cannot be changed."
+              >
+                Country
+              </FormLabel>
+              {editing ? (
+                <>
+                  <select
+                    id="profile-country"
+                    value={UK_COUNTRY}
+                    disabled
+                    aria-label="Country (fixed to United Kingdom)"
+                    className="w-full bg-gray-100 border border-gray-200 rounded-xl px-4 py-3 text-gray-500 font-semibold text-sm cursor-not-allowed appearance-none"
+                  >
+                    <option value={UK_COUNTRY}>{UK_COUNTRY}</option>
+                  </select>
+                  <p className="mt-1.5 text-[11px] text-gray-400">
+                    Fixed to the United Kingdom.
+                  </p>
+                </>
+              ) : (
+                <div className="flex items-center gap-3">
+                  <Globe className="w-4 h-4 text-gray-300 flex-shrink-0" />
+                  <span className="text-gray-800 font-semibold text-sm">{UK_COUNTRY}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Business Hours */}
+            <div>
+              <FormLabel
+                htmlFor="profile-hours"
+                tooltip="Set the days and times your business is open. Customers see these hours across all MCOM platforms."
+              >
+                Business Hours
+              </FormLabel>
+              {editing ? (
+                <div id="profile-hours">
+                  <BusinessHoursEditor
+                    value={hours}
+                    onChange={handleHoursChange}
+                    unparsedRaw={!hoursRecognized ? savedHoursRaw : null}
+                  />
+                </div>
+              ) : (
+                <div className="flex items-start gap-3">
+                  <Clock className="w-4 h-4 text-gray-300 flex-shrink-0 mt-0.5" />
+                  <span className="text-gray-800 font-semibold text-sm break-words">
+                    {displayHours}
+                  </span>
+                </div>
+              )}
+            </div>
 
             {/* Address + UK postcode (used for affiliate matching / distance) */}
             <div>
-              <label className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-2 block">
+              <FormLabel
+                htmlFor="profile-address"
+                tooltip="The street address or area where your business operates."
+              >
                 Business Address
-              </label>
+              </FormLabel>
               {editing ? (
                 <input
+                  id="profile-address"
                   name="address"
                   value={formData.address}
                   onChange={handleChange}
@@ -485,19 +1033,36 @@ export default function DashboardBusinessProfile() {
               )}
             </div>
             <div>
-              <label className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-2 block">
-                Postcode <span className="text-orange-500">(UK only)</span>
-              </label>
+              <FormLabel
+                htmlFor="profile-postcode"
+                tooltip="Enter a valid UK postcode (e.g. SW1A 1AA). Used to match you with nearby agents, consultants and account managers."
+              >
+                Postcode <span className="normal-case text-orange-500">(UK only)</span>
+              </FormLabel>
               {editing ? (
-                <input
-                  name="postcode"
-                  value={formData.postcode}
-                  onChange={handlePostcodeChange}
-                  placeholder="e.g. SW1A 1AA"
-                  maxLength={8}
-                  autoComplete="postal-code"
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-900 font-semibold text-sm uppercase"
-                />
+                <>
+                  <input
+                    id="profile-postcode"
+                    name="postcode"
+                    value={formData.postcode}
+                    onChange={handlePostcodeChange}
+                    onBlur={handlePostcodeBlur}
+                    placeholder="e.g. SW1A 1AA"
+                    maxLength={8}
+                    autoComplete="postal-code"
+                    aria-invalid={Boolean(postcodeError)}
+                    className={`w-full bg-gray-50 border rounded-xl px-4 py-3 focus:outline-none focus:ring-2 text-gray-900 font-semibold text-sm uppercase ${
+                      postcodeError
+                        ? 'border-red-300 focus:ring-red-300'
+                        : 'border-gray-200 focus:ring-orange-500'
+                    }`}
+                  />
+                  {postcodeError && (
+                    <p role="alert" className="mt-1.5 text-xs font-medium text-red-600">
+                      {postcodeError}
+                    </p>
+                  )}
+                </>
               ) : (
                 <div className="flex items-center gap-3">
                   <MapPin className="w-4 h-4 text-gray-300 flex-shrink-0" />
@@ -520,16 +1085,46 @@ export default function DashboardBusinessProfile() {
           </h3>
           <div className="space-y-5">
             {[
-              { label: 'Email Address', name: 'email', icon: Mail },
-              { label: 'Phone Number', name: 'phone', icon: Phone },
-              { label: 'Website', name: 'website', icon: Link2 },
+              {
+                label: 'Email Address',
+                name: 'email',
+                icon: Mail,
+                tooltip: 'The primary email address on your business account. Contact support to change it.',
+              },
+              {
+                label: 'Phone Number',
+                name: 'phone',
+                icon: Phone,
+                tooltip: 'The public phone number customers can use to reach your business.',
+              },
+              {
+                label: 'Website',
+                name: 'website',
+                icon: Link2,
+                tooltip: 'Your business website URL, if you have one.',
+              },
             ].map(field => {
               const Icon = field.icon;
+              const isEmail = field.name === 'email';
               return (
                 <div key={field.name}>
-                  <label className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-2 block">{field.label}</label>
+                  <FormLabel htmlFor={`profile-${field.name}`} tooltip={field.tooltip}>
+                    {field.label}
+                  </FormLabel>
                   {editing ? (
-                    <input name={field.name} value={(formData as any)[field.name]} onChange={handleChange} className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-orange-500 text-gray-900 font-semibold text-sm" />
+                    <input
+                      id={`profile-${field.name}`}
+                      name={field.name}
+                      value={(formData as any)[field.name]}
+                      onChange={handleChange}
+                      disabled={isEmail}
+                      readOnly={isEmail}
+                      className={`w-full border rounded-xl px-4 py-3 focus:outline-none focus:ring-2 text-gray-900 font-semibold text-sm ${
+                        isEmail
+                          ? 'bg-gray-100 border-gray-200 text-gray-500 cursor-not-allowed focus:ring-0'
+                          : 'bg-gray-50 border-gray-200 focus:ring-orange-500'
+                      }`}
+                    />
                   ) : (
                     <div className="flex items-center gap-3">
                       <Icon className="w-4 h-4 text-gray-300 flex-shrink-0" />
@@ -591,4 +1186,3 @@ export default function DashboardBusinessProfile() {
     </div>
   );
 }
-
