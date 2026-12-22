@@ -69,32 +69,34 @@ function renderProfile() {
   return render(<DashboardBusinessProfile />);
 }
 
+const baseProfile = {
+  businessName: 'Test',
+  businessType: 'products',
+  description: 'Test desc',
+  email: 'testman00@gmail.com',
+  phone: '+44 7700 90002334',
+  country: 'United States',
+  address: '21 Palestine Street',
+  postcode: 'SW1A 1AA',
+  website: '',
+  openingHours: 'Monday: 09:00 - 17:00, Tuesday: 09:00 - 17:00',
+  industry: 'sec-retail',
+  category: 'cat-accessories',
+  subCategory: 'sub-accessories',
+  sectorId: null,
+  categoryId: null,
+  subCategoryId: null,
+  sector: null,
+  categoryRef: null,
+  subCategoryRef: null,
+};
+
 describe('DashboardBusinessProfile', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     profileMock.mockReturnValue({
       isLoading: false,
-      data: {
-        businessName: 'Test',
-        businessType: 'products',
-        description: 'Test desc',
-        email: 'testman00@gmail.com',
-        phone: '+44 7700 90002334',
-        country: 'United States',
-        address: '21 Palestine Street',
-        postcode: 'SW1A 1AA',
-        website: '',
-        openingHours: 'Monday: 09:00 - 17:00, Tuesday: 09:00 - 17:00',
-        industry: 'sec-retail',
-        category: 'cat-accessories',
-        subCategory: 'sub-accessories',
-        sectorId: null,
-        categoryId: null,
-        subCategoryId: null,
-        sector: null,
-        categoryRef: null,
-        subCategoryRef: null,
-      },
+      data: { ...baseProfile },
     });
     sectorsMock.mockReturnValue({ data: sectors, isLoading: false, error: null });
     categoriesMock.mockImplementation((sectorId?: string) => ({
@@ -198,5 +200,24 @@ describe('DashboardBusinessProfile', () => {
         openingHours: 'Open 24/7',
       }),
     );
+  });
+
+  it('saves Standard Hours when selected for the first time on a profile with no saved hours', async () => {
+    profileMock.mockReturnValue({
+      isLoading: false,
+      data: { ...baseProfile, openingHours: '' },
+    });
+    renderProfile();
+    fireEvent.click(screen.getByRole('button', { name: /edit profile/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /standard hours/i }));
+    fireEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() =>
+      expect(updateProfileMock).toHaveBeenCalledWith(
+        expect.objectContaining({ openingHours: 'Mon-Fri 09:00 - 17:00' }),
+      ),
+    );
+    expect(await screen.findByText('Mon-Fri 09:00 - 17:00')).toBeInTheDocument();
   });
 });

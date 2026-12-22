@@ -178,6 +178,7 @@ export default function DashboardBusinessProfile() {
   const [hoursBaseline, setHoursBaseline] = useState<BusinessHoursValue>(() => createDefaultBusinessHours());
   const [hoursRecognized, setHoursRecognized] = useState(true);
   const [savedHoursRaw, setSavedHoursRaw] = useState('');
+  const [hoursDirty, setHoursDirty] = useState(false);
 
   const {
     data: sectors = [],
@@ -226,6 +227,7 @@ export default function DashboardBusinessProfile() {
     setHoursBaseline(parsedHours.value);
     setHoursRecognized(parsedHours.recognized);
     setSavedHoursRaw(profileData.openingHours || '');
+    setHoursDirty(false);
     setPostcodeTouched(false);
   }, [profileData]);
 
@@ -352,6 +354,7 @@ export default function DashboardBusinessProfile() {
   const handleHoursChange = (next: BusinessHoursValue) => {
     setHours(next);
     setHoursRecognized(true);
+    setHoursDirty(true);
   };
 
   const uploadBusinessImage = async (file: File, target: 'logo' | 'banner') => {
@@ -443,6 +446,7 @@ export default function DashboardBusinessProfile() {
     setHours(hoursBaseline);
     const parsed = parseBusinessHours(savedHoursRaw);
     setHoursRecognized(parsed.recognized);
+    setHoursDirty(false);
     setPostcodeTouched(false);
     setError(null);
     setEditing(false);
@@ -474,7 +478,14 @@ export default function DashboardBusinessProfile() {
     }
 
     const serializedHours = serializeBusinessHours(hours);
-    if (serializedHours !== serializeBusinessHours(hoursBaseline)) {
+    // If the profile has no saved opening hours yet, selecting the default
+    // Standard Hours option produces the same value as the editor baseline.
+    // Track explicit edits so the first save still persists the user's choice.
+    if (
+      hoursDirty ||
+      !savedHoursRaw.trim() ||
+      serializedHours !== serializeBusinessHours(hoursBaseline)
+    ) {
       payload.openingHours = serializedHours;
     }
 
@@ -496,8 +507,11 @@ export default function DashboardBusinessProfile() {
       if (Object.keys(payload).length > 0) {
         await updateProfile(payload);
         baselineRef.current = { ...formData };
-        setHoursBaseline(hours);
-        setSavedHoursRaw(serializedHours);
+        if (payload.openingHours !== undefined) {
+          setHoursBaseline(hours);
+          setSavedHoursRaw(serializedHours);
+        }
+        setHoursDirty(false);
         setPostcodeTouched(false);
       }
       setEditing(false);
