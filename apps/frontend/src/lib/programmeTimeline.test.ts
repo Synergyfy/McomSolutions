@@ -32,14 +32,16 @@ describe('resolveProgrammeTimeline', () => {
     );
   });
 
-  it('falls back to 90 days when nothing is configured', () => {
+  it('falls back to 90 days but starts no clock when nothing is configured or assigned', () => {
     const timeline = resolveProgrammeTimeline({
       tasks: [],
+      configuredTotalDays: 0,
       startedAt: '2026-01-01T00:00:00.000Z',
     });
 
     expect(timeline.totalDays).toBe(90);
-    expect(timeline.startsAt?.toISOString()).toBe('2026-01-01T00:00:00.000Z');
+    expect(timeline.startsAt).toBeNull();
+    expect(timeline.endsAt).toBeNull();
   });
 
   it('anchors on enrolment when no task has been assigned yet', () => {
