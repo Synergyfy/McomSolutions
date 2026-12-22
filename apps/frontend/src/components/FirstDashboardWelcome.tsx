@@ -35,9 +35,9 @@ export default function FirstDashboardWelcome({ onDismiss }: { onDismiss: () => 
   const programmeData = (myProgrammeRes as any)?.data;
   const tasks: any[] = Array.isArray(myTasksRes?.data) ? myTasksRes.data : [];
   const configuredProgrammeDays = Number((myTasksRes as any)?.meta?.totalProgrammeDays);
-  const programmeDays = Number.isFinite(configuredProgrammeDays) && configuredProgrammeDays > 0
-    ? configuredProgrammeDays
-    : 90;
+  const hasConfiguredProgramme = Number.isFinite(configuredProgrammeDays) && configuredProgrammeDays > 0;
+  const hasProgramme = tasks.length > 0 || hasConfiguredProgramme;
+  const programmeDays = hasConfiguredProgramme ? configuredProgrammeDays : 90;
 
   let businessName = profile?.businessName || '';
   let sector = displayLabel(profile?.sector);
@@ -76,12 +76,14 @@ export default function FirstDashboardWelcome({ onDismiss }: { onDismiss: () => 
 
   const programmePaused =
     programmeData?.paused === true || programmeData?.status === 'paused';
-  const currentDay = resolveProgrammeDay({
-    currentDay: programmeData?.currentDay,
-    startedAt: programmeData?.startedAt,
-    pausedAt: programmePaused ? programmeData?.pausedAt : undefined,
-    totalDays: programmeDays,
-  });
+  const currentDay = hasProgramme
+    ? resolveProgrammeDay({
+        currentDay: programmeData?.currentDay,
+        startedAt: programmeData?.startedAt,
+        pausedAt: programmePaused ? programmeData?.pausedAt : undefined,
+        totalDays: programmeDays,
+      })
+    : 1;
 
   const totalTasks = tasks.length;
   const completedCount = tasks.filter((task: any) => String(task.status || '').toUpperCase() === 'COMPLETED').length;
@@ -135,7 +137,11 @@ export default function FirstDashboardWelcome({ onDismiss }: { onDismiss: () => 
             </div>
             <div className="rounded-xl bg-gray-50 px-3 py-2.5">
               <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Programme day</p>
-              <p className="mt-1 text-sm font-bold text-gray-900">Day {currentDay} <span className="font-medium text-gray-500">of {programmeDays}</span></p>
+              <p className="mt-1 text-sm font-bold text-gray-900">
+                {hasProgramme
+                  ? <>Day {currentDay} <span className="font-medium text-gray-500">of {programmeDays}</span></>
+                  : <span className="font-medium text-gray-500">Not configured</span>}
+              </p>
             </div>
             <div className="col-span-2 rounded-xl bg-gray-50 px-3 py-2.5 sm:col-span-1">
               <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Tasks completed</p>
@@ -210,12 +216,17 @@ export default function FirstDashboardWelcome({ onDismiss }: { onDismiss: () => 
         >
           <h3 className="font-bold text-gray-900 mb-4">Programme Overview</h3>
           <div className="space-y-2">
-            {phases.length === 0 && (
+            {!hasProgramme && (
+              <p className="p-3 rounded-xl bg-gray-50 text-xs text-gray-400 text-center">
+                No programme tasks configured.
+              </p>
+            )}
+            {hasProgramme && phases.length === 0 && (
               <p className="p-3 rounded-xl bg-gray-50 text-xs text-gray-400 text-center">
                 No programme phases configured.
               </p>
             )}
-            {phases.map((phase: any, i: number) => {
+            {hasProgramme && phases.map((phase: any, i: number) => {
               const Icon = PHASE_ICONS[i % PHASE_ICONS.length];
               const isActive = currentDay >= phase.dayStart && currentDay <= phase.dayEnd;
               const isLocked = currentDay < phase.dayStart;
@@ -252,7 +263,9 @@ export default function FirstDashboardWelcome({ onDismiss }: { onDismiss: () => 
         >
           <div className="flex items-center justify-between gap-3 mb-4 sm:mb-5">
             <h3 className="font-bold text-gray-900 text-sm sm:text-base">Today's Tasks</h3>
-            <span className="text-[11px] sm:text-xs font-bold text-gray-400 whitespace-nowrap shrink-0">Day {currentDay}</span>
+            {hasProgramme && (
+              <span className="text-[11px] sm:text-xs font-bold text-gray-400 whitespace-nowrap shrink-0">Day {currentDay}</span>
+            )}
           </div>
           {todayTasks.length === 0 ? (
             <p className="p-3 bg-gray-50 rounded-xl text-xs text-gray-400">

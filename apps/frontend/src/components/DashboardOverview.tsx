@@ -719,6 +719,7 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
     startedAt: programmeData?.startedAt,
     extendedDays: programmeData?.extendedBy,
   });
+  const hasProgramme = programmeTimeline.hasProgramme;
   const programmeDays = programmeTimeline.totalDays;
   const programmeEndsAt = programmeTimeline.endsAt;
 
@@ -739,13 +740,17 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
     }));
   }, [phasesRes]);
 
-  const currentDay = resolveProgrammeDay({
-    currentDay: programmeData?.currentDay,
-    startedAt: programmeData?.startedAt,
-    pausedAt: programmePaused ? programmePausedAt : undefined,
-    totalDays: programmeDays,
-  });
-  const currentPhase = activePhases.find((p: any) => currentDay >= p.dayStart && currentDay <= p.dayEnd) ?? null;
+  const currentDay = hasProgramme
+    ? resolveProgrammeDay({
+        currentDay: programmeData?.currentDay,
+        startedAt: programmeData?.startedAt,
+        pausedAt: programmePaused ? programmePausedAt : undefined,
+        totalDays: programmeDays,
+      })
+    : 1;
+  const currentPhase = hasProgramme
+    ? activePhases.find((p: any) => currentDay >= p.dayStart && currentDay <= p.dayEnd) ?? null
+    : null;
   const currentPhaseIndex = activePhases.findIndex((p: any) => p.id === (currentPhase as any)?.id);
 
   // Real backend tasks
@@ -1091,19 +1096,25 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
             </div>
             <div className="col-span-2 rounded-xl bg-gray-50 px-3 py-2.5 sm:col-span-1">
               <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">Programme day</p>
-              <p className="mt-1 text-sm font-bold text-gray-900">Day {currentDay} <span className="font-medium text-gray-500">of {programmeDays}</span></p>
+              <p className="mt-1 text-sm font-bold text-gray-900">
+                {hasProgramme
+                  ? <>Day {currentDay} <span className="font-medium text-gray-500">of {programmeDays}</span></>
+                  : <span className="font-medium text-gray-500">Not configured</span>}
+              </p>
             </div>
           </div>
 
-          <div className="mt-4">
-            <div className="mb-1.5 flex items-center justify-between text-xs">
-              <span className="font-semibold text-gray-600">Programme progress</span>
-              <span className="font-bold text-orange-600">{computedProgress}%</span>
+          {hasProgramme && (
+            <div className="mt-4">
+              <div className="mb-1.5 flex items-center justify-between text-xs">
+                <span className="font-semibold text-gray-600">Programme progress</span>
+                <span className="font-bold text-orange-600">{computedProgress}%</span>
+              </div>
+              <div className="h-2 overflow-hidden rounded-full bg-gray-100">
+                <motion.div initial={{ width: 0 }} animate={{ width: `${computedProgress}%` }} transition={{ delay: 0.3, duration: 0.7 }} className="h-full rounded-full bg-orange-500" />
+              </div>
             </div>
-            <div className="h-2 overflow-hidden rounded-full bg-gray-100">
-              <motion.div initial={{ width: 0 }} animate={{ width: `${computedProgress}%` }} transition={{ delay: 0.3, duration: 0.7 }} className="h-full rounded-full bg-orange-500" />
-            </div>
-          </div>
+          )}
         </div>
       </motion.div>
 
@@ -1133,7 +1144,9 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
               <span className="text-[11px] sm:text-xs font-bold px-2.5 py-1 bg-orange-50 text-orange-600 rounded-full border border-orange-100">
                 {taskGroups.active.length} active
               </span>
-              <span className="text-[11px] sm:text-xs font-bold text-gray-400 whitespace-nowrap">Day {currentDay}</span>
+              {hasProgramme && (
+                <span className="text-[11px] sm:text-xs font-bold text-gray-400 whitespace-nowrap">Day {currentDay}</span>
+              )}
             </div>
           </div>
 
@@ -1238,12 +1251,17 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
         >
           <h3 className="font-bold text-gray-900 mb-4">Phase Status</h3>
           <div className="space-y-2">
-            {activePhases.length === 0 && (
+            {!hasProgramme && (
+              <p className="py-6 text-center text-xs text-gray-400 bg-gray-50 rounded-xl">
+                No programme tasks configured.
+              </p>
+            )}
+            {hasProgramme && activePhases.length === 0 && (
               <p className="py-6 text-center text-xs text-gray-400 bg-gray-50 rounded-xl">
                 No programme phases configured.
               </p>
             )}
-            {activePhases.map((phase, i) => {
+            {hasProgramme && activePhases.map((phase, i) => {
               const Icon = phase.icon;
               const phaseMissions = Array.isArray(phase.missions) ? phase.missions : [];
               const completedInPhase = phaseMissions.filter((mission: any) =>

@@ -77,7 +77,7 @@ describe('DashboardOverview membership badge', () => {
     expect(screen.getByText('No active tasks available right now. Check back soon!')).toBeInTheDocument();
     expect(screen.queryByText('Business Verification & Profile Foundation')).not.toBeInTheDocument();
     expect(screen.queryByText('Upload Logo & Brand Assets')).not.toBeInTheDocument();
-    expect(screen.getByText('No programme phases configured.')).toBeInTheDocument();
+    expect(screen.getByText('No programme tasks configured.')).toBeInTheDocument();
   });
 
   it('hides the programme countdown when no tasks or programme windows are configured', () => {
@@ -94,6 +94,9 @@ describe('DashboardOverview membership badge', () => {
 
     expect(screen.queryByText('Programme time remaining')).not.toBeInTheDocument();
     expect(screen.queryByTestId('programme-countdown')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Not configured').length).toBeGreaterThan(0);
+    expect(screen.getByText('No programme tasks configured.')).toBeInTheDocument();
+    expect(screen.queryByText(/Day \d+ of \d+/)).not.toBeInTheDocument();
   });
 
   it('derives the programme day from startedAt instead of the stale stored day', () => {
@@ -102,7 +105,7 @@ describe('DashboardOverview membership badge', () => {
     try {
       profileMock.mockReturnValue({ data: { businessName: 'Acme Ltd' } });
       myTasksMock.mockReturnValue({
-        data: { data: [], meta: { totalProgrammeDays: 0, configuredTaskCount: 0 } },
+        data: { data: [], meta: { totalProgrammeDays: 90, configuredTaskCount: 1 } },
         isLoading: false,
       });
       myProgrammeMock.mockReturnValue({
