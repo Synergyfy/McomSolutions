@@ -60,10 +60,11 @@ export function resolveProgrammeTimeline({
   }, 0);
 
   const configured = Number(configuredTotalDays);
+  const hasConfiguredDays = Number.isFinite(configured) && configured > 0;
   const totalDays =
     summedTaskDays > 0
       ? summedTaskDays
-      : Number.isFinite(configured) && configured > 0
+      : hasConfiguredDays
         ? configured
         : fallbackDays;
 
@@ -73,7 +74,12 @@ export function resolveProgrammeTimeline({
     return min === null || ms < min ? ms : min;
   }, null);
 
-  const startMs = earliestAssigned ?? toMs(startedAt);
+  // Only run a countdown when there is an actual programme to count down:
+  // either the business has been assigned tasks, or the task engine has
+  // configured programme windows. With neither, enrolment alone must not start
+  // a phantom clock.
+  const hasProgramme = list.length > 0 || hasConfiguredDays;
+  const startMs = hasProgramme ? earliestAssigned ?? toMs(startedAt) : null;
   const extension = Number(extendedDays) > 0 ? Number(extendedDays) : 0;
 
   return {

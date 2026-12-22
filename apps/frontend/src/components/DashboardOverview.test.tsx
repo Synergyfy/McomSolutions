@@ -3,14 +3,18 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import DashboardOverview from './DashboardOverview';
 
-const { profileMock } = vi.hoisted(() => ({ profileMock: vi.fn() }));
+const { profileMock, myTasksMock, myProgrammeMock } = vi.hoisted(() => ({
+  profileMock: vi.fn(),
+  myTasksMock: vi.fn(),
+  myProgrammeMock: vi.fn(),
+}));
 
 vi.mock('../services/business/hooks', () => ({
   useProfile: () => profileMock(),
-  useMyTasks: () => ({ data: { data: [], meta: {} }, isLoading: false }),
+  useMyTasks: () => myTasksMock(),
   useStartMyTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useCompleteMyTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useMyProgramme: () => ({ data: { data: {} } }),
+  useMyProgramme: () => myProgrammeMock(),
   useCompleteMission: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useProgrammePhases: () => ({ data: { data: [] } }),
   useUploadBusinessFile: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -29,6 +33,8 @@ describe('DashboardOverview membership badge', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    myTasksMock.mockReturnValue({ data: { data: [], meta: {} }, isLoading: false });
+    myProgrammeMock.mockReturnValue({ data: { data: {} } });
   });
 
   it('renders the live profile membership instead of the stale cached session', () => {
@@ -72,5 +78,21 @@ describe('DashboardOverview membership badge', () => {
     expect(screen.queryByText('Business Verification & Profile Foundation')).not.toBeInTheDocument();
     expect(screen.queryByText('Upload Logo & Brand Assets')).not.toBeInTheDocument();
     expect(screen.getByText('No programme phases configured.')).toBeInTheDocument();
+  });
+
+  it('hides the programme countdown when no tasks or programme windows are configured', () => {
+    profileMock.mockReturnValue({ data: { businessName: 'Acme Ltd' } });
+    myTasksMock.mockReturnValue({
+      data: { data: [], meta: { totalProgrammeDays: 0, configuredTaskCount: 0 } },
+      isLoading: false,
+    });
+    myProgrammeMock.mockReturnValue({
+      data: { data: { startedAt: '2025-10-29T09:12:00.000Z', currentDay: 1, extendedBy: 0 } },
+    });
+
+    render(<DashboardOverview />);
+
+    expect(screen.queryByText('Programme time remaining')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('programme-countdown')).not.toBeInTheDocument();
   });
 });
