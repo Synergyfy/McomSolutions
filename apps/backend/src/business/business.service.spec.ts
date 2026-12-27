@@ -47,6 +47,7 @@ describe('BusinessService', () => {
     },
     googleCategoryMapping: {
       findUnique: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
     },
     supportTicket: {
       findMany: jest.fn(),
@@ -215,6 +216,64 @@ describe('BusinessService', () => {
       await expect(service.getGooglePlaceDetails('mock-place-001')).rejects.toThrow(
         ServiceUnavailableException,
       );
+    });
+  });
+
+  // ─── normalizeGoogleBusinessPlace ──────────────
+  describe('normalizeGoogleBusinessPlace', () => {
+    it('validates Google details and normalizes them to profile fields', async () => {
+      mockConfigService.get.mockImplementation((key: string) => {
+        if (key === 'GOOGLE_PLACES_API_KEY') return 'test-key';
+        if (key === 'APP_URL') return 'http://localhost:3010';
+        return undefined;
+      });
+      const axios = require('axios');
+      axios.get.mockResolvedValueOnce({
+        data: {
+          id: 'place-bakery',
+          displayName: { text: 'Walkthrough Bakery' },
+          formattedAddress: '1 Rye Lane, London SE15 3TR',
+          types: ['bakery', 'food'],
+          internationalPhoneNumber: '+442079460123',
+          websiteUri: 'https://walkthrough-bakery.example',
+          regularOpeningHours: { weekdayDescriptions: ['Monday: 9 AM–5 PM'] },
+          photos: [{ name: 'places/photo-1' }],
+        },
+      });
+      mockPrisma.googleCategoryMapping.findMany.mockResolvedValueOnce([
+        {
+          googleType: 'bakery',
+          category: {
+            id: 'cat-bakery',
+            name: 'Bakeries',
+            sectorId: 'sec-food',
+            sector: { id: 'sec-food', name: 'Food & Drink' },
+          },
+        },
+      ]);
+
+      const res = await service.normalizeGoogleBusinessPlace('place-bakery');
+
+      expect(res.data.normalized).toMatchObject({
+        businessName: 'Walkthrough Bakery',
+        postcode: 'SE15 3TR',
+        phone: '+442079460123',
+        website: 'https://walkthrough-bakery.example',
+        googlePlaceId: 'place-bakery',
+        sectorId: 'sec-food',
+        sectorName: 'Food & Drink',
+        categoryId: 'cat-bakery',
+        categoryName: 'Bakeries',
+        subCategoryId: null,
+        logoUrl: null,
+      });
+      expect(res.data.normalized.openingHours).toBe('Monday: 09:00 - 17:00');
+      expect(res.data.normalized.bannerUrl).toContain('/api/v1/business/google/photo');
+      expect(res.data.missingFields).toEqual(
+        expect.arrayContaining(['subCategoryId', 'logoUrl']),
+      );
+      expect(res.data.missingFields).not.toContain('postcode');
+      expect(res.data.missingFields).not.toContain('categoryId');
     });
   });
 

@@ -35,7 +35,7 @@ MCOM Central is the single source of truth. Your platform does not need to track
 |---|---|---|---|---|
 | **Membership** | A recurring/term membership (e.g. Gold) that bundles plans from multiple platforms | \`/admin/memberships\` | \`PAID_MEMBERSHIP\` | \`membership\` |
 | **Access pass** | A one-time central-hub pass that bundles fixed-duration access passes from multiple platforms | \`/admin/access\` | \`DIRECT_PACKAGE\` | \`direct\` |
-| **Dashboard access / Trial** | The verification fee (or a free trial when verification is optional) that opens a timed trial window | \`/admin/dashboard-access\` | \`TRIAL_PROGRAMME\` | \`trial\` |
+| **Dashboard access / Trial** | The verification fee (or trial access at no cost when "Make it free" is enabled) that opens a timed trial window | \`/admin/dashboard-access\` | \`TRIAL_PROGRAMME\` | \`trial\` |
 | **No access** | None of the above applies to your platform | — | \`NONE\` | \`null\` |
 
 All three grant access through the **same** \`PlatformEntitlement\` shape. The difference is which fields explain the source.
@@ -44,7 +44,7 @@ All three grant access through the **same** \`PlatformEntitlement\` shape. The d
 
 - **Membership:** the admin bundles a plan from your platform into a membership. When the business buys or renews that membership, your plan is included for the membership term.
 - **Access pass:** the admin bundles one of your published access passes into a central-hub pass in \`/admin/access\`. On purchase, Central Hub provisions a \`PlatformPackage\` for your platform with \`externalPlanId\` = your pass ID, \`status: "active"\`, and \`expiresAt\` = purchase date + your published duration.
-- **Dashboard access / Trial:** the business pays the verification fee (or starts a free trial if verification is disabled). Trial access to your platform is granted **only if** an admin has at least one active task in \`/admin/programme\` targeting your app for businesses. If your app has no active tasks, trial access is withheld with \`reason: "TRIAL_NO_TASKS"\`.
+- **Dashboard access / Trial:** the business pays the verification fee (or starts trial access at no cost when "Make it free" is enabled). Trial access to your platform is granted **only if** an admin has at least one active task in \`/admin/programme\` targeting your app for businesses. If your app has no active tasks, trial access is withheld with \`reason: "TRIAL_NO_TASKS"\`.
 
 ---
 

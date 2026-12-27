@@ -103,7 +103,7 @@ export default function FoundationalAccessPublicPage() {
         ))}
       </section>
 
-      <section id="options" className="py-12 px-6 max-w-5xl mx-auto">
+      <section id="options" className="scroll-mt-24 py-12 px-6 max-w-5xl mx-auto">
         <h2 className="text-2xl font-bold tracking-tight text-slate-950 text-center">Choose your programme duration</h2>
         <p className="text-sm text-gray-500 text-center mt-1">
           Durations and prices are configured live by the CHS team.
@@ -135,13 +135,13 @@ export default function FoundationalAccessPublicPage() {
                   ))}
                 </ul>
               )}
-              <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="-mx-6 mt-5 flex snap-x snap-mandatory gap-3 overflow-x-auto px-6 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 sm:pb-0">
                 {programme.options.map((option) => (
                   <button
                     key={option.id}
                     type="button"
                     onClick={() => startProgramme(programme.id, option.id)}
-                    className="text-left rounded-2xl border border-gray-200 hover:border-orange-400 p-4 transition-all hover:shadow-md"
+                    className="min-w-[75%] flex-none snap-start text-left rounded-2xl border border-gray-200 hover:border-orange-400 p-4 transition-all hover:shadow-md sm:min-w-0"
                   >
                     <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400">{option.name}</div>
                     <div className="mt-1 text-2xl font-black text-gray-900">
@@ -154,7 +154,7 @@ export default function FoundationalAccessPublicPage() {
                       {programme.requiresPayment === false ? ' · no payment required' : ''}
                     </div>
                     <span className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-orange-600">
-                      Start programme <ArrowRight className="w-3.5 h-3.5" />
+                      Get started <ArrowRight className="w-3.5 h-3.5" />
                     </span>
                   </button>
                 ))}

@@ -1576,7 +1576,7 @@ export const useProgrammeSettings = () => {
 export const useUpdateProgrammeSettings = () => {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (data: { trialAccessDays?: number; verificationFeeAmount?: number; verificationRequired?: boolean }) =>
+    mutationFn: (data: { trialAccessDays?: number; verificationFeeAmount?: number; trialFree?: boolean }) =>
       adminApi.updateProgrammeSettings(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'programme', 'settings'] })

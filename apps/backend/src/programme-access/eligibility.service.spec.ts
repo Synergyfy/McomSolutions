@@ -14,9 +14,9 @@ import {
 } from './eligibility.service';
 
 const baseSettings: ProgrammeAccessSettings = {
-  verificationRequired: true,
+  trialFree: false,
   trialDays: 14,
-  verificationOptionalSince: null,
+  trialFreeSince: null,
 };
 
 const NOW = new Date('2026-12-26T12:00:00.000Z');
@@ -119,8 +119,54 @@ describe('ProgrammeAccessEligibilityService', () => {
       });
     });
 
-    it('grants an automatic trial to legacy backfilled profiles when verification is off', () => {
-      const settings = { ...baseSettings, verificationRequired: false };
+    it('ends trial access once the configured trial window has expired', () => {
+      const paidExpired = makeUser({
+        businessProfile: {
+          ...makeUser().businessProfile!,
+          hasPaidVerificationFee: true,
+          verificationFeePaidAt: daysFromNow(-20),
+          trialAccessDays: 14,
+        },
+      });
+      expect(service.resolveUserAccess(paidExpired, baseSettings, NOW).isTrial).toBe(false);
+
+      const persistedExpired = makeUser({
+        businessProfile: {
+          ...makeUser().businessProfile!,
+          trialAccessDays: 14,
+          trialAccessExpiresAt: daysFromNow(-1),
+          selectedRoute: OnboardingRoute.FREE_TRIAL,
+        },
+      });
+      expect(
+        service.resolveUserAccess(persistedExpired, { ...baseSettings, trialFree: true }, NOW)
+          .isTrial,
+      ).toBe(false);
+    });
+
+    it('uses the admin-configured trial duration for free trial access', () => {
+      const settings = { ...baseSettings, trialFree: true, trialDays: 7 };
+      const withinWindow = makeUser({
+        businessProfile: {
+          ...makeUser().businessProfile!,
+          createdAt: daysFromNow(-5),
+          selectedRoute: OnboardingRoute.FREE_TRIAL,
+          profileSetupCompletedAt: null,
+        },
+      });
+      expect(service.resolveUserAccess(withinWindow, settings, NOW).isTrial).toBe(true);
+
+      const pastWindow = makeUser({
+        businessProfile: {
+          ...withinWindow.businessProfile!,
+          createdAt: daysFromNow(-8),
+        },
+      });
+      expect(service.resolveUserAccess(pastWindow, settings, NOW).isTrial).toBe(false);
+    });
+
+    it('grants an automatic trial to legacy backfilled profiles when the trial is free', () => {
+      const settings = { ...baseSettings, trialFree: true };
       const user = makeUser({
         businessProfile: {
           ...makeUser().businessProfile!,
@@ -133,7 +179,7 @@ describe('ProgrammeAccessEligibilityService', () => {
     });
 
     it('never grants an automatic trial to an account-first shell profile', () => {
-      const settings = { ...baseSettings, verificationRequired: false };
+      const settings = { ...baseSettings, trialFree: true };
       const shell = makeUser({
         businessProfile: {
           ...makeUser().businessProfile!,
@@ -154,7 +200,7 @@ describe('ProgrammeAccessEligibilityService', () => {
     });
 
     it('grants an automatic trial when an account-first user explicitly chose FREE_TRIAL', () => {
-      const settings = { ...baseSettings, verificationRequired: false };
+      const settings = { ...baseSettings, trialFree: true };
       const user = makeUser({
         businessProfile: {
           ...makeUser().businessProfile!,
@@ -167,7 +213,7 @@ describe('ProgrammeAccessEligibilityService', () => {
     });
 
     it('treats profiles from older fixtures (undefined new fields) as legacy', () => {
-      const settings = { ...baseSettings, verificationRequired: false };
+      const settings = { ...baseSettings, trialFree: true };
       const legacy = {
         role: Role.BUSINESS,
         customerProfile: null,

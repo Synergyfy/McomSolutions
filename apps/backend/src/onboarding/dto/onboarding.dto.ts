@@ -176,6 +176,36 @@ export class UpdateSetupDto {
   @MaxLength(2048)
   bannerUrl?: string;
 
+  @ApiPropertyOptional({ example: '+447911123456' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  phone?: string;
+
+  @ApiPropertyOptional({ example: '123 Rye Lane, London' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  address?: string;
+
+  @ApiPropertyOptional({ example: 'https://example.com' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  website?: string;
+
+  @ApiPropertyOptional({ example: 'Monday: 9 AM–6 PM' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  openingHours?: string;
+
+  @ApiPropertyOptional({ example: 'ChIJ...' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  googlePlaceId?: string;
+
   @ApiPropertyOptional({
     description:
       'Set false during progressive auto-save so required fields save without prematurely closing setup before optional fields (logo/banner) are added. Defaults to true.',

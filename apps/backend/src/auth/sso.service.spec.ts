@@ -369,8 +369,8 @@ describe('SsoService - Entitlement & Trial Protocol', () => {
       ]);
       mockPrisma.programmeSetting.findMany.mockResolvedValue([
         {
-          key: 'verification_required',
-          value: 'false',
+          key: 'trial_free',
+          value: 'true',
           updatedAt: new Date(Date.now() - 30 * DAY),
         },
         { key: 'trial_access_days', value: '14', updatedAt: new Date(Date.now() - 30 * DAY) },
@@ -413,8 +413,8 @@ describe('SsoService - Entitlement & Trial Protocol', () => {
       ]);
       mockPrisma.programmeSetting.findMany.mockResolvedValue([
         {
-          key: 'verification_required',
-          value: 'false',
+          key: 'trial_free',
+          value: 'true',
           updatedAt: new Date(Date.now() - 30 * DAY),
         },
         { key: 'trial_access_days', value: '14', updatedAt: new Date(Date.now() - 30 * DAY) },
@@ -457,8 +457,8 @@ describe('SsoService - Entitlement & Trial Protocol', () => {
       ]);
       mockPrisma.programmeSetting.findMany.mockResolvedValue([
         {
-          key: 'verification_required',
-          value: 'false',
+          key: 'trial_free',
+          value: 'true',
           updatedAt: new Date(Date.now() - 2 * DAY),
         },
         { key: 'trial_access_days', value: '14', updatedAt: new Date(Date.now() - 2 * DAY) },
@@ -491,8 +491,8 @@ describe('SsoService - Entitlement & Trial Protocol', () => {
       mockPrisma.taskDefinition.findMany.mockResolvedValue([]);
       mockPrisma.programmeSetting.findMany.mockResolvedValue([
         {
-          key: 'verification_required',
-          value: 'false',
+          key: 'trial_free',
+          value: 'true',
           updatedAt: new Date(Date.now() - 60 * DAY),
         },
         { key: 'trial_access_days', value: '14', updatedAt: new Date(Date.now() - 60 * DAY) },

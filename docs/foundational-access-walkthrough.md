@@ -132,7 +132,7 @@ A guest starts from the public page, creates an account with email/OTP, chooses 
 
 - Visit `http://localhost:3000/foundational-access`.
 - The page lists the published programme and its live duration/price options.
-- Click **Start programme** on an option. This stores the route/programme/option intent and takes the visitor to account-first registration.
+- Click **Get started** on an option. This stores the route/programme/option intent and takes the visitor to account-first registration. On mobile the duration options scroll horizontally.
 
 ### Step 8 — Create account with email only
 ![Step 8 — Create account with email only](walkthrough-screenshots/08-account-first-register-email.png)
@@ -157,7 +157,7 @@ A guest starts from the public page, creates an account with email/OTP, chooses 
 ### Step 11 — Choose how to join
 ![Step 11 — Choose how to join](walkthrough-screenshots/11-route-selection.png)
 
-- The `/onboarding/route` screen offers four routes: **Free Trial**, **Foundational Access Programme**, **Product Access Pass**, and **Membership**.
+- The `/onboarding/route` screen offers four routes: **Trial Access**, **Foundational Access Programme**, **Product Access Pass**, and **Membership**.
 - The intent from the public page preselects Foundational Access and the chosen duration option.
 - Choosing a route persists the pending selection; continuing moves to the route's payment/activation step.
 
@@ -191,7 +191,7 @@ The business completes a mix of internal, external and assessment activities whi
 
 - In the business dashboard, open **Foundational Access**.
 - The overview shows programme status, duration option, dates, progress ring, completed/required counts, next recommended activity, filters and the activity list grouped by section.
-- The trial banner in the screenshot is the user's separate Free Trial route: trial dates and programme dates are independent. A product pass/membership expiry never expires the programme and vice versa.
+- The trial banner in the screenshot is the user's separate Trial Access route: trial dates and programme dates are independent. A product pass/membership expiry never expires the programme and vice versa.
 
 ### Step 16 — Complete an internal information-form activity
 ![Step 16 — Complete an internal information-form activity](walkthrough-screenshots/16-activity-internal-form.png)
@@ -323,7 +323,7 @@ Admins can target standard tasks to specific routes/plans and see group completi
 
 - In admin go to **Activity Programme → Task Engine & Rewards**.
 - **Create New Task** → choose audience **Businesses**, then under **WHO GETS THIS TASK?** switch from **Legacy scope** to **Specific targets**.
-- Select one or more targets: **Free Trial users**, membership plans (+ optional Standard/Pro/Pro+ tiers), and/or specific Access Passes.
+- Select one or more targets: **Trial Access users**, membership plans (+ optional Standard/Pro/Pro+ tiers), and/or specific Access Passes.
 - The task card shows the target chips. Use the **Filter by target group** bar to focus a group; it shows assigned/completed/pending/expired counts and completion rate. **View Progress** shows the per-target breakdown panel.
 - These standard tasks are separate from Foundational Access activities.
 
@@ -355,7 +355,7 @@ Admins can target standard tasks to specific routes/plans and see group completi
 4. **Google Business search / Google OAuth** — local Google Places key may return 403; the UI reports the error and nominations fall back to manual entry. Google verification needs a configured Google OAuth app / simulator.
 5. **Nomination email not delivered** — Resend rejects example domains and SMTP may not be configured; copy the **Claim link** manually from 247GBS or Central admin.
 6. **Claim blocked for a different email** — the invited contact email must match the signed-in business account, or use Google verification; this is intentional ownership protection.
-7. **Trial banner on a foundational account** — if the account also chose/held a Free Trial, the 14-day banner is shown independently of the programme dates.
+7. **Trial banner on a foundational account** — if the account also chose/held Trial Access, the 14-day banner is shown independently of the programme dates.
 8. **Draft won’t publish / “Add at least one active participation option”** — open **Step 1 Details & Options** for that programme, click **Add option** and make sure at least one option is **Active**. The validation checklist’s **Add participation option** button jumps straight there. Other validation issues have matching **Fix this option / Edit this section / Edit this activity / Edit this question / Edit this rule** buttons.
 
 *Screenshots captured from the local running apps on 27 Dec 2026.*

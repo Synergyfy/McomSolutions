@@ -32,7 +32,7 @@ export default function PricingPage() {
   const programmes = foundationalRes?.data ?? []
   const accessPlans = accessRes?.data ?? []
   const trialDays = Number((policy as any)?.trialAccessDays ?? 14)
-  const verificationRequired = (policy as any)?.verificationRequired !== false
+  const trialFree = (policy as any)?.trialFree === true
   const verificationFee = Number((policy as any)?.verificationFeeAmount ?? 1)
 
   const go = (params: Record<string, string>) => {
@@ -76,37 +76,37 @@ export default function PricingPage() {
             Four ways to join CHS
           </h1>
           <p className="mt-3 text-sm sm:text-base text-gray-500">
-            Start with a free trial, a structured foundational programme, a product access pass, or a full membership. Each works independently and can be combined later.
+            Start with trial access, a structured foundational programme, a product access pass, or a full membership. Each works independently and can be combined later.
           </p>
         </motion.div>
 
         <div className="mt-10 grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* Free Trial */}
+          {/* Trial Access */}
           <section className="rounded-3xl border border-gray-100 bg-white p-6 shadow-sm flex flex-col">
             <div className="flex items-center gap-3">
               <span className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center">
                 <Clock className="w-5 h-5" />
               </span>
               <div>
-                <h2 className="text-lg font-bold text-gray-900">Free Trial</h2>
+                <h2 className="text-lg font-bold text-gray-900">Trial Access</h2>
                 <p className="text-xs text-gray-500">Try the core platform before committing</p>
               </div>
             </div>
             <div className="mt-4">
               <span className="text-3xl font-black text-gray-900">{trialDays} days</span>
-              <span className="text-sm text-gray-500 ml-2">free trial</span>
+              <span className="text-sm text-gray-500 ml-2">trial access</span>
             </div>
             <ul className="mt-4 space-y-2 text-sm text-gray-600 flex-1">
               <li className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" /> Trial access flags on your business profile</li>
               <li className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" /> Standard tasks targeted to trial businesses</li>
-              <li className="flex items-start gap-2"><ShieldCheck className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" /> {verificationRequired ? `£${verificationFee.toFixed(2)} verification fee applies` : 'No verification fee required'}</li>
+              <li className="flex items-start gap-2"><ShieldCheck className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" /> {trialFree ? 'No payment required' : `£${verificationFee.toFixed(2)} verification fee applies`}</li>
             </ul>
             <button
               type="button"
               onClick={() => go({ route: 'FREE_TRIAL' })}
               className="mt-5 inline-flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold"
             >
-              Start free trial <ArrowRight className="w-4 h-4" />
+              Start trial access <ArrowRight className="w-4 h-4" />
             </button>
           </section>
 

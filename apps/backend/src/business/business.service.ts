@@ -535,6 +535,224 @@ export class BusinessService {
     }
   }
 
+  // ─── Normalize Google Listing for Setup ───────────────
+  private normalizeUkPostcode(raw: string | null | undefined): string | null {
+    const compact = String(raw || '').trim().toUpperCase().replace(/\s+/g, '');
+    if (!/^[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}$/.test(compact)) return null;
+    return `${compact.slice(0, -3)} ${compact.slice(-3)}`;
+  }
+
+  /**
+   * Convert Google's weekday description lines ("Monday: 9:00 AM – 5:00 PM")
+   * into the canonical format stored on BusinessProfile.openingHours and parsed
+   * by the dashboard/setup BusinessHoursEditor.
+   */
+  private normalizeGoogleOpeningHours(weekdayDescriptions: unknown): string {
+    if (!Array.isArray(weekdayDescriptions) || weekdayDescriptions.length === 0) return '';
+    const dayOrder = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+    const byDay = new Map<string, { open: string; close: string }>();
+    let anyLine = false;
+
+    const to24h = (hourRaw: string, minuteRaw: string | undefined, meridian?: string) => {
+      let hours = parseInt(hourRaw, 10);
+      const minutes = minuteRaw ? parseInt(minuteRaw, 10) : 0;
+      if (meridian) {
+        const upper = meridian.toUpperCase();
+        if (upper === 'PM' && hours < 12) hours += 12;
+        if (upper === 'AM' && hours === 12) hours = 0;
+      }
+      if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null;
+      if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
+      return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+    };
+
+    for (const rawLine of weekdayDescriptions) {
+      const line = String(rawLine || '').trim();
+      if (!line) continue;
+      const match = line.match(/^([A-Za-z]+)\s*:\s*(.+)$/);
+      if (!match) continue;
+      anyLine = true;
+      const dayName =
+        dayOrder.find((day) => day.toLowerCase() === match[1].toLowerCase()) ??
+        match[1];
+      const value = match[2].trim();
+
+      if (/closed/i.test(value)) continue;
+      if (/24\s*hours|24\/7/i.test(value)) {
+        byDay.set(dayName, { open: '00:00', close: '23:59' });
+        continue;
+      }
+
+      const range = value.match(
+        /^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?\s*(?:[–—-]|\bto\b)\s*(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?/i,
+      );
+      if (!range) continue;
+      const open = to24h(range[1], range[2], range[3]);
+      const close = to24h(range[4], range[5], range[6]);
+      if (!open || !close) continue;
+      byDay.set(dayName, { open, close });
+    }
+
+    if (!anyLine || byDay.size === 0) return '';
+    const ordered = dayOrder
+      .filter((day) => byDay.has(day))
+      .map((day) => ({ day, ...byDay.get(day)! }));
+
+    if (
+      ordered.length === 7 &&
+      ordered.every((entry) => entry.open === '00:00' && entry.close === '23:59')
+    ) {
+      return 'Open 24/7';
+    }
+    if (
+      ordered.length === 5 &&
+      ordered.every((entry) => entry.open === '09:00' && entry.close === '17:00') &&
+      ordered.map((entry) => entry.day).join(',') === 'Monday,Tuesday,Wednesday,Thursday,Friday'
+    ) {
+      return 'Mon-Fri 09:00 - 17:00';
+    }
+    return ordered
+      .map((entry) => `${entry.day}: ${entry.open} - ${entry.close}`)
+      .join(', ');
+  }
+
+  async normalizeGoogleBusinessPlace(placeId: string) {
+    const trimmedPlaceId = String(placeId || '').trim();
+    if (!trimmedPlaceId) {
+      throw new BadRequestException('placeId is required.');
+    }
+
+    // Re-fetch from Google Places so the data is validated server-side rather
+    // than trusting whatever the client posted.
+    const details = await this.getGooglePlaceDetails(trimmedPlaceId);
+    if (!details?.googlePlaceId) {
+      throw new NotFoundException('Google Business listing could not be validated.');
+    }
+
+    const types: string[] = Array.isArray(details.types)
+      ? details.types.map((type: unknown) => String(type))
+      : [];
+
+    let mapping:
+      | {
+          category: {
+            id: string;
+            name: string;
+            sectorId: string;
+            sector: { id: string; name: string } | null;
+          };
+        }
+      | null = null;
+
+    if (types.length > 0 || details.googleCategoryId) {
+      const lookupTypes = [...new Set([
+        ...types,
+        ...(details.googleCategoryId
+          ? [String(details.googleCategoryId).replace(/^gcid:/, '')]
+          : []),
+      ])];
+      const mappings = await this.prisma.googleCategoryMapping.findMany({
+        where: { googleType: { in: lookupTypes } },
+        include: {
+          category: {
+            select: {
+              id: true,
+              name: true,
+              sectorId: true,
+              sector: { select: { id: true, name: true } },
+            },
+          },
+        },
+      });
+      const mappingByType = new Map(mappings.map((row) => [row.googleType, row]));
+      for (const type of lookupTypes) {
+        const found = mappingByType.get(type);
+        if (found) {
+          mapping = { category: found.category };
+          break;
+        }
+      }
+    }
+
+    const appBase = String(
+      this.configService.get<string>('APP_URL') || 'http://localhost:3010',
+    ).replace(/\/+$/, '');
+    const photos: string[] = (Array.isArray(details.allPhotos) ? details.allPhotos : [])
+      .map((url: unknown) => String(url || '').trim())
+      .filter(Boolean)
+      .map((url: string) => (url.startsWith('http') ? url : `${appBase}${url}`));
+
+    const openingHoursText = this.normalizeGoogleOpeningHours(
+      details.openingHours?.weekday_text,
+    );
+    const rawWebsite = String(details.website || '').trim();
+    let website = '';
+    if (rawWebsite) {
+      try {
+        const parsed = new URL(rawWebsite);
+        if (['http:', 'https:'].includes(parsed.protocol)) website = rawWebsite.slice(0, 2048);
+      } catch {
+        website = '';
+      }
+    }
+
+    const normalized = {
+      businessName: String(details.name || '').trim().slice(0, 255),
+      postcode: this.normalizeUkPostcode(details.postcode),
+      address: String(details.formattedAddress || '').trim().slice(0, 255),
+      phone: String(details.businessPhone || details.internationalPhoneNumber || '')
+        .trim()
+        .slice(0, 32),
+      website,
+      openingHours: openingHoursText.trim().slice(0, 2000),
+      googlePlaceId: details.googlePlaceId,
+      googleCategoryId: details.googleCategoryId || null,
+      sectorId: mapping?.category.sectorId ?? mapping?.category.sector?.id ?? null,
+      sectorName: mapping?.category.sector?.name ?? null,
+      categoryId: mapping?.category.id ?? null,
+      categoryName: mapping?.category.name ?? null,
+      // Google category mappings only map to a category; the participant
+      // selects the subcategory (or confirms the prefilled sector/category).
+      subCategoryId: null as string | null,
+      subCategoryName: null as string | null,
+      logoUrl: null as string | null,
+      bannerUrl: photos[0] ?? (null as string | null),
+      photos,
+    };
+
+    const missingFields: string[] = [];
+    if (!normalized.businessName) missingFields.push('businessName');
+    if (!normalized.postcode) missingFields.push('postcode');
+    if (!normalized.address) missingFields.push('address');
+    if (!normalized.phone) missingFields.push('phone');
+    if (!normalized.website) missingFields.push('website');
+    if (!normalized.openingHours) missingFields.push('openingHours');
+    if (!normalized.sectorId) missingFields.push('sectorId');
+    if (!normalized.categoryId) missingFields.push('categoryId');
+    if (!normalized.subCategoryId) missingFields.push('subCategoryId');
+    if (!normalized.logoUrl) missingFields.push('logoUrl');
+    if (!normalized.bannerUrl) missingFields.push('bannerUrl');
+
+    return {
+      success: true,
+      data: {
+        source: 'google' as const,
+        placeId: details.googlePlaceId,
+        normalized,
+        missingFields,
+        googleTypes: types,
+      },
+    };
+  }
+
   // ─── Claim Start & Google OAuth Redirect ───────────────
   async claimStart(placeId: string, returnUrl: string) {
     if (!this.googleOAuth.isConfigured()) {

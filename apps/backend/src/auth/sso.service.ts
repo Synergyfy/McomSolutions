@@ -1036,16 +1036,16 @@ export class SsoService {
     const profileIncomplete = businessProfile?.profileSetupCompletedAt === null;
     const hasPaidVerificationFee = Boolean(businessProfile?.hasPaidVerificationFee);
 
-    // Verification is mandatory unless an admin explicitly turns it off. When
-    // optional, unpaid businesses receive a free trial of `trialAccessDays`
-    // starting from signup (or from the moment verification was disabled).
+    // When the trial is free, businesses receive trial access for
+    // `trialAccessDays` starting from signup (or from the moment the trial was
+    // made free).
     const programmeSettings = await this.prisma.programmeSetting.findMany({
-      where: { key: { in: ['verification_required', 'trial_access_days'] } },
+      where: { key: { in: ['trial_free', 'trial_access_days'] } },
     });
     const settingMap = new Map(programmeSettings.map((s) => [s.key, s]));
-    const verificationSetting = settingMap.get('verification_required');
+    const trialFreeSetting = settingMap.get('trial_free');
     const trialDaysSetting = settingMap.get('trial_access_days');
-    const verificationRequired = verificationSetting ? verificationSetting.value === 'true' : true;
+    const trialFree = trialFreeSetting ? trialFreeSetting.value === 'true' : false;
     const configuredTrialDays = trialDaysSetting ? parseInt(trialDaysSetting.value, 10) : 14;
     const trialDays = isNaN(configuredTrialDays) ? 14 : configuredTrialDays;
 
@@ -1071,14 +1071,14 @@ export class SsoService {
       trialAccessExpiresAt = new Date(paidAt.getTime() + days * 24 * 60 * 60 * 1000);
     }
 
-    if (!profileIncomplete && !trialAccessExpiresAt && !verificationRequired && isTrialRouteEligible) {
+    if (!profileIncomplete && !trialAccessExpiresAt && trialFree && isTrialRouteEligible) {
       const profileCreatedAt = businessProfile?.createdAt ? new Date(businessProfile.createdAt) : null;
-      const optionalSince = verificationSetting?.updatedAt ? new Date(verificationSetting.updatedAt) : null;
+      const trialFreeSince = trialFreeSetting?.updatedAt ? new Date(trialFreeSetting.updatedAt) : null;
       const trialStartedAt =
         !profileCreatedAt
-          ? optionalSince
-          : optionalSince && optionalSince.getTime() > profileCreatedAt.getTime()
-            ? optionalSince
+          ? trialFreeSince
+          : trialFreeSince && trialFreeSince.getTime() > profileCreatedAt.getTime()
+            ? trialFreeSince
             : profileCreatedAt;
       if (trialStartedAt && !isNaN(trialStartedAt.getTime())) {
         trialAccessExpiresAt = new Date(trialStartedAt.getTime() + trialDays * 24 * 60 * 60 * 1000);
@@ -1087,7 +1087,8 @@ export class SsoService {
 
     const hasTrialEntitlement =
       !profileIncomplete &&
-      (hasPaidVerificationFee || (!verificationRequired && isTrialRouteEligible));
+      (hasPaidVerificationFee ||
+        ((trialFree || Boolean(businessProfile?.trialAccessExpiresAt)) && isTrialRouteEligible));
     const isTrialTimeValid = trialAccessExpiresAt ? trialAccessExpiresAt.getTime() > now.getTime() : false;
     const isInTrial = hasTrialEntitlement && isTrialTimeValid;
     const daysRemaining = isInTrial && trialAccessExpiresAt
@@ -1238,7 +1239,7 @@ export class SsoService {
       } else if (hasTrialEntitlement && !isTrialTimeValid) {
         accessReason = 'TRIAL_EXPIRED';
         upgradeUrl = `${frontendUrl}/dashboard/memberships`;
-      } else if (verificationRequired && !hasPaidVerificationFee) {
+      } else if (!trialFree && !hasPaidVerificationFee) {
         accessReason = 'UNVERIFIED';
         upgradeUrl = `${frontendUrl}/dashboard?action=verify`;
       } else {

@@ -49,6 +49,12 @@ export const onboardingProfileSelect = {
   subCategory: true,
   logoUrl: true,
   bannerUrl: true,
+  phone: true,
+  address: true,
+  website: true,
+  openingHours: true,
+  googlePlaceId: true,
+  isOnGoogle: true,
   locationAssignedAt: true,
   profileSetupCompletedAt: true,
   selectedRoute: true,
@@ -396,6 +402,12 @@ export class OnboardingService {
           subCategory: profile.subCategory,
           logoUrl: profile.logoUrl,
           bannerUrl: profile.bannerUrl,
+          phone: profile.phone,
+          address: profile.address,
+          website: profile.website,
+          openingHours: profile.openingHours,
+          googlePlaceId: profile.googlePlaceId,
+          isOnGoogle: profile.isOnGoogle,
           profileSetupCompleted: profile.profileSetupCompletedAt !== null,
           setupCompletedAt: profile.profileSetupCompletedAt,
           setupRequiredFields: [...SETUP_REQUIRED_FIELDS],
@@ -440,7 +452,7 @@ export class OnboardingService {
             trial: {
               enabled: settings.trialDays > 0,
               durationDays: settings.trialDays,
-              verificationRequired: settings.verificationRequired,
+              trialFree: settings.trialFree,
               verificationFeeAmount: Number.isNaN(verificationFee) ? 1 : verificationFee,
             },
             foundationalProgrammes: catalog.foundationalProgrammes,
@@ -454,7 +466,7 @@ export class OnboardingService {
 
   private computeTrialExpiry(
     profile: OnboardingProfileRow,
-    settings: { verificationRequired: boolean; trialDays: number; verificationOptionalSince: Date | null },
+    settings: { trialFree: boolean; trialDays: number; trialFreeSince: Date | null },
     now: Date,
   ): Date | null {
     let expires: Date | null = profile.trialAccessExpiresAt
@@ -466,18 +478,18 @@ export class OnboardingService {
         new Date(profile.verificationFeePaidAt).getTime() + days * 24 * 60 * 60 * 1000,
       );
     }
-    if (!expires && !settings.verificationRequired) {
+    if (!expires && settings.trialFree) {
       const selectedRoute = profile.selectedRoute ?? null;
       const isLegacyProfile =
         selectedRoute === null && profile.profileSetupCompletedAt !== null;
       const explicitFreeTrial = selectedRoute === OnboardingRoute.FREE_TRIAL;
       if (isLegacyProfile || explicitFreeTrial) {
         const profileCreatedAt = profile.createdAt ? new Date(profile.createdAt) : null;
-        const optionalSince = settings.verificationOptionalSince;
+        const trialFreeSince = settings.trialFreeSince;
         const startedAt = !profileCreatedAt
-          ? optionalSince
-          : optionalSince && optionalSince.getTime() > profileCreatedAt.getTime()
-            ? optionalSince
+          ? trialFreeSince
+          : trialFreeSince && trialFreeSince.getTime() > profileCreatedAt.getTime()
+            ? trialFreeSince
             : profileCreatedAt;
         if (startedAt && !Number.isNaN(startedAt.getTime())) {
           expires = new Date(startedAt.getTime() + settings.trialDays * 24 * 60 * 60 * 1000);
@@ -489,7 +501,7 @@ export class OnboardingService {
 
   private async getRouteCatalog(
     flags: { accountFirstOnboarding: boolean; foundationalProgramme: boolean },
-    settings: { trialDays: number; verificationRequired: boolean },
+    settings: { trialDays: number; trialFree: boolean },
     now: Date,
   ) {
     const [programmes, accessPlans, membershipPlans] = await Promise.all([
@@ -666,14 +678,29 @@ export class OnboardingService {
 
     const normalized = await this.validateRouteSelection(dto);
 
+    const freeTrialActivation =
+      dto.route === OnboardingRoute.FREE_TRIAL && settings.trialFree && settings.trialDays > 0;
+    const trialAccessExpiresAt = freeTrialActivation
+      ? new Date(now.getTime() + settings.trialDays * 24 * 60 * 60 * 1000)
+      : null;
+
     await this.prisma.businessProfile.update({
       where: { id: profile.id },
-      data: {
-        pendingRouteSelection: normalized as Prisma.InputJsonValue,
-        selectedRoute: dto.route,
-        selectedRouteAt: now,
-        onboardingState: 'ROUTE_PAYMENT_PENDING',
-      },
+      data: freeTrialActivation
+        ? {
+            pendingRouteSelection: Prisma.DbNull,
+            selectedRoute: dto.route,
+            selectedRouteAt: now,
+            onboardingState: 'ROUTE_ACTIVE_SETUP',
+            trialAccessDays: settings.trialDays,
+            trialAccessExpiresAt,
+          }
+        : {
+            pendingRouteSelection: normalized as Prisma.InputJsonValue,
+            selectedRoute: dto.route,
+            selectedRouteAt: now,
+            onboardingState: 'ROUTE_PAYMENT_PENDING',
+          },
     });
 
     return this.getState(userId);
@@ -775,16 +802,27 @@ export class OnboardingService {
       } else {
         const subCategory = await this.prisma.subCategory.findUnique({
           where: { id: subCategoryId },
-          select: { id: true, name: true },
+          select: { id: true, name: true, categoryId: true },
         });
         if (!subCategory) throw new BadRequestException('Selected sub-category was not found.');
+        const effectiveCategoryId =
+          dto.categoryId !== undefined ? dto.categoryId.trim() : profile.categoryId;
+        if (
+          effectiveCategoryId &&
+          subCategory.categoryId &&
+          subCategory.categoryId !== effectiveCategoryId
+        ) {
+          throw new BadRequestException(
+            'Selected sub-category does not belong to the selected category.',
+          );
+        }
         data.subCategoryRef = { connect: { id: subCategory.id } };
         data.subCategory = subCategory.name;
         subCategoryName = subCategory.name;
       }
     }
 
-    for (const field of ['logoUrl', 'bannerUrl'] as const) {
+    for (const field of ['logoUrl', 'bannerUrl', 'website'] as const) {
       const raw = dto[field];
       if (raw === undefined) continue;
       const trimmed = raw.trim();
@@ -799,6 +837,28 @@ export class OnboardingService {
         throw new BadRequestException(`Enter a valid http(s) URL for ${field}`);
       }
       data[field] = trimmed;
+    }
+
+    if (dto.phone !== undefined) {
+      data.phone = dto.phone.trim();
+    }
+
+    if (dto.address !== undefined) {
+      const trimmed = dto.address.trim();
+      data.address = trimmed || null;
+    }
+
+    if (dto.openingHours !== undefined) {
+      const trimmed = dto.openingHours.trim();
+      data.openingHours = trimmed || null;
+    }
+
+    if (dto.googlePlaceId !== undefined) {
+      const trimmed = dto.googlePlaceId.trim();
+      if (trimmed) {
+        data.googlePlaceId = trimmed;
+        data.isOnGoogle = true;
+      }
     }
 
     // Determine completion against the merged profile state. Setup only
@@ -834,6 +894,14 @@ export class OnboardingService {
         dto.sectorId !== undefined
           ? dto.sectorId.trim() || null
           : profile.sectorId,
+      categoryId:
+        dto.categoryId !== undefined
+          ? dto.categoryId.trim() || null
+          : profile.categoryId,
+      subCategoryId:
+        dto.subCategoryId !== undefined
+          ? dto.subCategoryId.trim() || null
+          : profile.subCategoryId,
     };
     const missing = computeMissingSetupFields(merged);
     const alreadyCompleted = profile.profileSetupCompletedAt !== null;

@@ -12,6 +12,7 @@ import * as fs from 'fs';
 import { v2 as cloudinary } from 'cloudinary';
 import { ClaimStartDto } from './dto/claim-start.dto';
 import { LinkGoogleBusinessDto } from './dto/link-google-business.dto';
+import { NormalizeGoogleBusinessDto } from './dto/normalize-google-business.dto';
 import { CreateSupportTicketDto } from './dto/support-ticket.dto';
 import { BusinessQueryDto } from './dto/business-query.dto';
 
@@ -390,6 +391,14 @@ export class BusinessController {
   @ApiBody({ type: ClaimStartDto })
   async claimStart(@Body() dto: ClaimStartDto) {
     return this.businessService.claimStart(dto.placeId, dto.returnUrl || '');
+  }
+
+  @Post('google-business/normalize')
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Validate and normalize a Google Business listing for onboarding setup' })
+  @ApiBody({ type: NormalizeGoogleBusinessDto })
+  async normalizeGoogleBusiness(@Body() dto: NormalizeGoogleBusinessDto) {
+    return this.businessService.normalizeGoogleBusinessPlace(dto.placeId);
   }
 
   // ─── Google Category Mapping ──────────────────────────

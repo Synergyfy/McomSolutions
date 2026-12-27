@@ -52,7 +52,7 @@ vi.mock('../../services/onboarding/hooks', () => ({
             trial: {
               enabled: true,
               durationDays: 14,
-              verificationRequired: false,
+              trialFree: true,
               verificationFeeAmount: 0,
             },
             foundationalProgrammes: [
