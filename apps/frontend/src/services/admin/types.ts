@@ -236,6 +236,39 @@ export interface AccessPlanAppBundle {
   limits?: Record<string, any> | null
 }
 
+export type TaskTargetKind = 'TRIAL' | 'MEMBERSHIP_PLAN' | 'ACCESS_PLAN'
+
+export interface TaskTarget {
+  id?: string
+  kind: TaskTargetKind
+  targetKey: string
+  membershipPlanId?: string | null
+  membershipPlanName?: string | null
+  membershipPlanTier?: 'Standard' | 'Pro' | 'ProPlus' | null
+  accessPlanId?: string | null
+  accessPlanName?: string | null
+  label?: string
+}
+
+export interface TaskTargetBreakdownGroup {
+  key: string
+  label: string
+  kind: TaskTargetKind | 'LEGACY' | 'UNMATCHED'
+  assigned: number
+  completed: number
+  expired: number
+  pending: number
+  inProgress: number
+  completionRate: number
+}
+
+export interface TaskBreakdown {
+  taskId: string
+  totalAssigned: number
+  hasTargets: boolean
+  groups: TaskTargetBreakdownGroup[]
+}
+
 export interface AccessPlan {
   id: string
   name: string
@@ -375,8 +408,6 @@ export interface SystemSettings {
   maintenanceMode: boolean
   allowRegistration: boolean
   authConfig?: Record<string, any>
-  registrationFlow?: Record<string, any>
-  businessProfileConfig?: Record<string, any>
 }
 
 export interface Borough {

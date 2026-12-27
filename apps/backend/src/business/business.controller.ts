@@ -11,6 +11,7 @@ import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import { v2 as cloudinary } from 'cloudinary';
 import { ClaimStartDto } from './dto/claim-start.dto';
+import { LinkGoogleBusinessDto } from './dto/link-google-business.dto';
 import { CreateSupportTicketDto } from './dto/support-ticket.dto';
 import { BusinessQueryDto } from './dto/business-query.dto';
 
@@ -25,7 +26,30 @@ export const ALLOWED_UPLOAD_MIMES = new Set([
   'image/webp',
 ]);
 
+export const DOCUMENT_UPLOAD_EXTS = [
+  ...ALLOWED_UPLOAD_EXTS,
+  '.pdf',
+  '.doc',
+  '.docx',
+  '.xls',
+  '.xlsx',
+  '.csv',
+  '.txt',
+];
+export const DOCUMENT_UPLOAD_MIMES = new Set([
+  ...ALLOWED_UPLOAD_MIMES,
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/csv',
+  'application/csv',
+  'text/plain',
+]);
+
 export type SniffedImage = 'png' | 'jpg' | 'gif' | 'webp';
+export type SniffedDocument = SniffedImage | 'pdf' | 'zip' | 'ole' | 'text';
 
 /** Magic-byte sniff — extension/mimetype alone are client-controlled. */
 export function sniffImageKind(header: Buffer): SniffedImage | null {
@@ -76,6 +100,60 @@ function assertMagicBytesMatch(filePath: string, ext: string): void {
     fs.readSync(fd, header, 0, 12, 0);
     const kind = sniffImageKind(header);
     if (!kind || kind !== extToKind(ext)) {
+      throw new BadRequestException('File content does not match its extension');
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** Magic-byte sniff for document uploads (PDF, Office, CSV/TXT, raster images). */
+export function sniffDocumentKind(header: Buffer): SniffedDocument | null {
+  const image = sniffImageKind(header);
+  if (image) return image;
+  if (header.length >= 5 && header.toString('ascii', 0, 5) === '%PDF-') return 'pdf';
+  if (header.length >= 4 && header[0] === 0x50 && header[1] === 0x4b && header[2] === 0x03 && header[3] === 0x04) {
+    return 'zip';
+  }
+  if (
+    header.length >= 8 &&
+    header[0] === 0xd0 && header[1] === 0xcf && header[2] === 0x11 &&
+    header[3] === 0xe0 && header[4] === 0xa1 && header[5] === 0xb1 &&
+    header[6] === 0x1a && header[7] === 0xe1
+  ) {
+    return 'ole';
+  }
+  if (header.length > 0 && !header.includes(0x00)) {
+    const text = header.toString('utf8').trimStart().toLowerCase();
+    if (!text.startsWith('<html') && !text.startsWith('<!doctype html') && !text.startsWith('<svg')) {
+      return 'text';
+    }
+  }
+  return null;
+}
+
+export function extToDocumentKind(ext: string): SniffedDocument | null {
+  const image = extToKind(ext);
+  if (image) return image;
+  switch (ext) {
+    case '.pdf': return 'pdf';
+    case '.docx':
+    case '.xlsx': return 'zip';
+    case '.doc':
+    case '.xls': return 'ole';
+    case '.csv':
+    case '.txt': return 'text';
+    default: return null;
+  }
+}
+
+function assertDocumentMagicBytesMatch(filePath: string, ext: string): void {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const header = Buffer.alloc(512);
+    const bytesRead = fs.readSync(fd, header, 0, 512, 0);
+    const kind = sniffDocumentKind(header.subarray(0, bytesRead));
+    if (!kind || kind !== extToDocumentKind(ext)) {
       throw new BadRequestException('File content does not match its extension');
     }
   } finally {
@@ -204,6 +282,83 @@ export class BusinessController {
     return { secure_url: fileUrl };
   }
 
+  // ─── Document Uploads (PDF/DOCX/CSV evidence, accessible during onboarding) ──
+  @Post('upload/document')
+  @UseFilters(MulterExceptionFilter)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: diskStorage({
+        destination: (req, file, cb) => {
+          const uploadPath = join(process.cwd(), 'uploads');
+          if (!fs.existsSync(uploadPath)) {
+            fs.mkdirSync(uploadPath, { recursive: true });
+          }
+          cb(null, uploadPath);
+        },
+        filename: (req, file, cb) => {
+          const cleanExt = extname(file.originalname).replace(/[^a-zA-Z0-9.]/g, '').toLowerCase();
+          cb(null, `${randomUUID()}${cleanExt}`);
+        },
+      }),
+      limits: { fileSize: MAX_UPLOAD_BYTES },
+      fileFilter: (req, file, cb) => {
+        const ext = extname(file.originalname).toLowerCase();
+        if (!DOCUMENT_UPLOAD_EXTS.includes(ext)) {
+          return cb(
+            new BadRequestException('Only PDF, DOC, DOCX, XLS, XLSX, CSV, TXT and image files are allowed'),
+            false,
+          );
+        }
+        if (!DOCUMENT_UPLOAD_MIMES.has(file.mimetype?.toLowerCase())) {
+          return cb(new BadRequestException('Invalid document mimetype'), false);
+        }
+        cb(null, true);
+      },
+    }),
+  )
+  async uploadDocumentFile(@UploadedFile() file: any, @Request() req: any) {
+    if (!file) {
+      throw new NotFoundException('No file uploaded');
+    }
+    const cleanExt = extname(file.originalname).toLowerCase();
+    try {
+      assertDocumentMagicBytesMatch(file.path, cleanExt);
+    } catch (err) {
+      removeTempFile(file.path);
+      throw err;
+    }
+
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME || process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
+    const apiKey = process.env.CLOUDINARY_API_KEY;
+    const apiSecret = process.env.CLOUDINARY_API_SECRET;
+
+    if (cloudName && apiKey && apiSecret) {
+      try {
+        cloudinary.config({
+          cloud_name: cloudName,
+          api_key: apiKey,
+          api_secret: apiSecret,
+          secure: true,
+        });
+        const uploadResult = await cloudinary.uploader.upload(file.path, {
+          folder: 'mcom/documents',
+          resource_type: 'auto',
+        });
+        try {
+          if (file.path && fs.existsSync(file.path)) fs.unlinkSync(file.path);
+        } catch {}
+        this.logger.log(`Uploaded document to Cloudinary: ${uploadResult.secure_url}`);
+        return { secure_url: uploadResult.secure_url || uploadResult.url };
+      } catch (err: any) {
+        this.logger.error('Failed to upload document to Cloudinary, falling back to local storage:', err);
+      }
+    }
+
+    const protocol = req.protocol;
+    const host = req.get('host');
+    return { secure_url: `${protocol}://${host}/uploads/${file.filename}` };
+  }
+
   // ─── Proximity Check ──────────────────────────────────
   @Post('localmall/onboarding/check-location')
   async checkLocation(@Body('postcode') postcode: string) {
@@ -269,10 +424,25 @@ export class BusinessController {
     }
   }
 
-  // ─── Complete Google Onboarding ───────────────────────
+  // ─── Complete Google Onboarding (pre-auth signup flow) ─
   @Post('google-business/complete-onboarding')
   async completeGoogleOnboarding(@Body() body: CompleteOnboardingInput) {
     return this.businessService.completeGoogleOnboarding(body);
+  }
+
+  // ─── Link Google Business Profile (authenticated) ─────
+  @UseGuards(JwtAuthGuard)
+  @Post('google-business/link')
+  @ApiOperation({ summary: 'Link a verified Google Business Profile to the current business' })
+  @ApiBody({ type: LinkGoogleBusinessDto })
+  async linkGoogleBusiness(
+    @Request() req: any,
+    @Body() body: LinkGoogleBusinessDto,
+  ) {
+    if (!req.user?.businessId || !req.user?.userId) {
+      throw new NotFoundException('User does not have an active business profile');
+    }
+    return this.businessService.linkGoogleBusiness(req.user.userId, req.user.businessId, body);
   }
 
   // ─── Google OAuth Callback ───────────────────────────

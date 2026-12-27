@@ -14,29 +14,32 @@ import DashboardMessages from '../components/DashboardMessages';
 import DashboardWallet from '../components/DashboardWallet';
 import LocalMallPanel from '../components/LocalMallPanel';
 import ReferralEarningsCard from '../components/ReferralEarningsCard';
+import BusinessNominationPanel from '../components/nomination/BusinessNominationPanel';
 import { useLogout, useCurrentUser, useDeleteAccount } from '../services/auth/hooks';
 import { useMyWallet, useWalletTransactions } from '../services/wallet/hooks';
 import { useEcosystemApps } from '../services/business/hooks';
 import type { MyLocalMallOverview } from '../services/local-mall';
 import { CUSTOMER_CONVERSATIONS, CUSTOMER_NOTIFICATIONS, OLDER_CUSTOMER_NOTIFICATIONS, CUSTOMER_PREVIEW, CUSTOMER_PRODUCTS, CUSTOMER_TRANSACTIONS, type CustomerPreviewConversation, type CustomerPreviewNotification } from '../data/customerDashboardMock';
 
-type CustomerPage = 'overview' | 'local-mall' | 'ecosystem' | 'wallet' | 'messages' | 'notifications' | 'settings' | 'profile';
+type CustomerPage = 'overview' | 'local-mall' | 'ecosystem' | 'nominate-business' | 'wallet' | 'messages' | 'notifications' | 'settings' | 'profile';
 
 const NAV_ITEMS: { id: CustomerPage; label: string; icon: typeof Home }[] = [
   { id: 'overview', label: 'Overview', icon: Home },
   { id: 'local-mall', label: 'Local Mall', icon: Store },
   { id: 'ecosystem', label: 'MCOM Ecosystem', icon: Grid2X2 },
+  { id: 'nominate-business', label: 'Nominate Business', icon: Plus },
   { id: 'wallet', label: 'My Wallet', icon: WalletCards },
   { id: 'messages', label: 'Messages', icon: MessageSquare },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
-const MOBILE_NAV_ITEMS = NAV_ITEMS.filter(({ id }) => id !== 'settings');
+const MOBILE_NAV_ITEMS = NAV_ITEMS.filter(({ id }) => id !== 'settings' && id !== 'nominate-business');
 
 const PAGE_TITLES: Record<CustomerPage, { title: string; subtitle: string }> = {
   overview: { title: 'Your CHS workspace', subtitle: 'Your wallet, connected apps, and messages in one place.' },
   'local-mall': { title: 'Your Local Mall', subtitle: 'The city, borough, high street and local mall your postcode belongs to.' },
   ecosystem: { title: 'MCOM Ecosystem', subtitle: 'Discover and open the MCOM apps connected to your account.' },
+  'nominate-business': { title: 'Nominate a Business', subtitle: 'Invite an unmanaged local business to verify ownership and join Central Hub Solution.' },
   wallet: { title: 'My Wallet', subtitle: 'Check your balance, add funds, and review transactions.' },
   messages: { title: 'Messages & Support', subtitle: 'Talk with CHS support and your connected businesses.' },
   notifications: { title: 'Notifications Center', subtitle: 'Stay up to date with activity across your CHS and MCOM accounts.' },
@@ -98,7 +101,7 @@ export default function CustomerDashboard() {
   const name = customer.firstName || customer.name || customer.email?.split('@')[0] || 'there';
   const profileName = [customer.firstName, customer.lastName].filter(Boolean).join(' ') || customer.name || name;
   const email = customer.email || '';
-  const appCount = customerPreview ? 4 : Array.isArray(ecosystemApps) ? ecosystemApps.length : Array.isArray(ecosystemApps?.data) ? ecosystemApps.data.length : 0;
+  const appCount = customerPreview ? 4 : Array.isArray(ecosystemApps) ? ecosystemApps.length : 0;
   const recentTransactions = transactions?.data || [];
   const unreadNotificationCount = customerNotifications.filter((item) => item.unread).length;
   const requestedPage = location.pathname.replace(/^\/customer\/?/, '').split('/')[0] || 'overview';
@@ -260,6 +263,8 @@ export default function CustomerDashboard() {
           ) : page === 'ecosystem' ? <DashboardAllProducts initialFilter="mcom" initialSearch={search} />
             : page === 'local-mall' ? (
               <LocalMallPanel profileHref="/customer/profile" profileLabel="Update postcode" />
+            ) : page === 'nominate-business' ? (
+              <BusinessNominationPanel />
             ) : page === 'wallet' ? <DashboardWallet />
               : page === 'messages' ? <DashboardMessages />
                 : page === 'notifications' ? <CustomerNotifications preview={customerPreview} onNavigate={goTo} notifications={customerNotifications} setNotifications={setCustomerNotifications} />

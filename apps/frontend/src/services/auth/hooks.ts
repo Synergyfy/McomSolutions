@@ -91,10 +91,13 @@ export const useLogout = () => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
-  return (redirectPath?: string) => {
-    authApi.logout();
-    queryClient.clear(); // clears all cached queries including ssoToken, currentUser, profile
-    navigate(redirectPath || '/login');
+  return async (redirectPath?: string) => {
+    try {
+      await authApi.logout();
+    } finally {
+      queryClient.clear(); // clears all cached queries including ssoToken, currentUser, profile
+      navigate(redirectPath || '/login');
+    }
   };
 };
 

@@ -5,6 +5,9 @@ import {
   TaskAssignmentStatus,
   TaskAudience,
   TaskSource,
+  FoundationalProgrammeStatus,
+  FoundationalVersionStatus,
+  FoundationalDeliveryMode,
 } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
@@ -512,21 +515,6 @@ async function main() {
         passwordRequireNumber: true,
         sessionDuration: 24,
         maxSessionsPerUser: 3,
-      },
-      registrationFlow: {
-        businessFields: ['Business Name', 'Email', 'Phone', 'Address'],
-        customerFields: ['Full Name', 'Email', 'Phone'],
-        requireBusinessVerification: true,
-        requireEmailVerification: true,
-        autoApproveBusinesses: false,
-        autoApproveCustomers: true,
-      },
-      businessProfileConfig: {
-        fields: ['Business Name', 'Description', 'Logo'],
-        storefrontEnabled: true,
-        googleFieldsEnabled: true,
-        locationFields: ['Address', 'City', 'Postcode'],
-        mediaFields: ['Logo', 'Cover Image'],
       },
     },
     update: {},
@@ -1090,6 +1078,111 @@ async function main() {
           },
         });
       }
+    }
+  }
+
+  // 25. Seed default Foundational Access Programme (30/60/90 day options)
+  console.log('Seeding default Foundational Access Programme...');
+  const foundationalProgramme = await prisma.foundationalProgramme.upsert({
+    where: { slug: 'foundational-access-programme' },
+    create: {
+      slug: 'foundational-access-programme',
+      name: 'Foundational Access Programme',
+      shortDescription: 'A structured, time-boxed programme to build your business foundation.',
+      description:
+        'A structured, time-boxed programme that helps you build your business foundation and get tailored next-step recommendations.',
+      status: FoundationalProgrammeStatus.PUBLISHED,
+      deliveryMode: FoundationalDeliveryMode.HYBRID,
+      objectives: [
+        'Complete your core business profile',
+        'Build a stronger local presence',
+        'Identify the right next step for your business',
+      ],
+    },
+    update: {},
+  });
+
+  let foundationalVersion = await prisma.foundationalProgrammeVersion.findUnique({
+    where: {
+      programmeId_versionNumber: {
+        programmeId: foundationalProgramme.id,
+        versionNumber: 1,
+      },
+    },
+  });
+  if (!foundationalVersion) {
+    foundationalVersion = await prisma.foundationalProgrammeVersion.create({
+      data: {
+        programmeId: foundationalProgramme.id,
+        versionNumber: 1,
+        status: FoundationalVersionStatus.PUBLISHED,
+        publishedAt: new Date(),
+        settings: {
+          finalReviewRequired: true,
+          allowParticipantPause: false,
+          allowReEnrolment: true,
+          allowRepeatAfterCompletion: false,
+          allowEarlyCompletion: true,
+          earlyCompletionPolicy: 'NONE',
+          requiresPayment: true,
+          requiresApproval: false,
+          invitationOnly: false,
+          externalEnrolment: false,
+          conflictPolicy: 'SHOW_ALL',
+          progressMode: 'MANDATORY_COUNT',
+          requireIndependentApproval: true,
+          showUnapprovedRecommendations: false,
+          generateRecommendationsOnCompletion: true,
+          allowSelfWithdraw: false,
+        },
+      },
+    });
+  }
+  if (foundationalProgramme.currentVersionId !== foundationalVersion.id) {
+    await prisma.foundationalProgramme.update({
+      where: { id: foundationalProgramme.id },
+      data: {
+        currentVersionId: foundationalVersion.id,
+        status: FoundationalProgrammeStatus.PUBLISHED,
+      },
+    });
+  }
+
+  const defaultFoundationalOptions = [
+    { name: '30 Days', durationDays: 30, price: 90, sortOrder: 1 },
+    { name: '60 Days', durationDays: 60, price: 180, sortOrder: 2 },
+    { name: '90 Days', durationDays: 90, price: 270, sortOrder: 3 },
+  ];
+  for (const option of defaultFoundationalOptions) {
+    const existingOption = await prisma.foundationalProgrammeOption.findFirst({
+      where: {
+        programmeId: foundationalProgramme.id,
+        durationDays: option.durationDays,
+      },
+    });
+    if (existingOption) {
+      await prisma.foundationalProgrammeOption.update({
+        where: { id: existingOption.id },
+        data: {
+          name: option.name,
+          price: option.price,
+          currency: 'GBP',
+          isActive: true,
+          sortOrder: option.sortOrder,
+        },
+      });
+    } else {
+      await prisma.foundationalProgrammeOption.create({
+        data: {
+          programmeId: foundationalProgramme.id,
+          name: option.name,
+          durationDays: option.durationDays,
+          price: option.price,
+          currency: 'GBP',
+          isActive: true,
+          sortOrder: option.sortOrder,
+        },
+      });
     }
   }
 

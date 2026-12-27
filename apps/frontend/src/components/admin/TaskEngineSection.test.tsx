@@ -4,8 +4,12 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TaskEngineSection from './TaskEngineSection';
 
-const { featuresMock } = vi.hoisted(() => ({
+const { featuresMock, tasksMock, plansMock, accessPlansMock, breakdownMock } = vi.hoisted(() => ({
   featuresMock: vi.fn(),
+  tasksMock: vi.fn(),
+  plansMock: vi.fn(),
+  accessPlansMock: vi.fn(),
+  breakdownMock: vi.fn(),
 }));
 
 vi.mock('../../services/admin/hooks', () => ({
@@ -22,15 +26,16 @@ vi.mock('../../services/admin/hooks', () => ({
     },
     refetch: vi.fn(),
   }),
-  useTaskDefinitions: () => ({ data: [], isLoading: false, refetch: vi.fn() }),
+  useTaskDefinitions: () => tasksMock(),
   useCreateTaskDefinition: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUpdateTaskDefinition: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDeleteTaskDefinition: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useAssignTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useTaskAssignments: () => ({ data: [], isLoading: false, refetch: vi.fn() }),
   useUpdateTaskAssignmentStatus: () => ({ mutateAsync: vi.fn() }),
-  useAdminPlans: () => ({ data: [] }),
-  useAdminAccessPlans: () => ({ data: [] }),
+  useTaskBreakdown: () => breakdownMock(),
+  useAdminPlans: () => plansMock(),
+  useAdminAccessPlans: () => accessPlansMock(),
 }));
 
 vi.mock('./console/hooks/useConsoleApps', () => ({
@@ -48,6 +53,23 @@ const openCreateModal = () => {
   renderWithClient(<TaskEngineSection />);
   fireEvent.click(screen.getByRole('button', { name: /Create New Task/i }));
 };
+
+const sampleTask = (overrides: Record<string, unknown> = {}) => ({
+  id: 'task-1',
+  title: 'Upload Your Logo',
+  description: 'Upload a logo',
+  targetAudience: 'BUSINESS',
+  accessScope: 'ALL',
+  submissionType: 'AUTO',
+  taskSource: 'INTERNAL',
+  featureKey: 'business.logo_uploaded',
+  deadlineDays: 7,
+  rewardCouponEnabled: false,
+  isActive: true,
+  targets: [],
+  stats: { totalAssigned: 0, completed: 0, pending: 0, expired: 0 },
+  ...overrides,
+});
 
 describe('TaskEngineSection audience-first task creation', () => {
   beforeEach(() => {
@@ -69,6 +91,12 @@ describe('TaskEngineSection audience-first task creation', () => {
         ],
       },
       isLoading: false,
+    });
+    tasksMock.mockReturnValue({ data: { data: [] }, isLoading: false, refetch: vi.fn() });
+    plansMock.mockReturnValue({ data: [] });
+    accessPlansMock.mockReturnValue({ data: [] });
+    breakdownMock.mockReturnValue({
+      data: { data: { taskId: '', totalAssigned: 0, hasTargets: false, groups: [] } },
     });
   });
 
@@ -118,5 +146,105 @@ describe('TaskEngineSection audience-first task creation', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Paid & Trial')).toBeInTheDocument();
     expect(screen.getByText('Trial only')).toBeInTheDocument();
+  });
+
+  it('disables legacy Available To scopes when Specific targets is selected', () => {
+    openCreateModal();
+    fireEvent.click(screen.getByText('Businesses').closest('button')!);
+
+    const paidAndTrial = screen.getByRole('button', { name: /Paid & Trial/i });
+    expect(paidAndTrial).not.toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Specific targets/i }));
+
+    expect(screen.getByRole('button', { name: /Paid & Trial/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Paid only/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Trial only/i })).toBeDisabled();
+    expect(
+      screen.getByText(/Specific targets replace the Availability scope/i),
+    ).toBeInTheDocument();
+  });
+
+  it('excludes multi-target tasks from the target group summary and shows a notice', () => {
+    tasksMock.mockReturnValue({
+      data: {
+        data: [
+          sampleTask({
+            id: 'single-target',
+            targets: [{ kind: 'TRIAL', label: 'Free Trial' }],
+            stats: { totalAssigned: 10, completed: 5, pending: 3, expired: 2 },
+          }),
+          sampleTask({
+            id: 'multi-target',
+            title: 'Multi-target task',
+            targets: [
+              { kind: 'TRIAL', label: 'Free Trial' },
+              { kind: 'ACCESS_PLAN', accessPlanId: 'plan-1', label: 'Starter Pass' },
+            ],
+            stats: { totalAssigned: 99, completed: 50, pending: 40, expired: 9 },
+          }),
+        ],
+      },
+      isLoading: false,
+      refetch: vi.fn(),
+    });
+
+    renderWithClient(<TaskEngineSection />);
+    fireEvent.change(screen.getByLabelText('Filter by target group'), {
+      target: { value: 'TRIAL' },
+    });
+
+    const notice = screen.getByText(/1 multi-target task excluded from totals/i);
+    expect(notice).toBeInTheDocument();
+    const summary = notice.closest('div')?.parentElement;
+    expect(summary?.textContent).toMatch(/Assigned:\s*10/);
+    expect(summary?.textContent).toMatch(/Completed:\s*5/);
+    expect(summary?.textContent).not.toMatch(/Assigned:\s*109/);
+  });
+
+  it('renders the per-target completion breakdown when viewing progress', () => {
+    tasksMock.mockReturnValue({
+      data: {
+        data: [
+          sampleTask({
+            id: 'task-1',
+            targets: [{ kind: 'TRIAL', label: 'Free Trial' }],
+          }),
+        ],
+      },
+      isLoading: false,
+      refetch: vi.fn(),
+    });
+    breakdownMock.mockReturnValue({
+      data: {
+        data: {
+          taskId: 'task-1',
+          totalAssigned: 12,
+          hasTargets: true,
+          groups: [
+            {
+              key: 'TRIAL',
+              label: 'Free Trial',
+              assigned: 12,
+              completed: 6,
+              pending: 2,
+              inProgress: 1,
+              expired: 3,
+              completionRate: 50,
+            },
+          ],
+        },
+      },
+    });
+
+    renderWithClient(<TaskEngineSection />);
+    fireEvent.click(screen.getByRole('button', { name: /View Progress/i }));
+
+    expect(screen.getByText(/Completion by target group/i)).toBeInTheDocument();
+    expect(screen.getAllByText('Free Trial').length).toBeGreaterThan(0);
+    expect(screen.getByText('50%')).toBeInTheDocument();
+    expect(screen.getByText('Assigned 12')).toBeInTheDocument();
+    expect(screen.getByText('Done 6')).toBeInTheDocument();
+    expect(screen.getByText('Expired 3')).toBeInTheDocument();
   });
 });

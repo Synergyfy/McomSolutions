@@ -40,6 +40,10 @@ import { LocalAffiliateModule } from './local-affiliate/local-affiliate.module';
 import { ExternalProductsModule } from './external-products/external-products.module';
 import { LoggingMiddleware } from './common/middleware/logging.middleware';
 import { RedisThrottlerStorage } from './common/throttler/redis-throttler.storage';
+import { FeatureFlagsModule } from './common/feature-flags/feature-flags.module';
+import { OnboardingModule } from './onboarding/onboarding.module';
+import { FoundationalProgrammeModule } from './foundational-programme/foundational-programme.module';
+import { BusinessNominationModule } from './business-nomination/business-nomination.module';
 
 import { RedisModule } from './redis/redis.module';
 import { RedisService } from './redis/redis.service';
@@ -93,9 +97,12 @@ function validateEnv(config: Record<string, unknown>): Record<string, unknown> {
       }),
     }),
     RedisModule,
+    FeatureFlagsModule,
     PrismaModule,
     AuthModule,
+    OnboardingModule,
     BusinessModule,
+    BusinessNominationModule,
     PricingModule,
     PaymentModule,
     IntegrationModule,
@@ -127,6 +134,7 @@ function validateEnv(config: Record<string, unknown>): Record<string, unknown> {
     MeetingsModule,
     LocalAffiliateModule,
     ExternalProductsModule,
+    FoundationalProgrammeModule,
   ],
   controllers: [],
   // Global throttler: AppThrottlerGuard keys by userId for authenticated

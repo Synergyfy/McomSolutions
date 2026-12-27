@@ -85,9 +85,8 @@ describe('AffiliateTaskService.createProjectTaskForManager', () => {
       business: { accountManagerId: 'manager-1' },
     });
 
-    const createTaskForBusiness = jest
-      .spyOn(service as never as { createTaskForBusiness: Function }, 'createTaskForBusiness')
-      .mockResolvedValue({ id: 'task-1' } as never);
+    const createTaskForBusiness = jest.fn().mockResolvedValue({ id: 'task-1' });
+    (service as any).createTaskForBusiness = createTaskForBusiness;
 
     const result = await service.createProjectTaskForManager(
       'manager-1',

@@ -3302,21 +3302,6 @@ export class AdminService implements OnModuleInit {
             sessionDuration: 24,
             maxSessionsPerUser: 3,
           },
-          registrationFlow: {
-            businessFields: ['Business Name', 'Email', 'Phone', 'Address'],
-            customerFields: ['Full Name', 'Email', 'Phone'],
-            requireBusinessVerification: true,
-            requireEmailVerification: true,
-            autoApproveBusinesses: false,
-            autoApproveCustomers: true,
-          },
-          businessProfileConfig: {
-            fields: ['Business Name', 'Description', 'Logo'],
-            storefrontEnabled: true,
-            googleFieldsEnabled: true,
-            locationFields: ['Address', 'City', 'Postcode'],
-            mediaFields: ['Logo', 'Cover Image'],
-          },
         },
       });
     }

@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsEnum,
@@ -13,8 +14,53 @@ import {
   IsString,
   Max,
   Min,
+  ValidateNested,
 } from 'class-validator';
-import { CouponDiscountType, TaskAccessScope, TaskAudience, TaskAssignmentStatus, TaskSource, TaskSubmissionType } from '@prisma/client';
+import {
+  CouponDiscountType,
+  PlanTier,
+  TaskAccessScope,
+  TaskAssignmentTargetKind,
+  TaskAudience,
+  TaskAssignmentStatus,
+  TaskSource,
+  TaskSubmissionType,
+} from '@prisma/client';
+
+export class TaskAssignmentTargetDto {
+  @ApiProperty({
+    enum: TaskAssignmentTargetKind,
+    example: TaskAssignmentTargetKind.MEMBERSHIP_PLAN,
+    description: 'TRIAL (free trial users), MEMBERSHIP_PLAN, or ACCESS_PLAN',
+  })
+  @IsEnum(TaskAssignmentTargetKind)
+  kind: TaskAssignmentTargetKind;
+
+  @ApiPropertyOptional({
+    example: 'plan-id-1',
+    description: 'Required for MEMBERSHIP_PLAN targets',
+  })
+  @IsOptional()
+  @IsString()
+  membershipPlanId?: string;
+
+  @ApiPropertyOptional({
+    enum: PlanTier,
+    example: PlanTier.Pro,
+    description: 'Optional variant filter for MEMBERSHIP_PLAN targets',
+  })
+  @IsOptional()
+  @IsEnum(PlanTier)
+  membershipPlanTier?: PlanTier;
+
+  @ApiPropertyOptional({
+    example: 'access-plan-id-1',
+    description: 'Required for ACCESS_PLAN targets',
+  })
+  @IsOptional()
+  @IsString()
+  accessPlanId?: string;
+}
 
 export class CreateTaskDefinitionDto {
   @ApiProperty({ example: 'Upload Business Logo', description: 'Task title shown to the user' })
@@ -44,6 +90,18 @@ export class CreateTaskDefinitionDto {
   @IsOptional()
   @IsEnum(TaskAccessScope)
   accessScope?: TaskAccessScope;
+
+  @ApiPropertyOptional({
+    type: [TaskAssignmentTargetDto],
+    description:
+      'Optional specific assignment targets (Free Trial, membership plan/tier, access pass). When empty the legacy accessScope rule applies.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => TaskAssignmentTargetDto)
+  targets?: TaskAssignmentTargetDto[];
 
   @ApiPropertyOptional({
     enum: TaskSubmissionType,

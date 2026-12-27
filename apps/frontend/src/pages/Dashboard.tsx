@@ -6,7 +6,7 @@ import {
   Search, Bell, Settings, Grid, LogOut, Menu, X,
   LayoutDashboard, HelpCircle, CreditCard,
   Wallet, Building2, ShieldCheck, Store,
-  User, Users, ChevronDown, ExternalLink, MoreHorizontal, MessageSquare, Ticket, KeyRound, UserCog, ClipboardList, Handshake, Calendar
+  User, Users, ChevronDown, ExternalLink, MoreHorizontal, MessageSquare, Ticket, KeyRound, UserCog, ClipboardList, Handshake, Calendar, GraduationCap, Lock
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useProfile } from '../services/business/hooks';
@@ -34,18 +34,29 @@ import DashboardWallet from '../components/DashboardWallet';
 import DashboardReferrals from '../components/DashboardReferrals';
 import FirstDashboardWelcome from '../components/FirstDashboardWelcome';
 import VerificationPaymentModal from '../components/payment/VerificationPaymentModal';
+import BusinessSetupGate from '../components/onboarding/BusinessSetupGate';
+import FoundationalProgrammePage from './dashboard/FoundationalProgrammePage';
+import { useOnboardingState } from '../services/onboarding/hooks';
 import { apiClient } from '../services/api';
 
 const DASHBOARD_TABS = [
-  'overview', 'local-mall', 'all-products', 'access', 'access-passes', 'notifications', 'messages',
+  'overview', 'foundational', 'local-mall', 'all-products', 'access', 'access-passes', 'notifications', 'messages',
   'account-manager', 'meetings', 'tasks',
   'memberships', 'billing', 'business-profile',
   'referrals', 'support', 'settings', 'wallet', 'coupons',
 ] as const;
 
+// Tabs available to a business whose only active route is the Foundational
+// Access Programme (product areas stay locked until they hold a pass/membership).
+const FOUNDATIONAL_ALLOWED_TABS = [
+  'overview', 'foundational', 'local-mall', 'billing', 'business-profile', 'settings',
+  'notifications', 'support', 'memberships', 'access-passes',
+] as const;
+
 // Tabs a business can still reach once their trial/access period has expired.
-// These are the purchase flows needed to restore access.
-const EXPIRED_ACCESS_ALLOWED_TABS = ['memberships', 'access-passes'] as const;
+// Purchase flows restore access, and `foundational` stays reachable read-only
+// so completed/expired participants can still inspect their history & outcomes.
+const EXPIRED_ACCESS_ALLOWED_TABS = ['memberships', 'access-passes', 'foundational'] as const;
 
 export default function Dashboard() {
   const location = useLocation();
@@ -56,11 +67,14 @@ export default function Dashboard() {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
   const { data: profile, refetch: refetchProfile } = useProfile();
+  const { data: onboardingRes, refetch: refetchOnboarding } = useOnboardingState(
+    typeof window !== 'undefined' && !!localStorage.getItem('auth_token'),
+  );
+  const onboardingState = onboardingRes?.data;
   const [showVerificationModal, setShowVerificationModal] = useState(false);
   const [trialConfigDays, setTrialConfigDays] = useState(14);
   const [verificationFeeAmount, setVerificationFeeAmount] = useState(1.00);
   const [verificationRequired, setVerificationRequired] = useState(true);
-  const [verificationOptionalSince, setVerificationOptionalSince] = useState<string | null>(null);
   const [accessPolicyLoaded, setAccessPolicyLoaded] = useState(false);
   const logout = useLogout();
   const [showFirstWelcome, setShowFirstWelcome] = useState(() => {
@@ -78,7 +92,6 @@ export default function Dashboard() {
           if (typeof res.data.data.verificationRequired === 'boolean') {
             setVerificationRequired(res.data.data.verificationRequired);
           }
-          setVerificationOptionalSince(res.data.data.verificationOptionalSince ?? null);
         }
       })
       .catch(() => {})
@@ -105,6 +118,13 @@ export default function Dashboard() {
     }
   }, [navigate]);
 
+  useEffect(() => {
+    if (!onboardingState) return;
+    if (onboardingState.stage === 'ACCOUNT_ONLY' || onboardingState.stage === 'ROUTE_PAYMENT_PENDING') {
+      navigate('/onboarding/route', { replace: true });
+    }
+  }, [onboardingState, navigate]);
+
   const handleNav = (tab: string) => {
     setSidebarOpen(false);
     setMoreSheetOpen(false);
@@ -124,25 +144,34 @@ export default function Dashboard() {
   const hasPaidVerification = Boolean(profile?.hasPaidVerificationFee);
   const paidTrialExpiresAt = profile?.trialAccessExpiresAt ? new Date(profile.trialAccessExpiresAt) : null;
 
-  // When verification is optional, unpaid businesses get a free trial that
-  // starts at signup (or when verification was switched off, for businesses
-  // that already existed). Keep this in sync with SsoService.resolveEntitlements.
-  const profileCreatedAt = profile?.createdAt ? new Date(profile.createdAt) : null;
-  const optionalSince = verificationOptionalSince ? new Date(verificationOptionalSince) : null;
-  const freeTrialStartedAt = !profileCreatedAt
-    ? optionalSince
-    : optionalSince && optionalSince.getTime() > profileCreatedAt.getTime()
-      ? optionalSince
-      : profileCreatedAt;
-  const freeTrialExpiresAt = !verificationRequired && freeTrialStartedAt
-    ? new Date(freeTrialStartedAt.getTime() + trialConfigDays * 24 * 60 * 60 * 1000)
+  // The backend onboarding state is authoritative for trial eligibility — it
+  // applies the account-first route guard (verification-optional auto-trials
+  // only apply to legacy profiles or an explicit FREE_TRIAL route choice).
+  // Only fall back to the paid-trial timestamp before that snapshot loads.
+  const serverTrialActive = onboardingState ? Boolean(onboardingState.active?.trial?.active) : null;
+  const serverTrialExpiresAt = onboardingState?.active?.trial?.expiresAt
+    ? new Date(onboardingState.active.trial.expiresAt)
     : null;
-  const trialExpiresAt = paidTrialExpiresAt ?? freeTrialExpiresAt;
-
-  const hasTrialEntitlement = hasPaidVerification || !verificationRequired;
-  const isTrialActive = !hasActiveMembership && hasTrialEntitlement && Boolean(trialExpiresAt) && trialExpiresAt!.getTime() > Date.now();
+  const trialExpiresAt = onboardingState ? serverTrialExpiresAt : paidTrialExpiresAt;
+  const fallbackTrialActive = Boolean(
+    paidTrialExpiresAt && paidTrialExpiresAt.getTime() > Date.now(),
+  );
+  const isTrialActive =
+    !hasActiveMembership && (serverTrialActive !== null ? serverTrialActive : fallbackTrialActive);
   const daysRemaining = trialExpiresAt ? Math.max(0, Math.ceil((trialExpiresAt.getTime() - Date.now()) / (1000 * 60 * 60 * 24))) : 0;
-  const isUnverified = accessPolicyLoaded && Boolean(profile) && !hasActiveMembership && verificationRequired && !hasPaidVerification;
+  const hasActiveFoundationalEnrolment = Boolean(onboardingState?.active?.foundational);
+  // Businesses that joined via Foundational Access or a Product Access Pass
+  // (or have completed/expired history in either) are not unverified Free Trial
+  // accounts — once their programme/pass finishes, they should hit the expired
+  // access flow (which keeps foundational outcomes, memberships and access
+  // passes reachable) rather than the blocking £1 trial verification modal.
+  const hasNonTrialRouteHistory = Boolean(
+    onboardingState?.history?.hasFoundational ||
+      onboardingState?.history?.hasAccessPass ||
+      onboardingState?.selectedRoute === 'FOUNDATIONAL_ACCESS' ||
+      onboardingState?.selectedRoute === 'PRODUCT_ACCESS_PASS',
+  );
+  const isUnverifiedBase = accessPolicyLoaded && Boolean(profile) && !hasActiveMembership && verificationRequired && !hasPaidVerification;
 
   // An access pass (or any directly purchased platform package) is provisioned
   // as an active, unexpired `packages` row on the business profile.
@@ -154,9 +183,23 @@ export default function Dashboard() {
     return !isNaN(expiresAt.getTime()) && expiresAt.getTime() > Date.now();
   });
 
-  // Dashboard access requires one of: active membership, active trial, active access pass.
-  const hasDashboardAccess = hasActiveMembership || isTrialActive || hasActiveAccessPass;
+  const isUnverified =
+    isUnverifiedBase &&
+    !hasActiveFoundationalEnrolment &&
+    !hasActiveAccessPass &&
+    !hasNonTrialRouteHistory;
+  // Dashboard access requires one of: active membership, active trial, active access pass, active foundational enrolment.
+  const hasDashboardAccess = hasActiveMembership || isTrialActive || hasActiveAccessPass || hasActiveFoundationalEnrolment;
   const isAccessExpired = accessPolicyLoaded && Boolean(profile) && !hasDashboardAccess && !isUnverified;
+  const foundationalOnly = hasActiveFoundationalEnrolment && !hasActiveMembership && !isTrialActive && !hasActiveAccessPass;
+  const setupGateOpen = Boolean(
+    onboardingState &&
+      onboardingState.stage === 'ROUTE_ACTIVE_SETUP' &&
+      !onboardingState.profile.profileSetupCompleted,
+  );
+  const isFoundationalLockedTab = (tab: string) =>
+    foundationalOnly && !(FOUNDATIONAL_ALLOWED_TABS as readonly string[]).includes(tab);
+  const lockedForFoundational = isFoundationalLockedTab(activeTab);
 
   // Expired businesses are locked to the purchase flows (memberships / access passes)
   // so they can actually restore access instead of being trapped behind the modal.
@@ -198,15 +241,18 @@ export default function Dashboard() {
         </div>
 
         <nav className="flex-1 px-4 py-6 space-y-2 overflow-y-auto scrollbar-hide">
-          <NavItem icon={LayoutDashboard} label="Overview" active={activeTab === 'overview'} onClick={() => handleNav('overview')} />
-          <NavItem icon={Store} label="Local Mall" active={activeTab === 'local-mall'} onClick={() => handleNav('local-mall')} />
-          <NavItem icon={Grid} label="All Products" active={activeTab === 'all-products'} onClick={() => handleNav('all-products')} />
-          <NavItem icon={ShieldCheck} label="Access & Limits" active={activeTab === 'access'} onClick={() => handleNav('access')} />
-          <NavItem icon={Bell} label="Notifications" active={activeTab === 'notifications'} onClick={() => handleNav('notifications')} />
-          <NavItem icon={MessageSquare} label="Messages" active={activeTab === 'messages'} onClick={() => handleNav('messages')} />
-          <NavItem icon={UserCog} label="Account Manager" active={activeTab === 'account-manager'} onClick={() => handleNav('account-manager')} />
-          <NavItem icon={Calendar} label="Meetings" active={activeTab === 'meetings'} onClick={() => handleNav('meetings')} />
-          <NavItem icon={ClipboardList} label="Task Delegation" active={activeTab === 'tasks'} onClick={() => handleNav('tasks')} />
+          <NavItem icon={LayoutDashboard} label="Overview" active={activeTab === 'overview'} locked={isFoundationalLockedTab('overview')} onClick={() => handleNav('overview')} />
+          {onboardingState?.flags?.foundationalProgramme !== false && (
+            <NavItem icon={GraduationCap} label="Foundational Access" active={activeTab === 'foundational'} locked={isFoundationalLockedTab('foundational')} onClick={() => handleNav('foundational')} />
+          )}
+          <NavItem icon={Store} label="Local Mall" active={activeTab === 'local-mall'} locked={isFoundationalLockedTab('local-mall')} onClick={() => handleNav('local-mall')} />
+          <NavItem icon={Grid} label="All Products" active={activeTab === 'all-products'} locked={isFoundationalLockedTab('all-products')} onClick={() => handleNav('all-products')} />
+          <NavItem icon={ShieldCheck} label="Access & Limits" active={activeTab === 'access'} locked={isFoundationalLockedTab('access')} onClick={() => handleNav('access')} />
+          <NavItem icon={Bell} label="Notifications" active={activeTab === 'notifications'} locked={isFoundationalLockedTab('notifications')} onClick={() => handleNav('notifications')} />
+          <NavItem icon={MessageSquare} label="Messages" active={activeTab === 'messages'} locked={isFoundationalLockedTab('messages')} onClick={() => handleNav('messages')} />
+          <NavItem icon={UserCog} label="Account Manager" active={activeTab === 'account-manager'} locked={isFoundationalLockedTab('account-manager')} onClick={() => handleNav('account-manager')} />
+          <NavItem icon={Calendar} label="Meetings" active={activeTab === 'meetings'} locked={isFoundationalLockedTab('meetings')} onClick={() => handleNav('meetings')} />
+          <NavItem icon={ClipboardList} label="Task Delegation" active={activeTab === 'tasks'} locked={isFoundationalLockedTab('tasks')} onClick={() => handleNav('tasks')} />
           <div className="pt-8 pb-4 px-4">
             <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Earn</span>
           </div>
@@ -221,19 +267,19 @@ export default function Dashboard() {
           <div className="pt-8 pb-4 px-4">
             <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Billing & Plans</span>
           </div>
-          <NavItem icon={CreditCard} label="Memberships" active={activeTab === 'memberships'} onClick={() => handleNav('memberships')} />
-          <NavItem icon={KeyRound} label="Access Passes" active={activeTab === 'access-passes'} onClick={() => handleNav('access-passes')} />
-          <NavItem icon={Ticket} label="My Coupons" active={activeTab === 'coupons'} onClick={() => handleNav('coupons')} />
+          <NavItem icon={CreditCard} label="Memberships" active={activeTab === 'memberships'} locked={isFoundationalLockedTab('memberships')} onClick={() => handleNav('memberships')} />
+          <NavItem icon={KeyRound} label="Access Passes" active={activeTab === 'access-passes'} locked={isFoundationalLockedTab('access-passes')} onClick={() => handleNav('access-passes')} />
+          <NavItem icon={Ticket} label="My Coupons" active={activeTab === 'coupons'} locked={isFoundationalLockedTab('coupons')} onClick={() => handleNav('coupons')} />
 
           <div className="pt-8 pb-4 px-4">
             <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Account</span>
           </div>
-          <NavItem icon={Wallet} label="Billing" active={activeTab === 'billing'} onClick={() => handleNav('billing')} />
-          <NavItem icon={Wallet} label="Wallet" active={activeTab === 'wallet'} onClick={() => handleNav('wallet')} />
-          <NavItem icon={Building2} label="Business Profile" active={activeTab === 'business-profile'} onClick={() => handleNav('business-profile')} />
-          <NavItem icon={Users} label="Referrals" active={activeTab === 'referrals'} onClick={() => handleNav('referrals')} />
-          <NavItem icon={HelpCircle} label="Support Center" active={activeTab === 'support'} onClick={() => handleNav('support')} />
-          <NavItem icon={Settings} label="Settings" active={activeTab === 'settings'} onClick={() => handleNav('settings')} />
+          <NavItem icon={Wallet} label="Billing" active={activeTab === 'billing'} locked={isFoundationalLockedTab('billing')} onClick={() => handleNav('billing')} />
+          <NavItem icon={Wallet} label="Wallet" active={activeTab === 'wallet'} locked={isFoundationalLockedTab('wallet')} onClick={() => handleNav('wallet')} />
+          <NavItem icon={Building2} label="Business Profile" active={activeTab === 'business-profile'} locked={isFoundationalLockedTab('business-profile')} onClick={() => handleNav('business-profile')} />
+          <NavItem icon={Users} label="Referrals" active={activeTab === 'referrals'} locked={isFoundationalLockedTab('referrals')} onClick={() => handleNav('referrals')} />
+          <NavItem icon={HelpCircle} label="Support Center" active={activeTab === 'support'} locked={isFoundationalLockedTab('support')} onClick={() => handleNav('support')} />
+          <NavItem icon={Settings} label="Settings" active={activeTab === 'settings'} locked={isFoundationalLockedTab('settings')} onClick={() => handleNav('settings')} />
         </nav>
 
         <div className="p-6 space-y-4">
@@ -464,10 +510,25 @@ export default function Dashboard() {
 
 
         <div className="p-2.5 sm:p-5 lg:p-8 min-w-0 max-w-full">
-          {isTaskComposer ? (
+          {lockedForFoundational ? (
+            <div className="rounded-3xl border border-gray-100 bg-white p-8 text-center space-y-3">
+              <div className="w-14 h-14 rounded-2xl bg-orange-50 text-orange-600 flex items-center justify-center mx-auto">
+                <Lock className="w-7 h-7" />
+              </div>
+              <h2 className="text-lg font-bold text-gray-900">Available with a Product Access Pass or Membership</h2>
+              <p className="text-sm text-gray-500 max-w-md mx-auto">
+                Your Foundational Access Programme is active. Upgrade or purchase a Product Access Pass or Membership to unlock product areas.
+              </p>
+              <div className="flex flex-wrap justify-center gap-2 pt-2">
+                <button onClick={() => handleNav('access-passes')} className="px-4 py-2.5 rounded-xl bg-orange-600 text-white text-xs font-bold">View Access Passes</button>
+                <button onClick={() => handleNav('memberships')} className="px-4 py-2.5 rounded-xl border border-gray-200 text-gray-700 text-xs font-bold">View Memberships</button>
+              </div>
+            </div>
+          ) : isTaskComposer ? (
             <TaskComposer />
           ) : (
             <>
+              {activeTab === 'foundational' && <FoundationalProgrammePage />}
               {activeTab === 'overview' && (
                 showFirstWelcome ? (
                   <FirstDashboardWelcome
@@ -477,7 +538,10 @@ export default function Dashboard() {
                     }}
                   />
                 ) : (
-                  <DashboardOverview onNavigate={handleNav} />
+                  <DashboardOverview
+                    onNavigate={handleNav}
+                    foundational={onboardingState?.active?.foundational ?? null}
+                  />
                 )
               )}
               {activeTab === 'all-products' && <DashboardAllProducts />}
@@ -516,12 +580,21 @@ export default function Dashboard() {
           </div>
           <span className="text-[10px] font-bold leading-none">Overview</span>
         </button>
-        <button onClick={() => handleNav('all-products')} className={cn("flex flex-col items-center justify-center gap-1 flex-1 py-1.5 rounded-xl transition-colors", activeTab === 'all-products' ? "text-orange-600" : "text-gray-400")}>
-          <div className={cn("p-1.5 rounded-xl transition-colors", activeTab === 'all-products' ? "bg-orange-50" : "")}>
-            <Grid className="w-5 h-5" />
-          </div>
-          <span className="text-[10px] font-bold leading-none">Products</span>
-        </button>
+        {foundationalOnly && onboardingState?.flags?.foundationalProgramme !== false ? (
+          <button onClick={() => handleNav('foundational')} className={cn("flex flex-col items-center justify-center gap-1 flex-1 py-1.5 rounded-xl transition-colors", activeTab === 'foundational' ? "text-orange-600" : "text-gray-400")}>
+            <div className={cn("p-1.5 rounded-xl transition-colors", activeTab === 'foundational' ? "bg-orange-50" : "")}>
+              <GraduationCap className="w-5 h-5" />
+            </div>
+            <span className="text-[10px] font-bold leading-none">Foundational</span>
+          </button>
+        ) : (
+          <button onClick={() => handleNav('all-products')} className={cn("flex flex-col items-center justify-center gap-1 flex-1 py-1.5 rounded-xl transition-colors", activeTab === 'all-products' ? "text-orange-600" : "text-gray-400")}>
+            <div className={cn("p-1.5 rounded-xl transition-colors", activeTab === 'all-products' ? "bg-orange-50" : "")}>
+              <Grid className="w-5 h-5" />
+            </div>
+            <span className="text-[10px] font-bold leading-none">Products</span>
+          </button>
+        )}
         <button onClick={() => handleNav('billing')} className={cn("flex flex-col items-center justify-center gap-1 flex-1 py-1.5 rounded-xl transition-colors", activeTab === 'billing' ? "text-orange-600" : "text-gray-400")}>
           <div className={cn("p-1.5 rounded-xl transition-colors", activeTab === 'billing' ? "bg-orange-50" : "")}>
             <Wallet className="w-5 h-5" />
@@ -567,14 +640,17 @@ export default function Dashboard() {
                 <div>
                   <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest px-2 mb-2">General</p>
                   <div className="grid grid-cols-3 gap-2">
-                    <SheetItem icon={ShieldCheck} label="Access" active={activeTab === 'access'} onClick={() => handleNav('access')} />
-                    <SheetItem icon={Bell} label="Alerts" active={activeTab === 'notifications'} onClick={() => handleNav('notifications')} />
-                    <SheetItem icon={MessageSquare} label="Messages" active={activeTab === 'messages'} onClick={() => handleNav('messages')} />
-                    <SheetItem icon={UserCog} label="Manager" active={activeTab === 'account-manager'} onClick={() => handleNav('account-manager')} />
-                    <SheetItem icon={Calendar} label="Meetings" active={activeTab === 'meetings'} onClick={() => handleNav('meetings')} />
-                    <SheetItem icon={ClipboardList} label="Tasks" active={activeTab === 'tasks'} onClick={() => handleNav('tasks')} />
-                    <SheetItem icon={HelpCircle} label="Support" active={activeTab === 'support'} onClick={() => handleNav('support')} />
-                    <SheetItem icon={Store} label="Local Mall" active={activeTab === 'local-mall'} onClick={() => handleNav('local-mall')} />
+                    {onboardingState?.flags?.foundationalProgramme !== false && (
+                      <SheetItem icon={GraduationCap} label="Foundational" active={activeTab === 'foundational'} locked={isFoundationalLockedTab('foundational')} onClick={() => handleNav('foundational')} />
+                    )}
+                    <SheetItem icon={ShieldCheck} label="Access" active={activeTab === 'access'} locked={isFoundationalLockedTab('access')} onClick={() => handleNav('access')} />
+                    <SheetItem icon={Bell} label="Alerts" active={activeTab === 'notifications'} locked={isFoundationalLockedTab('notifications')} onClick={() => handleNav('notifications')} />
+                    <SheetItem icon={MessageSquare} label="Messages" active={activeTab === 'messages'} locked={isFoundationalLockedTab('messages')} onClick={() => handleNav('messages')} />
+                    <SheetItem icon={UserCog} label="Manager" active={activeTab === 'account-manager'} locked={isFoundationalLockedTab('account-manager')} onClick={() => handleNav('account-manager')} />
+                    <SheetItem icon={Calendar} label="Meetings" active={activeTab === 'meetings'} locked={isFoundationalLockedTab('meetings')} onClick={() => handleNav('meetings')} />
+                    <SheetItem icon={ClipboardList} label="Tasks" active={activeTab === 'tasks'} locked={isFoundationalLockedTab('tasks')} onClick={() => handleNav('tasks')} />
+                    <SheetItem icon={HelpCircle} label="Support" active={activeTab === 'support'} locked={isFoundationalLockedTab('support')} onClick={() => handleNav('support')} />
+                    <SheetItem icon={Store} label="Local Mall" active={activeTab === 'local-mall'} locked={isFoundationalLockedTab('local-mall')} onClick={() => handleNav('local-mall')} />
                     <SheetItem
                       icon={Handshake}
                       label="Affiliate"
@@ -588,20 +664,20 @@ export default function Dashboard() {
                 <div>
                   <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest px-2 mb-2">Billing & Plans</p>
                   <div className="grid grid-cols-3 gap-2">
-                    <SheetItem icon={CreditCard} label="Memberships" active={activeTab === 'memberships'} onClick={() => handleNav('memberships')} />
-                    <SheetItem icon={KeyRound} label="Access Passes" active={activeTab === 'access-passes'} onClick={() => handleNav('access-passes')} />
-                    <SheetItem icon={Ticket} label="My Coupons" active={activeTab === 'coupons'} onClick={() => handleNav('coupons')} />
+                    <SheetItem icon={CreditCard} label="Memberships" active={activeTab === 'memberships'} locked={isFoundationalLockedTab('memberships')} onClick={() => handleNav('memberships')} />
+                    <SheetItem icon={KeyRound} label="Access Passes" active={activeTab === 'access-passes'} locked={isFoundationalLockedTab('access-passes')} onClick={() => handleNav('access-passes')} />
+                    <SheetItem icon={Ticket} label="My Coupons" active={activeTab === 'coupons'} locked={isFoundationalLockedTab('coupons')} onClick={() => handleNav('coupons')} />
 
-                    <SheetItem icon={Wallet} label="Billing" active={activeTab === 'billing'} onClick={() => handleNav('billing')} />
-                    <SheetItem icon={Wallet} label="Wallet" active={activeTab === 'wallet'} onClick={() => handleNav('wallet')} />
+                    <SheetItem icon={Wallet} label="Billing" active={activeTab === 'billing'} locked={isFoundationalLockedTab('billing')} onClick={() => handleNav('billing')} />
+                    <SheetItem icon={Wallet} label="Wallet" active={activeTab === 'wallet'} locked={isFoundationalLockedTab('wallet')} onClick={() => handleNav('wallet')} />
                   </div>
                 </div>
                 <div>
                   <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest px-2 mb-2">Account</p>
                   <div className="grid grid-cols-3 gap-2">
-                    <SheetItem icon={Building2} label="Profile" active={activeTab === 'business-profile'} onClick={() => handleNav('business-profile')} />
-                    <SheetItem icon={Users} label="Referrals" active={activeTab === 'referrals'} onClick={() => handleNav('referrals')} />
-                    <SheetItem icon={Settings} label="Settings" active={activeTab === 'settings'} onClick={() => handleNav('settings')} />
+                    <SheetItem icon={Building2} label="Profile" active={activeTab === 'business-profile'} locked={isFoundationalLockedTab('business-profile')} onClick={() => handleNav('business-profile')} />
+                    <SheetItem icon={Users} label="Referrals" active={activeTab === 'referrals'} locked={isFoundationalLockedTab('referrals')} onClick={() => handleNav('referrals')} />
+                    <SheetItem icon={Settings} label="Settings" active={activeTab === 'settings'} locked={isFoundationalLockedTab('settings')} onClick={() => handleNav('settings')} />
                     <SheetItem icon={LogOut} label="Sign Out" onClick={handleLogout} danger />
                   </div>
                 </div>
@@ -610,30 +686,53 @@ export default function Dashboard() {
           </>
         )}
       </AnimatePresence>
+
+      {setupGateOpen && (
+        <BusinessSetupGate
+          onComplete={() => {
+            refetchOnboarding();
+            refetchProfile();
+          }}
+        />
+      )}
     </div>
   );
 }
 
-function SheetItem({ icon: Icon, label, active, onClick, danger }: { icon: any, label: string, active?: boolean, onClick?: () => void, danger?: boolean }) {
+function SheetItem({ icon: Icon, label, active, locked = false, onClick, danger }: { icon: any, label: string, active?: boolean, locked?: boolean, onClick?: () => void, danger?: boolean }) {
   return (
-    <button onClick={onClick} className={cn(
-      "flex flex-col items-center gap-2 p-3 rounded-2xl border transition-all",
-      active ? "bg-orange-500 border-orange-500 text-white shadow-md shadow-orange-500/20" : danger ? "bg-red-50 border-red-100 text-red-600" : "bg-gray-50 border-gray-100 text-gray-700 active:bg-gray-100"
+    <button
+      onClick={onClick}
+      title={locked ? 'Available with a Product Access Pass or Membership' : undefined}
+      className={cn(
+      "relative flex flex-col items-center gap-2 p-3 rounded-2xl border transition-all",
+      active ? "bg-orange-500 border-orange-500 text-white shadow-md shadow-orange-500/20" : danger ? "bg-red-50 border-red-100 text-red-600" : "bg-gray-50 border-gray-100 text-gray-700 active:bg-gray-100",
+      locked && !active && "opacity-60"
     )}>
+      {locked && (
+        <Lock className={cn("w-3 h-3 absolute top-2 right-2", active ? "text-white/80" : "text-gray-400")} />
+      )}
       <Icon className={cn("w-5 h-5", active ? "text-white" : danger ? "text-red-500" : "text-gray-500")} />
       <span className="text-[11px] font-bold leading-none text-center">{label}</span>
     </button>
   );
 }
 
-function NavItem({ icon: Icon, label, active = false, onClick }: { icon: any, label: string, active?: boolean, onClick?: () => void }) {
+function NavItem({ icon: Icon, label, active = false, locked = false, onClick }: { icon: any, label: string, active?: boolean, locked?: boolean, onClick?: () => void }) {
   return (
-    <button onClick={onClick} className={cn(
+    <button
+      onClick={onClick}
+      title={locked ? 'Available with a Product Access Pass or Membership' : undefined}
+      className={cn(
       "w-full flex items-center gap-4 p-4 rounded-2xl transition-all group",
-      active ? "bg-orange-500 text-white shadow-glow" : "text-gray-500 hover:text-gray-900 hover:bg-gray-50"
+      active ? "bg-orange-500 text-white shadow-glow" : "text-gray-500 hover:text-gray-900 hover:bg-gray-50",
+      locked && !active && "opacity-60"
     )}>
       <Icon className={cn("w-5 h-5", active ? "text-white" : "text-gray-400 group-hover:text-gray-900")} />
       <span className="font-bold text-sm">{label}</span>
+      {locked && (
+        <Lock className={cn("w-3.5 h-3.5 ml-auto shrink-0", active ? "text-white/80" : "text-gray-400")} />
+      )}
     </button>
   );
 }

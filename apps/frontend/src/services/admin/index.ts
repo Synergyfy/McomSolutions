@@ -28,6 +28,7 @@ import type {
   PaginatedResponse,
   ApiResponse,
   LaunchRule,
+  TaskBreakdown,
   CreateBusinessInput,
   CreateCustomerInput,
   CreateAgentInput,
@@ -879,6 +880,11 @@ export const adminApi = {
   updateTaskAssignmentStatus: async (assignmentId: string, data: { status: string; grantReward?: boolean }) => {
     const res = await apiClient.patch(`/admin/programme/tasks/assignments/${assignmentId}`, data)
     return res.data as ApiResponse<any>
+  },
+
+  getTaskBreakdown: async (id: string) => {
+    const res = await apiClient.get(`/admin/programme/tasks/${id}/breakdown`)
+    return res.data as ApiResponse<TaskBreakdown>
   },
 
   // ─── Task Engine — Per-User Programme Progress ────────

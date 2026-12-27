@@ -9,6 +9,7 @@ export default function PayPalReturnPage() {
   const navigate = useNavigate();
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
   const [errorMessage, setErrorMessage] = useState('');
+  const [successMessage, setSuccessMessage] = useState('Your MCOM membership has been activated across the ecosystem.');
   const { mutateAsync: capturePaypal } = usePaypalCapture();
 
   useEffect(() => {
@@ -32,8 +33,22 @@ export default function PayPalReturnPage() {
         if (type === 'verification') {
           // One-time business verification fee (£1) — not a membership purchase.
           await apiClient.post('/payment/verification-fee/paypal/capture', { orderId });
+          setSuccessMessage('Your business verification payment is confirmed. Returning you to finish setup…');
           setStatus('success');
           setTimeout(() => navigate('/getstarted/business?resume=plan'), 2000);
+          return;
+        }
+
+        if (type === 'foundational') {
+          // Foundational Access Programme payment — never a membership purchase.
+          await apiClient.post('/payment/foundational/paypal/capture', { orderId });
+          setSuccessMessage('Your Foundational Access Programme payment is confirmed. Redirecting…');
+          setStatus('success');
+          const onboarding = searchParams.get('onboarding') === 'true';
+          setTimeout(
+            () => navigate(onboarding ? '/onboarding/setup' : '/dashboard/foundational'),
+            1800,
+          );
           return;
         }
 
@@ -107,9 +122,9 @@ export default function PayPalReturnPage() {
               <Check className="w-10 h-10 text-green-600 stroke-[3]" />
             </div>
             <h2 className="text-2xl font-black text-gray-900 mb-2">Payment Confirmed!</h2>
-            <p className="text-gray-500 font-medium mb-6">Your MCOM membership has been activated across the ecosystem.</p>
+            <p className="text-gray-500 font-medium mb-6">{successMessage}</p>
             <div className="flex items-center justify-center gap-2 text-brand-blue text-sm font-bold">
-              <Loader2 className="w-4 h-4 animate-spin" /> Redirecting to Dashboard...
+              <Loader2 className="w-4 h-4 animate-spin" /> Redirecting...
             </div>
           </>
         )}

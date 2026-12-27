@@ -5,6 +5,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { TASK_REWARD_QUEUE } from '../queue/queue.constants';
 import { TaskAssignmentStatus, TaskAccessScope, TaskAudience, Role, TaskSource, TaskSubmissionType } from '@prisma/client';
 import { ProgrammeService } from '../programme/programme.service';
+import { ProgrammeAccessEligibilityService } from '../programme-access/eligibility.service';
 
 describe('TaskService', () => {
   let service: TaskService;
@@ -62,6 +63,24 @@ describe('TaskService', () => {
     assertProgrammeActiveForBusiness: jest.fn().mockResolvedValue(undefined),
   };
 
+  const mockEligibility = {
+    getProgrammeAccessSettings: jest.fn().mockResolvedValue({
+      verificationRequired: true,
+      trialDays: 14,
+      verificationOptionalSince: null,
+    }),
+    resolveUserAccess: jest.fn().mockReturnValue({ isPaid: false, isTrial: false }),
+    resolveTargetSnapshot: jest.fn().mockResolvedValue(null),
+    resolveTargetSnapshots: jest.fn().mockResolvedValue(new Map()),
+    matchesTaskTarget: jest.fn().mockReturnValue(false),
+    matchesAnyTarget: jest.fn().mockReturnValue(false),
+    firstMatchingTarget: jest.fn().mockReturnValue(null),
+    buildTargetKey: jest.requireActual('../programme-access/eligibility.service')
+      .ProgrammeAccessEligibilityService.prototype.buildTargetKey,
+    orderTargetsByPriority: jest.requireActual('../programme-access/eligibility.service')
+      .ProgrammeAccessEligibilityService.prototype.orderTargetsByPriority,
+  };
+
   beforeEach(async () => {
     jest.clearAllMocks();
     const module: TestingModule = await Test.createTestingModule({
@@ -69,6 +88,7 @@ describe('TaskService', () => {
         TaskService,
         { provide: PrismaService, useValue: mockPrisma },
         { provide: ProgrammeService, useValue: mockProgramme },
+        { provide: ProgrammeAccessEligibilityService, useValue: mockEligibility },
         { provide: getQueueToken(TASK_REWARD_QUEUE), useValue: mockRewardQueue },
       ],
     }).compile();

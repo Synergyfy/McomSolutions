@@ -108,6 +108,9 @@ model User {
   // ── Cross-platform meeting scheduling ──
   meetingsCreated                 Meeting[]                  @relation("MeetingCreator")
   meetingParticipations           MeetingParticipant[]       @relation("MeetingParticipant")
+  // ── Business Nomination & Claiming ──
+  businessNominationsSubmitted    BusinessNomination[]       @relation("BusinessNominationNominator")
+  businessNominationsClaimed      BusinessNomination[]       @relation("BusinessNominationClaimer")
 
   @@index([deletedAt])
   @@index([role])
@@ -154,6 +157,12 @@ model BusinessProfile {
   verificationFeePaidAt         DateTime?                           @map("verification_fee_paid_at")
   trialAccessDays               Int                                 @default(14) @map("trial_access_days")
   trialAccessExpiresAt          DateTime?                           @map("trial_access_expires_at")
+  // ── Account-first onboarding (additive; existing rows backfilled as complete) ──
+  profileSetupCompletedAt       DateTime?                           @map("profile_setup_completed_at")
+  selectedRoute                 OnboardingRoute?                    @map("selected_route")
+  selectedRouteAt               DateTime?                           @map("selected_route_at")
+  pendingRouteSelection         Json?                               @map("pending_route_selection")
+  onboardingState               String?                             @map("onboarding_state")
   apiKey                        String?                             @unique
   localMallName                 String?
   localMallId                   String?
@@ -207,6 +216,8 @@ model BusinessProfile {
   affiliateRatings              AffiliateRating[]
   affiliateReports              AffiliateReport[]
   meetings                      Meeting[]
+  foundationalEnrolments        FoundationalEnrolment[]
+  businessNominations           BusinessNomination[]
   createdAt                     DateTime                            @default(now())
   updatedAt                     DateTime                            @updatedAt
   deletedAt                     DateTime?                           @map("deleted_at")
@@ -225,6 +236,7 @@ model BusinessProfile {
   @@index([sectorId])
   @@index([categoryId])
   @@index([subCategoryId])
+  @@index([profileSetupCompletedAt])
 }
 
 model Notification {
@@ -974,13 +986,15 @@ model MembershipPlan {
   color            String?  @map("color")
   features         String[] @default([]) @map("features")
 
-  tiers                     MembershipPlanTier[]
-  appBundles                MembershipPlanAppBundle[]
-  whitelabelAccess          MembershipPlanWhitelabelAccess[]
-  couponLinks               CouponMembershipPlan[]
-  taskRewardCouponPlanLinks TaskRewardCouponPlan[]
-  couponRedemptions         CouponRedemption[]
+  tiers                              MembershipPlanTier[]
+  appBundles                         MembershipPlanAppBundle[]
+  whitelabelAccess                   MembershipPlanWhitelabelAccess[]
+  couponLinks                        CouponMembershipPlan[]
+  taskRewardCouponPlanLinks          TaskRewardCouponPlan[]
+  couponRedemptions                  CouponRedemption[]
   externalProductMembershipAudiences ExternalProductMembershipAudience[]
+  taskAssignmentTargets              TaskAssignmentTarget[]
+  foundationalProgressionRules       FoundationalProgressionRule[]
 
   @@index([archived])
   @@index([deletedAt])
@@ -1143,14 +1157,16 @@ model AccessPlan {
   createdAt                   DateTime  @default(now()) @map("created_at")
   updatedAt                   DateTime  @updatedAt @map("updated_at")
 
-  appBundles                AccessPlanAppBundle[]
-  whitelabelAccess          AccessPlanWhitelabelAccess[]
-  couponLinks               CouponAccessPlan[]
-  taskRewardCouponPlanLinks TaskRewardCouponAccessPlan[]
-  couponRedemptions         CouponRedemption[]
-  purchases                 AccessPurchase[]
-  codes                     AccessPassCode[]
+  appBundles                     AccessPlanAppBundle[]
+  whitelabelAccess               AccessPlanWhitelabelAccess[]
+  couponLinks                    CouponAccessPlan[]
+  taskRewardCouponPlanLinks      TaskRewardCouponAccessPlan[]
+  couponRedemptions              CouponRedemption[]
+  purchases                      AccessPurchase[]
+  codes                          AccessPassCode[]
   externalProductAccessAudiences ExternalProductAccessPassAudience[]
+  taskAssignmentTargets          TaskAssignmentTarget[]
+  foundationalProgressionRules   FoundationalProgressionRule[]
 
   @@index([archived])
   @@index([deletedAt])
@@ -1855,22 +1871,20 @@ model AuditLog {
 }
 
 model SystemSettings {
-  id                    String   @id @default("global") @map("id")
-  brandName             String   @default("MCOMSolutions") @map("brand_name")
-  supportEmail          String   @default("support@mcomsolutions.co.uk") @map("support_email")
-  currency              String   @default("GBP") @map("currency")
-  sessionTimeout        Int      @default(60) @map("session_timeout")
-  maxLoginAttempts      Int      @default(5) @map("max_login_attempts")
-  emailEnabled          Boolean  @default(true) @map("email_enabled")
-  smsEnabled            Boolean  @default(false) @map("sms_enabled")
-  paymentGateway        String   @default("Stripe") @map("payment_gateway")
-  maintenanceMode       Boolean  @default(false) @map("maintenance_mode")
-  allowRegistration     Boolean  @default(true) @map("allow_registration")
-  authConfig            Json?    @map("auth_config")
-  registrationFlow      Json?    @map("registration_flow")
-  businessProfileConfig Json?    @map("business_profile_config")
-  createdAt             DateTime @default(now()) @map("created_at")
-  updatedAt             DateTime @updatedAt @map("updated_at")
+  id                String   @id @default("global") @map("id")
+  brandName         String   @default("MCOMSolutions") @map("brand_name")
+  supportEmail      String   @default("support@mcomsolutions.co.uk") @map("support_email")
+  currency          String   @default("GBP") @map("currency")
+  sessionTimeout    Int      @default(60) @map("session_timeout")
+  maxLoginAttempts  Int      @default(5) @map("max_login_attempts")
+  emailEnabled      Boolean  @default(true) @map("email_enabled")
+  smsEnabled        Boolean  @default(false) @map("sms_enabled")
+  paymentGateway    String   @default("Stripe") @map("payment_gateway")
+  maintenanceMode   Boolean  @default(false) @map("maintenance_mode")
+  allowRegistration Boolean  @default(true) @map("allow_registration")
+  authConfig        Json?    @map("auth_config")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
 
   @@map("system_settings")
 }
@@ -2330,6 +2344,7 @@ model TaskDefinition {
   rewardCouponAccessPlans        TaskRewardCouponAccessPlan[]
   issuedCoupons                  Coupon[]
   affiliateTasks                 AffiliateTask[]
+  assignmentTargets              TaskAssignmentTarget[]
 
   @@index([featureKey])
   @@index([isActive])
@@ -3961,26 +3976,26 @@ model AffiliateOffer {
 
   /// Which CHS roles may promote this offer. Empty = every affiliate-eligible
   /// role. ADMIN is never allowed and is rejected by the admin service.
-  promoterRoles    String[]                 @default([]) @map("promoter_roles")
+  promoterRoles String[] @default([]) @map("promoter_roles")
 
   /// What the REFERRED CUSTOMER gets. Separate from the affiliate reward (FR-10.1).
-  customerBenefit  Json?   @map("customer_benefit")
+  customerBenefit        Json?                         @map("customer_benefit")
   /// The affiliate reward: AffiliateRewardRule.id (no FK — rules are versioned).
   /// For referral offers this is the stage-1 (link click) reward rule.
-  rewardRuleId     String? @map("reward_rule_id")
+  rewardRuleId           String?                       @map("reward_rule_id")
   /// Referral offers send visitors to a registration route derived from
   /// referralRoles instead of an external pasted link.
-  isReferralOffer  Boolean @default(false) @map("is_referral_offer")
+  isReferralOffer        Boolean                       @default(false) @map("is_referral_offer")
   /// Roles the referred person can be. Empty = all users. Derived destination
   /// routes are built from this list by buildReferralDestinationPath().
-  referralRoles    String[] @default([]) @map("referral_roles")
+  referralRoles          String[]                      @default([]) @map("referral_roles")
   /// Stage-2 reward rule for ONBOARDING_COMPLETED (referral offers only).
-  onboardingRewardRuleId String? @map("onboarding_reward_rule_id")
+  onboardingRewardRuleId String?                       @map("onboarding_reward_rule_id")
   /// Stage-3 purchase reward source for referral offers.
-  purchaseRewardSource AffiliatePurchaseRewardSource @default(NONE) @map("purchase_reward_source")
+  purchaseRewardSource   AffiliatePurchaseRewardSource @default(NONE) @map("purchase_reward_source")
   /// Stage-3 reward rule for APPROVED_PURCHASE when purchaseRewardSource=AFFILIATE_RULE.
-  purchaseRewardRuleId String? @map("purchase_reward_rule_id")
-  holdDays         Int     @default(0) @map("hold_days")
+  purchaseRewardRuleId   String?                       @map("purchase_reward_rule_id")
+  holdDays               Int                           @default(0) @map("hold_days")
 
   status               AffiliateOfferStatus @default(DRAFT)
   startsAt             DateTime?            @map("starts_at")
@@ -4012,44 +4027,44 @@ model AffiliateOffer {
 /// AffiliateOffer (which is promoted to earn points): this is the reward
 /// catalogue the affiliate redeems points against.
 model AffiliateRedemptionOffer {
-  id              String                           @id @default(cuid())
-  slug            String                           @unique
+  id              String                         @id @default(cuid())
+  slug            String                         @unique
   title           String
   subtitle        String?
-  description     String?                          @db.Text
-  imageUrl        String?                          @map("image_url")
+  description     String?                        @db.Text
+  imageUrl        String?                        @map("image_url")
   /// Whole points required to redeem this offer.
-  pointsCost      Int                              @map("points_cost")
-  fulfillmentType AffiliateRedemptionFulfillment   @map("fulfillment_type")
+  pointsCost      Int                            @map("points_cost")
+  fulfillmentType AffiliateRedemptionFulfillment @map("fulfillment_type")
 
   /// For EXTERNAL_LINK and DISCOUNT_LINK: where the affiliate lands.
-  destinationUrl String? @map("destination_url") @db.Text
+  destinationUrl   String? @map("destination_url") @db.Text
   /// Legacy free-text instructions. Generated from instructionSteps for new
   /// offers so old readers keep working.
-  instructions   String? @db.Text
+  instructions     String? @db.Text
   /// Structured step-by-step claim instructions: [{ title, description }].
-  instructionSteps Json? @map("instruction_steps")
+  instructionSteps Json?   @map("instruction_steps")
 
   /// For COUPON_CODE, ACCESS_PASS_CODE and DISCOUNT_LINK.
-  productType        AffiliateRedemptionProduct? @map("product_type")
-  membershipPlanId   String?                     @map("membership_plan_id")
-  accessPlanId       String?                     @map("access_plan_id")
+  productType      AffiliateRedemptionProduct? @map("product_type")
+  membershipPlanId String?                     @map("membership_plan_id")
+  accessPlanId     String?                     @map("access_plan_id")
   /// 1–100. A 0% discount is meaningless and rejected. 100% is allowed.
-  discountPercent    Int?                        @map("discount_percent")
+  discountPercent  Int?                        @map("discount_percent")
   /// Optional prefix for generated codes, e.g. "LAF".
-  codePrefix         String?                     @map("code_prefix")
+  codePrefix       String?                     @map("code_prefix")
 
   /// Optional caps. Null = unlimited.
-  perAffiliateLimit   Int? @map("per_affiliate_limit")
+  perAffiliateLimit    Int? @map("per_affiliate_limit")
   totalRedemptionLimit Int? @map("total_redemption_limit")
-  redemptionCount     Int  @default(0) @map("redemption_count")
+  redemptionCount      Int  @default(0) @map("redemption_count")
 
-  status      AffiliateOfferStatus @default(DRAFT)
-  startsAt    DateTime?            @map("starts_at")
-  endsAt      DateTime?            @map("ends_at")
-  createdByUserId String?          @map("created_by_user_id")
-  createdAt   DateTime             @default(now()) @map("created_at")
-  updatedAt   DateTime             @updatedAt @map("updated_at")
+  status          AffiliateOfferStatus @default(DRAFT)
+  startsAt        DateTime?            @map("starts_at")
+  endsAt          DateTime?            @map("ends_at")
+  createdByUserId String?              @map("created_by_user_id")
+  createdAt       DateTime             @default(now()) @map("created_at")
+  updatedAt       DateTime             @updatedAt @map("updated_at")
 
   redemptions AffiliateRewardRedemption[]
 
@@ -4166,19 +4181,19 @@ model AffiliateTrackingLink {
 /// offer that brought them in. One row per referred user; stages are stamped
 /// as they happen so onboarding/purchase rewards can be evaluated once.
 model AffiliateReferral {
-  id                   String                 @id @default(cuid())
-  referredUserId       String                 @unique @map("referred_user_id")
-  referredUser         User                   @relation("LocalAffiliateReferredUser", fields: [referredUserId], references: [id], onDelete: Cascade)
-  trackingLinkId       String                 @map("tracking_link_id")
-  trackingLink         AffiliateTrackingLink @relation(fields: [trackingLinkId], references: [id], onDelete: Cascade)
-  offerId              String                 @map("offer_id")
-  offer                AffiliateOffer        @relation(fields: [offerId], references: [id], onDelete: Cascade)
-  localAffiliateId     String                 @map("local_affiliate_id")
-  localAffiliate       LocalAffiliateProfile @relation(fields: [localAffiliateId], references: [id], onDelete: Cascade)
+  id                    String                @id @default(cuid())
+  referredUserId        String                @unique @map("referred_user_id")
+  referredUser          User                  @relation("LocalAffiliateReferredUser", fields: [referredUserId], references: [id], onDelete: Cascade)
+  trackingLinkId        String                @map("tracking_link_id")
+  trackingLink          AffiliateTrackingLink @relation(fields: [trackingLinkId], references: [id], onDelete: Cascade)
+  offerId               String                @map("offer_id")
+  offer                 AffiliateOffer        @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  localAffiliateId      String                @map("local_affiliate_id")
+  localAffiliate        LocalAffiliateProfile @relation(fields: [localAffiliateId], references: [id], onDelete: Cascade)
   onboardingCompletedAt DateTime?             @map("onboarding_completed_at")
-  purchaseCompletedAt  DateTime?              @map("purchase_completed_at")
-  createdAt            DateTime               @default(now()) @map("created_at")
-  updatedAt            DateTime               @updatedAt @map("updated_at")
+  purchaseCompletedAt   DateTime?             @map("purchase_completed_at")
+  createdAt             DateTime              @default(now()) @map("created_at")
+  updatedAt             DateTime              @updatedAt @map("updated_at")
 
   @@index([offerId])
   @@index([localAffiliateId])
@@ -4318,25 +4333,25 @@ model AffiliateLedgerEvent {
 
 /// The affiliate spending their reward.
 model AffiliateRewardRedemption {
-  id                  String                @id @default(cuid())
-  localAffiliateId    String                @map("local_affiliate_id")
-  localAffiliate      LocalAffiliateProfile @relation(fields: [localAffiliateId], references: [id], onDelete: Cascade)
-  offerId             String?               @map("offer_id")
+  id                  String                    @id @default(cuid())
+  localAffiliateId    String                    @map("local_affiliate_id")
+  localAffiliate      LocalAffiliateProfile     @relation(fields: [localAffiliateId], references: [id], onDelete: Cascade)
+  offerId             String?                   @map("offer_id")
   offer               AffiliateRedemptionOffer? @relation(fields: [offerId], references: [id], onDelete: SetNull)
-  rewardType          AffiliateRewardType   @map("reward_type")
-  unit                AffiliateRewardUnit   @default(POINTS)
-  unitsSpent          Decimal               @map("units_spent") @db.Decimal(18, 4)
-  status              String                @default("PENDING")
+  rewardType          AffiliateRewardType       @map("reward_type")
+  unit                AffiliateRewardUnit       @default(POINTS)
+  unitsSpent          Decimal                   @map("units_spent") @db.Decimal(18, 4)
+  status              String                    @default("PENDING")
   /// Fulfilment snapshot — survives later edits to the offer.
   code                String?
-  redemptionUrl       String?               @map("redemption_url") @db.Text
-  instructions        String?               @db.Text
-  instructionSteps    Json?                 @map("instruction_steps")
-  voucherId           String?               @map("voucher_id")
-  walletTransactionId String?               @map("wallet_transaction_id")
+  redemptionUrl       String?                   @map("redemption_url") @db.Text
+  instructions        String?                   @db.Text
+  instructionSteps    Json?                     @map("instruction_steps")
+  voucherId           String?                   @map("voucher_id")
+  walletTransactionId String?                   @map("wallet_transaction_id")
   allocation          Json?
-  createdAt           DateTime              @default(now()) @map("created_at")
-  fulfilledAt         DateTime?             @map("fulfilled_at")
+  createdAt           DateTime                  @default(now()) @map("created_at")
+  fulfilledAt         DateTime?                 @map("fulfilled_at")
 
   @@index([localAffiliateId, createdAt(sort: Desc)])
   @@index([offerId, createdAt(sort: Desc)])
@@ -4739,4 +4754,750 @@ model MeetingEvent {
   createdAt   DateTime         @default(now())
 
   @@index([meetingId, createdAt])
+}
+
+// ─── FOUNDATIONAL ACCESS PROGRAMME ──────────────────────────────────────────
+// Additive feature. Existing membership/access-pass/trial/programme tables are
+// never written to by this module. See docs/foundational-access-programme-
+// implementation-plan.md for the full specification.
+
+enum OnboardingRoute {
+  FREE_TRIAL
+  FOUNDATIONAL_ACCESS
+  PRODUCT_ACCESS_PASS
+  MEMBERSHIP
+}
+
+enum FoundationalProgrammeStatus {
+  DRAFT
+  PUBLISHED
+  PAUSED
+  ARCHIVED
+}
+
+enum FoundationalVersionStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum FoundationalDeliveryMode {
+  CHS
+  EXTERNAL
+  HYBRID
+}
+
+enum FoundationalActivityType {
+  INFORMATION_FORM
+  QUESTIONNAIRE
+  ASSESSMENT
+  QUIZ
+  PRACTICAL_TASK
+  TRAINING
+  WEBINAR
+  EXTERNAL_ACTIVITY
+  CAMPAIGN_ACTIVITY
+  EVENT_ACTIVITY
+  DOCUMENT_SUBMISSION
+  LINK_ACTIVITY
+  REVIEW_ACTIVITY
+  FINAL_ASSESSMENT
+}
+
+enum FoundationalDeliveryLocation {
+  CHS
+  EXTERNAL
+  HYBRID
+}
+
+enum FoundationalCompletionMethod {
+  AUTO
+  MANUAL
+  EVIDENCE
+  EXTERNAL_INTEGRATION
+}
+
+enum FoundationalVerificationMethod {
+  AUTO
+  ADMIN
+  ACCOUNT_MANAGER
+  AGENT
+  EVIDENCE
+  EXTERNAL_INTEGRATION
+}
+
+enum FoundationalQuestionType {
+  SHORT_TEXT
+  LONG_TEXT
+  SINGLE_CHOICE
+  MULTI_CHOICE
+  YES_NO
+  DROPDOWN
+  DATE
+  NUMBER
+  FILE_UPLOAD
+  URL
+  RATING
+  CONDITIONAL_CHOICE
+}
+
+enum FoundationalSectionUnlockMode {
+  ALWAYS
+  AFTER_SECTION
+  AFTER_ACTIVITY
+}
+
+enum FoundationalEnrolmentStatus {
+  PENDING_PAYMENT
+  ENROLLED
+  ACTIVE
+  PAUSED
+  AWAITING_FINAL_REVIEW
+  COMPLETED
+  EXPIRED
+  WITHDRAWN
+  CANCELLED
+}
+
+enum FoundationalPaymentStatus {
+  PENDING
+  PAID
+  WAIVED
+  REFUNDED
+  FAILED
+}
+
+enum FoundationalActivityStatus {
+  LOCKED
+  AVAILABLE
+  IN_PROGRESS
+  SUBMITTED
+  AWAITING_VERIFICATION
+  CHANGES_REQUESTED
+  COMPLETED
+  REJECTED
+  OVERDUE
+  EXEMPTED
+  CANCELLED
+}
+
+enum FoundationalSubmissionStatus {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
+}
+
+enum FoundationalVerificationDecision {
+  APPROVED
+  REJECTED
+  CHANGES_REQUESTED
+}
+
+enum FoundationalProgressionOutcomeType {
+  ACCESS_PASS
+  MEMBERSHIP
+  TRAINING_SUPPORT
+  REFER_REVIEW
+  FURTHER_DEVELOPMENT
+}
+
+enum FoundationalProgressionStatus {
+  GENERATED
+  PENDING_REVIEW
+  APPROVED
+  DISMISSED
+  CONVERTED
+}
+
+enum FoundationalReviewStatus {
+  PENDING
+  APPROVED
+  CHANGES_REQUESTED
+  REFERRED
+}
+
+enum TaskAssignmentTargetKind {
+  TRIAL
+  MEMBERSHIP_PLAN
+  ACCESS_PLAN
+}
+
+// ─── PROGRAMME CONFIGURATION & VERSIONING ───────────────────────────────────
+
+model FoundationalProgramme {
+  id               String                         @id @default(cuid())
+  slug             String                         @unique
+  name             String
+  shortDescription String?                        @map("short_description")
+  description      String
+  imageUrl         String?                        @map("image_url")
+  objectives       Json?
+  status           FoundationalProgrammeStatus    @default(DRAFT)
+  deliveryMode     FoundationalDeliveryMode       @default(HYBRID) @map("delivery_mode")
+  availableFrom    DateTime?                      @map("available_from")
+  availableUntil   DateTime?                      @map("available_until")
+  ownerAdminId     String?                        @map("owner_admin_id")
+  currentVersionId String?                        @unique @map("current_version_id")
+  currentVersion   FoundationalProgrammeVersion?  @relation("CurrentVersion", fields: [currentVersionId], references: [id], onDelete: SetNull)
+  versions         FoundationalProgrammeVersion[] @relation("ProgrammeVersions")
+  options          FoundationalProgrammeOption[]
+  enrolments       FoundationalEnrolment[]
+  createdAt        DateTime                       @default(now()) @map("created_at")
+  updatedAt        DateTime                       @updatedAt @map("updated_at")
+
+  @@index([status, availableFrom])
+  @@map("foundational_programmes")
+}
+
+model FoundationalProgrammeVersion {
+  id                  String                        @id @default(cuid())
+  programmeId         String                        @map("programme_id")
+  programme           FoundationalProgramme         @relation("ProgrammeVersions", fields: [programmeId], references: [id], onDelete: Cascade)
+  versionNumber       Int                           @map("version_number")
+  status              FoundationalVersionStatus     @default(DRAFT)
+  settings            Json?
+  publishedAt         DateTime?                     @map("published_at")
+  publishedBy         String?                       @map("published_by")
+  createdBy           String?                       @map("created_by")
+  currentForProgramme FoundationalProgramme?        @relation("CurrentVersion")
+  sections            FoundationalSection[]
+  activities          FoundationalActivity[]
+  progressionRules    FoundationalProgressionRule[]
+  enrolments          FoundationalEnrolment[]
+  createdAt           DateTime                      @default(now()) @map("created_at")
+  updatedAt           DateTime                      @updatedAt @map("updated_at")
+
+  @@unique([programmeId, versionNumber])
+  @@index([programmeId, status])
+  @@map("foundational_programme_versions")
+}
+
+model FoundationalProgrammeOption {
+  id             String                       @id @default(cuid())
+  programmeId    String                       @map("programme_id")
+  programme      FoundationalProgramme        @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  name           String
+  durationDays   Int                          @map("duration_days")
+  price          Float
+  currency       String                       @default("GBP")
+  isActive       Boolean                      @default(true) @map("is_active")
+  availableFrom  DateTime?                    @map("available_from")
+  availableUntil DateTime?                    @map("available_until")
+  sortOrder      Int                          @default(0) @map("sort_order")
+  optionsConfig  Json?                        @map("options_config")
+  activities     FoundationalActivityOption[]
+  enrolments     FoundationalEnrolment[]
+  createdAt      DateTime                     @default(now()) @map("created_at")
+  updatedAt      DateTime                     @updatedAt @map("updated_at")
+
+  @@index([programmeId, isActive])
+  @@map("foundational_programme_options")
+}
+
+// ─── CONTENT BUILDER ────────────────────────────────────────────────────────
+
+model FoundationalSection {
+  id                  String                        @id @default(cuid())
+  versionId           String                        @map("version_id")
+  version             FoundationalProgrammeVersion  @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  sectionKey          String                        @map("section_key")
+  title               String
+  description         String?
+  sortOrder           Int                           @default(0) @map("sort_order")
+  isMandatory         Boolean                       @default(true) @map("is_mandatory")
+  isActive            Boolean                       @default(true) @map("is_active")
+  unlockMode          FoundationalSectionUnlockMode @default(ALWAYS) @map("unlock_mode")
+  dependsOnSectionId  String?                       @map("depends_on_section_id")
+  dependsOnSection    FoundationalSection?          @relation("SectionDependency", fields: [dependsOnSectionId], references: [id], onDelete: SetNull)
+  dependents          FoundationalSection[]         @relation("SectionDependency")
+  dependsOnActivityId String?                       @map("depends_on_activity_id")
+  availabilityRule    Json?                         @map("availability_rule")
+  activities          FoundationalActivity[]
+  createdAt           DateTime                      @default(now()) @map("created_at")
+  updatedAt           DateTime                      @updatedAt @map("updated_at")
+
+  @@unique([versionId, sectionKey])
+  @@index([versionId, sortOrder])
+  @@map("foundational_sections")
+}
+
+model FoundationalActivity {
+  id                  String                          @id @default(cuid())
+  versionId           String                          @map("version_id")
+  version             FoundationalProgrammeVersion    @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  sectionId           String                          @map("section_id")
+  section             FoundationalSection             @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  activityKey         String                          @map("activity_key")
+  title               String
+  description         String?
+  instructions        String?
+  activityType        FoundationalActivityType        @map("activity_type")
+  deliveryLocation    FoundationalDeliveryLocation    @default(CHS) @map("delivery_location")
+  sortOrder           Int                             @default(0) @map("sort_order")
+  isMandatory         Boolean                         @default(true) @map("is_mandatory")
+  isActive            Boolean                         @default(true) @map("is_active")
+  dueOffsetDays       Int?                            @map("due_offset_days")
+  estimatedMinutes    Int?                            @map("estimated_minutes")
+  allowLateSubmission Boolean                         @default(true) @map("allow_late_submission")
+  points              Int                             @default(0)
+  affectsProgression  Boolean                         @default(false) @map("affects_progression")
+  completionMethod    FoundationalCompletionMethod    @default(MANUAL) @map("completion_method")
+  verificationMethod  FoundationalVerificationMethod  @default(ADMIN) @map("verification_method")
+  requiresReview      Boolean                         @default(false) @map("requires_review")
+  config              Json?
+  availabilityRule    Json?                           @map("availability_rule")
+  assessmentConfig    Json?                           @map("assessment_config")
+  options             FoundationalActivityOption[]
+  questions           FoundationalActivityQuestion[]
+  enrolmentActivities FoundationalEnrolmentActivity[]
+  updatedAt           DateTime                        @updatedAt @map("updated_at")
+  createdAt           DateTime                        @default(now()) @map("created_at")
+
+  @@unique([versionId, activityKey])
+  @@index([versionId, sectionId, sortOrder])
+  @@index([activityType])
+  @@map("foundational_activities")
+}
+
+model FoundationalActivityOption {
+  id         String                      @id @default(cuid())
+  activityId String                      @map("activity_id")
+  activity   FoundationalActivity        @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  optionId   String                      @map("option_id")
+  option     FoundationalProgrammeOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+
+  @@unique([activityId, optionId])
+  @@map("foundational_activity_options")
+}
+
+model FoundationalActivityQuestion {
+  id               String                          @id @default(cuid())
+  activityId       String                          @map("activity_id")
+  activity         FoundationalActivity            @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  sortOrder        Int                             @default(0) @map("sort_order")
+  questionKey      String                          @map("question_key")
+  label            String
+  helpText         String?                         @map("help_text")
+  placeholder      String?
+  questionType     FoundationalQuestionType        @map("question_type")
+  isRequired       Boolean                         @default(true) @map("is_required")
+  validation       Json?
+  scoring          Json?
+  options          FoundationalQuestionOption[]
+  conditions       FoundationalQuestionCondition[] @relation("TargetQuestionConditions")
+  sourceConditions FoundationalQuestionCondition[] @relation("SourceQuestionConditions")
+  createdAt        DateTime                        @default(now()) @map("created_at")
+  updatedAt        DateTime                        @updatedAt @map("updated_at")
+
+  @@unique([activityId, questionKey])
+  @@index([activityId, sortOrder])
+  @@map("foundational_activity_questions")
+}
+
+model FoundationalQuestionOption {
+  id         String                       @id @default(cuid())
+  questionId String                       @map("question_id")
+  question   FoundationalActivityQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  label      String
+  value      String
+  sortOrder  Int                          @default(0) @map("sort_order")
+  score      Float?
+  metadata   Json?
+
+  @@unique([questionId, value])
+  @@map("foundational_question_options")
+}
+
+model FoundationalQuestionCondition {
+  id               String                        @id @default(cuid())
+  questionId       String                        @map("question_id")
+  question         FoundationalActivityQuestion  @relation("TargetQuestionConditions", fields: [questionId], references: [id], onDelete: Cascade)
+  sourceQuestionId String?                       @map("source_question_id")
+  sourceQuestion   FoundationalActivityQuestion? @relation("SourceQuestionConditions", fields: [sourceQuestionId], references: [id], onDelete: Cascade)
+  logic            Json
+  effect           String                        @default("SHOW")
+
+  @@index([questionId])
+  @@map("foundational_question_conditions")
+}
+
+model FoundationalProgressionRule {
+  id                           String                             @id @default(cuid())
+  versionId                    String                             @map("version_id")
+  version                      FoundationalProgrammeVersion       @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  name                         String
+  description                  String?
+  priority                     Int                                @default(0)
+  isActive                     Boolean                            @default(true) @map("is_active")
+  conditions                   Json
+  outcomeType                  FoundationalProgressionOutcomeType @map("outcome_type")
+  targetAccessPlanId           String?                            @map("target_access_plan_id")
+  targetAccessPlan             AccessPlan?                        @relation(fields: [targetAccessPlanId], references: [id], onDelete: SetNull)
+  targetMembershipPlanId       String?                            @map("target_membership_plan_id")
+  targetMembershipPlan         MembershipPlan?                    @relation(fields: [targetMembershipPlanId], references: [id], onDelete: SetNull)
+  targetMembershipPlanTier     PlanTier?                          @map("target_membership_plan_tier")
+  targetMembershipDurationDays Int?                               @map("target_membership_duration_days")
+  recommendationMessage        String?                            @map("recommendation_message")
+  requiresApproval             Boolean                            @default(false) @map("requires_approval")
+  config                       Json?
+  results                      FoundationalProgressionResult[]
+  createdAt                    DateTime                           @default(now()) @map("created_at")
+  updatedAt                    DateTime                           @updatedAt @map("updated_at")
+
+  @@index([versionId, isActive, priority])
+  @@map("foundational_progression_rules")
+}
+
+// ─── PARTICIPATION (ENROLMENT & ACTIVITIES) ─────────────────────────────────
+
+model FoundationalEnrolment {
+  id                     String                             @id @default(cuid())
+  businessId             String                             @map("business_id")
+  business               BusinessProfile                    @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  userId                 String?                            @map("user_id")
+  programmeId            String                             @map("programme_id")
+  programme              FoundationalProgramme              @relation(fields: [programmeId], references: [id], onDelete: Restrict)
+  programmeVersionId     String                             @map("programme_version_id")
+  programmeVersion       FoundationalProgrammeVersion       @relation(fields: [programmeVersionId], references: [id], onDelete: Restrict)
+  optionId               String                             @map("option_id")
+  option                 FoundationalProgrammeOption        @relation(fields: [optionId], references: [id], onDelete: Restrict)
+  programmeName          String                             @map("programme_name")
+  programmeVersionNumber Int                                @map("programme_version_number")
+  optionName             String                             @map("option_name")
+  durationDays           Int                                @map("duration_days")
+  price                  Float
+  currency               String                             @default("GBP")
+  paymentStatus          FoundationalPaymentStatus          @default(PENDING) @map("payment_status")
+  status                 FoundationalEnrolmentStatus        @default(PENDING_PAYMENT)
+  provider               String?
+  providerPaymentId      String?                            @unique @map("provider_payment_id")
+  idempotencyKey         String?                            @unique @map("idempotency_key")
+  entrySource            String?                            @map("entry_source")
+  enrolledAt             DateTime?                          @map("enrolled_at")
+  startsAt               DateTime?                          @map("starts_at")
+  endsAt                 DateTime?                          @map("ends_at")
+  completedAt            DateTime?                          @map("completed_at")
+  earlyCompletion        Boolean                            @default(false) @map("early_completion")
+  earlyCompletionAt      DateTime?                          @map("early_completion_at")
+  pausedAt               DateTime?                          @map("paused_at")
+  pausedSeconds          Int                                @default(0) @map("paused_seconds")
+  extendedByDays         Int                                @default(0) @map("extended_by_days")
+  withdrawnAt            DateTime?                          @map("withdrawn_at")
+  finalReviewRequired    Boolean                            @default(true) @map("final_review_required")
+  finalReviewStatus      FoundationalReviewStatus?          @map("final_review_status")
+  progressPercent        Int                                @default(0) @map("progress_percent")
+  mandatoryTotal         Int                                @default(0) @map("mandatory_total")
+  mandatoryCompleted     Int                                @default(0) @map("mandatory_completed")
+  activitiesCompleted    Int                                @default(0) @map("activities_completed")
+  lastProgressAt         DateTime?                          @map("last_progress_at")
+  metadata               Json?
+  activities             FoundationalEnrolmentActivity[]
+  submissions            FoundationalActivitySubmission[]
+  verificationRecords    FoundationalActivityVerification[]
+  assessmentResults      FoundationalAssessmentResult[]
+  progressionResults     FoundationalProgressionResult[]
+  reviews                FoundationalReview[]
+  staffAssignments       FoundationalStaffAssignment[]
+  externalEvents         FoundationalExternalEvent[]
+  statusEvents           FoundationalActivityStatusEvent[]
+  createdAt              DateTime                           @default(now()) @map("created_at")
+  updatedAt              DateTime                           @updatedAt @map("updated_at")
+
+  @@index([businessId, status])
+  @@index([programmeId, status])
+  @@index([endsAt, status])
+  @@index([paymentStatus])
+  @@map("foundational_enrolments")
+}
+
+model FoundationalEnrolmentActivity {
+  id               String                            @id @default(cuid())
+  enrolmentId      String                            @map("enrolment_id")
+  enrolment        FoundationalEnrolment             @relation(fields: [enrolmentId], references: [id], onDelete: Cascade)
+  activityId       String                            @map("activity_id")
+  activity         FoundationalActivity              @relation(fields: [activityId], references: [id], onDelete: Restrict)
+  status           FoundationalActivityStatus        @default(LOCKED)
+  dueAt            DateTime?                         @map("due_at")
+  startedAt        DateTime?                         @map("started_at")
+  submittedAt      DateTime?                         @map("submitted_at")
+  completedAt      DateTime?                         @map("completed_at")
+  verifiedAt       DateTime?                         @map("verified_at")
+  verifiedByUserId String?                           @map("verified_by_user_id")
+  exemptedByUserId String?                           @map("exempted_by_user_id")
+  exemptReason     String?                           @map("exempt_reason")
+  cancelledReason  String?                           @map("cancelled_reason")
+  draftAnswers     Json?                             @map("draft_answers")
+  draftSavedAt     DateTime?                         @map("draft_saved_at")
+  attemptCount     Int                               @default(0) @map("attempt_count")
+  lastSubmissionId String?                           @map("last_submission_id")
+  score            Float?
+  maxScore         Float?                            @map("max_score")
+  submissions      FoundationalActivitySubmission[]
+  statusEvents     FoundationalActivityStatusEvent[]
+  updatedAt        DateTime                          @updatedAt @map("updated_at")
+  createdAt        DateTime                          @default(now()) @map("created_at")
+
+  @@unique([enrolmentId, activityId])
+  @@index([enrolmentId, status])
+  @@index([status, dueAt])
+  @@map("foundational_enrolment_activities")
+}
+
+model FoundationalActivityStatusEvent {
+  id                  String                         @id @default(cuid())
+  enrolmentId         String                         @map("enrolment_id")
+  enrolment           FoundationalEnrolment          @relation(fields: [enrolmentId], references: [id], onDelete: Cascade)
+  enrolmentActivityId String?                        @map("enrolment_activity_id")
+  enrolmentActivity   FoundationalEnrolmentActivity? @relation(fields: [enrolmentActivityId], references: [id], onDelete: Cascade)
+  fromStatus          String                         @map("from_status")
+  toStatus            String                         @map("to_status")
+  actorUserId         String?                        @map("actor_user_id")
+  actorRole           String?                        @map("actor_role")
+  reason              String?
+  metadata            Json?
+  createdAt           DateTime                       @default(now()) @map("created_at")
+
+  @@index([enrolmentId, createdAt])
+  @@index([enrolmentActivityId, createdAt])
+  @@map("foundational_activity_status_events")
+}
+
+model FoundationalActivitySubmission {
+  id                  String                        @id @default(cuid())
+  enrolmentId         String                        @map("enrolment_id")
+  enrolment           FoundationalEnrolment         @relation(fields: [enrolmentId], references: [id], onDelete: Cascade)
+  enrolmentActivityId String                        @map("enrolment_activity_id")
+  enrolmentActivity   FoundationalEnrolmentActivity @relation(fields: [enrolmentActivityId], references: [id], onDelete: Cascade)
+  attemptNumber       Int                           @map("attempt_number")
+  status              FoundationalSubmissionStatus  @default(SUBMITTED)
+  answers             Json?
+  evidenceUrls        String[]                      @default([]) @map("evidence_urls")
+  attachmentsMeta     Json?                         @map("attachments_meta")
+  textResponse        String?                       @map("text_response")
+  externalReference   String?                       @map("external_reference")
+  submittedByUserId   String?                       @map("submitted_by_user_id")
+  submittedAt         DateTime                      @default(now()) @map("submitted_at")
+  reviewedByUserId    String?                       @map("reviewed_by_user_id")
+  reviewedAt          DateTime?                     @map("reviewed_at")
+  reviewerNotes       String?                       @map("reviewer_notes")
+  score               Float?
+  metadata            Json?
+  createdAt           DateTime                      @default(now()) @map("created_at")
+
+  @@unique([enrolmentActivityId, attemptNumber])
+  @@index([enrolmentId, status])
+  @@index([status, submittedAt])
+  @@map("foundational_activity_submissions")
+}
+
+model FoundationalActivityVerification {
+  id                  String                           @id @default(cuid())
+  enrolmentId         String                           @map("enrolment_id")
+  enrolment           FoundationalEnrolment            @relation(fields: [enrolmentId], references: [id], onDelete: Cascade)
+  enrolmentActivityId String                           @map("enrolment_activity_id")
+  submissionId        String?                          @map("submission_id")
+  verificationMethod  FoundationalVerificationMethod   @map("verification_method")
+  decision            FoundationalVerificationDecision @map("decision")
+  verifierUserId      String?                          @map("verifier_user_id")
+  verifierRole        String?                          @map("verifier_role")
+  notes               String?
+  evidenceUrls        String[]                         @default([]) @map("evidence_urls")
+  externalReference   String?                          @map("external_reference")
+  metadata            Json?
+  createdAt           DateTime                         @default(now()) @map("created_at")
+
+  @@index([enrolmentActivityId, createdAt])
+  @@index([enrolmentId])
+  @@map("foundational_activity_verifications")
+}
+
+model FoundationalExternalEvent {
+  id                  String                @id @default(cuid())
+  enrolmentId         String                @map("enrolment_id")
+  enrolment           FoundationalEnrolment @relation(fields: [enrolmentId], references: [id], onDelete: Cascade)
+  enrolmentActivityId String?               @map("enrolment_activity_id")
+  eventType           String                @map("event_type")
+  provider            String?
+  providerEventId     String?               @map("provider_event_id")
+  launchRef           String?               @unique @map("launch_ref")
+  externalActivityRef String?               @map("external_activity_ref")
+  payload             Json?
+  verified            Boolean               @default(false)
+  createdAt           DateTime              @default(now()) @map("created_at")
+
+  @@unique([provider, providerEventId])
+  @@index([enrolmentId, eventType])
+  @@index([launchRef])
+  @@map("foundational_external_events")
+}
+
+// ─── ASSESSMENT, PROGRESSION & REVIEW ───────────────────────────────────────
+
+model FoundationalAssessmentResult {
+  id             String                @id @default(cuid())
+  enrolmentId    String                @map("enrolment_id")
+  enrolment      FoundationalEnrolment @relation(fields: [enrolmentId], references: [id], onDelete: Cascade)
+  activityId     String                @map("activity_id")
+  submissionId   String?               @map("submission_id")
+  totalScore     Float?                @map("total_score")
+  maxScore       Float?                @map("max_score")
+  categoriesJson Json?                 @map("categories_json")
+  resultCategory String?               @map("result_category")
+  computedAt     DateTime              @default(now()) @map("computed_at")
+
+  @@index([enrolmentId, activityId])
+  @@map("foundational_assessment_results")
+}
+
+model FoundationalProgressionResult {
+  id                       String                             @id @default(cuid())
+  enrolmentId              String                             @map("enrolment_id")
+  enrolment                FoundationalEnrolment              @relation(fields: [enrolmentId], references: [id], onDelete: Cascade)
+  ruleId                   String?                            @map("rule_id")
+  rule                     FoundationalProgressionRule?       @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  outcomeType              FoundationalProgressionOutcomeType @map("outcome_type")
+  targetAccessPlanId       String?                            @map("target_access_plan_id")
+  targetMembershipPlanId   String?                            @map("target_membership_plan_id")
+  targetMembershipPlanTier PlanTier?                          @map("target_membership_plan_tier")
+  message                  String?
+  isPrimary                Boolean                            @default(false) @map("is_primary")
+  priority                 Int                                @default(0)
+  status                   FoundationalProgressionStatus      @default(GENERATED)
+  requiresApproval         Boolean                            @default(false) @map("requires_approval")
+  approvedByUserId         String?                            @map("approved_by_user_id")
+  approvedAt               DateTime?                          @map("approved_at")
+  conversionReference      String?                            @map("conversion_reference")
+  metadata                 Json?
+  createdAt                DateTime                           @default(now()) @map("created_at")
+  updatedAt                DateTime                           @updatedAt @map("updated_at")
+
+  @@index([enrolmentId, status])
+  @@map("foundational_progression_results")
+}
+
+model FoundationalReview {
+  id               String                   @id @default(cuid())
+  enrolmentId      String                   @map("enrolment_id")
+  enrolment        FoundationalEnrolment    @relation(fields: [enrolmentId], references: [id], onDelete: Cascade)
+  reviewType       String                   @map("review_type")
+  status           FoundationalReviewStatus @default(PENDING)
+  reviewerUserId   String?                  @map("reviewer_user_id")
+  notes            String?
+  requestedChanges String?                  @map("requested_changes")
+  decidedAt        DateTime?                @map("decided_at")
+  createdAt        DateTime                 @default(now()) @map("created_at")
+  updatedAt        DateTime                 @updatedAt @map("updated_at")
+
+  @@index([enrolmentId, reviewType])
+  @@map("foundational_reviews")
+}
+
+model FoundationalStaffAssignment {
+  id                String                @id @default(cuid())
+  enrolmentId       String                @map("enrolment_id")
+  enrolment         FoundationalEnrolment @relation(fields: [enrolmentId], references: [id], onDelete: Cascade)
+  staffUserId       String                @map("staff_user_id")
+  staffRole         String                @map("staff_role")
+  canView           Boolean               @default(true) @map("can_view")
+  canVerify         Boolean               @default(false) @map("can_verify")
+  canUploadEvidence Boolean               @default(false) @map("can_upload_evidence")
+  canAddNotes       Boolean               @default(true) @map("can_add_notes")
+  assignedByUserId  String?               @map("assigned_by_user_id")
+  assignedAt        DateTime              @default(now()) @map("assigned_at")
+
+  @@unique([enrolmentId, staffUserId])
+  @@index([staffUserId])
+  @@map("foundational_staff_assignments")
+}
+
+// ─── STANDARD TASK ENGINE TARGETING (ADDITIVE) ──────────────────────────────
+
+model TaskAssignmentTarget {
+  id                 String                   @id @default(cuid())
+  taskId             String                   @map("task_id")
+  task               TaskDefinition           @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  kind               TaskAssignmentTargetKind
+  targetKey          String                   @map("target_key")
+  membershipPlanId   String?                  @map("membership_plan_id")
+  membershipPlan     MembershipPlan?          @relation(fields: [membershipPlanId], references: [id], onDelete: Restrict)
+  membershipPlanTier PlanTier?                @map("membership_plan_tier")
+  accessPlanId       String?                  @map("access_plan_id")
+  accessPlan         AccessPlan?              @relation(fields: [accessPlanId], references: [id], onDelete: Restrict)
+  createdAt          DateTime                 @default(now()) @map("created_at")
+
+  @@unique([taskId, targetKey])
+  @@index([taskId])
+  @@index([membershipPlanId])
+  @@index([accessPlanId])
+  @@map("task_assignment_targets")
+}
+
+// ─── BUSINESS NOMINATION & CLAIMING WORKFLOW ────────────────────────────────
+
+enum BusinessNominationStatus {
+  AWAITING_OWNER_VERIFICATION
+  VERIFIED_CLAIMED
+  REJECTED
+  EXPIRED
+  CANCELLED
+}
+
+enum BusinessNominationVerificationMethod {
+  INVITE_EMAIL_MATCH
+  GOOGLE_BUSINESS_CLAIM
+  OWNER_SELF_ATTESTATION
+  ADMIN_VERIFIED
+}
+
+model BusinessNomination {
+  id                     String                                @id @default(cuid())
+  claimToken             String                                @unique @map("claim_token")
+  status                 BusinessNominationStatus              @default(AWAITING_OWNER_VERIFICATION)
+
+  // Nominated business details (Google Places or manually entered)
+  businessName           String                                @map("business_name")
+  googlePlaceId          String?                               @map("google_place_id")
+  address                String?
+  postcode               String?
+  phone                  String?
+  website                String?
+  category               String?
+  contactName            String?                               @map("contact_name")
+  contactEmail           String?                               @map("contact_email")
+  contactEmailPermitted  Boolean                               @default(false) @map("contact_email_permitted")
+  notes                  String?
+
+  // Nominator attribution
+  nominatedByUserId      String                                @map("nominated_by_user_id")
+  nominatedByUser        User                                  @relation("BusinessNominationNominator", fields: [nominatedByUserId], references: [id], onDelete: Cascade)
+  nominatedByRole        Role                                  @map("nominated_by_role")
+  nominatedByName        String                                @map("nominated_by_name")
+  nominatedByEmail       String?                               @map("nominated_by_email")
+  sourceChannel          String                                @default("CHS") @map("source_channel")
+
+  // Owner invitation delivery
+  invitationSentAt       DateTime?                             @map("invitation_sent_at")
+  invitationSentCount    Int                                   @default(0) @map("invitation_sent_count")
+  expiresAt              DateTime                              @map("expires_at")
+
+  // Verification & claiming linkage
+  claimedByUserId        String?                               @map("claimed_by_user_id")
+  claimedByUser          User?                                 @relation("BusinessNominationClaimer", fields: [claimedByUserId], references: [id], onDelete: SetNull)
+  claimedBusinessId      String?                               @map("claimed_business_id")
+  claimedBusiness        BusinessProfile?                      @relation(fields: [claimedBusinessId], references: [id], onDelete: SetNull)
+  verificationMethod     BusinessNominationVerificationMethod? @map("verification_method")
+  verificationEvidence   Json?                                 @map("verification_evidence")
+  verifiedAt             DateTime?                             @map("verified_at")
+  rejectedReason         String?                               @map("rejected_reason")
+
+  createdAt              DateTime                              @default(now()) @map("created_at")
+  updatedAt              DateTime                              @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@index([googlePlaceId])
+  @@index([contactEmail])
+  @@index([nominatedByUserId])
+  @@index([claimedBusinessId])
+  @@map("business_nominations")
 }

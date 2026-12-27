@@ -11,11 +11,13 @@ import { TaskRewardProcessor } from './task-reward.processor';
 import { TaskCouponProcessor } from './task-coupon.processor';
 import { CouponModule } from '../coupon/coupon.module';
 import { ProgrammeModule } from '../programme/programme.module';
+import { ProgrammeAccessModule } from '../programme-access/programme-access.module';
 
 @Module({
   imports: [
     PrismaModule,
     ProgrammeModule,
+    ProgrammeAccessModule,
     WalletModule,
     QueueModule,
     CouponModule,

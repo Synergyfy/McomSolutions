@@ -243,6 +243,30 @@ export default function LoginPage() {
         return;
       }
 
+      // If the user came from a business nomination claim link, return them there first
+      // so they can verify and attach the nominated business before finishing onboarding.
+      if (
+        res?.user?.role === 'BUSINESS' &&
+        redirectParam &&
+        redirectParam.startsWith('/claim-business/')
+      ) {
+        navigate(redirectParam);
+        return;
+      }
+
+      // Account-first onboarding stages resume at the earliest incomplete step.
+      const onboardingStage = res?.user?.onboardingStage;
+      if (
+        res?.user?.role === 'BUSINESS' &&
+        !hasSsoIntent &&
+        onboardingStage &&
+        onboardingStage !== 'DASHBOARD'
+      ) {
+        if (onboardingStage === 'ROUTE_ACTIVE_SETUP') navigate('/onboarding/setup');
+        else navigate('/onboarding/route');
+        return;
+      }
+
       // Affiliate roles logging in directly (not via SSO) belong on the
       // 247GBS affiliate portal, not the business dashboard.
       if (await redirectAffiliateToPortal(res?.user?.role)) {
@@ -390,10 +414,27 @@ export default function LoginPage() {
         localStorage.setItem('business_user', JSON.stringify(user));
         setSharedAuthCookies(auth.accessToken, auth.refreshToken, user);
 
-        // If the user has not completed onboarding, take them directly to /getstarted/business
+        // Account-first onboarding stages resume at the earliest incomplete step.
+        const googleStage = user?.onboardingStage;
+        if (
+          user?.role === 'BUSINESS' &&
+          !hasSsoIntent &&
+          googleStage &&
+          googleStage !== 'DASHBOARD'
+        ) {
+          if (googleStage === 'ROUTE_ACTIVE_SETUP') navigate('/onboarding/setup');
+          else navigate('/onboarding/route');
+          return;
+        }
+
+        // Legacy accounts without an onboardingStage still use /getstarted/business.
         const googleBizId = user?.businessId || user?.businessProfile?.id;
         const googleIsOnboarded = user?.isOnboarded ?? !!googleBizId;
-        if (user?.role === 'BUSINESS' && (!googleIsOnboarded || !googleBizId)) {
+        if (
+          user?.role === 'BUSINESS' &&
+          !googleStage &&
+          (!googleIsOnboarded || !googleBizId)
+        ) {
           const searchStr = buildOnboardingSearch();
           navigate(`/getstarted/business${searchStr}`);
           return;
@@ -471,9 +512,25 @@ export default function LoginPage() {
         navigate('/admin');
         return;
       }
+      const continueStage = currentUser?.onboardingStage;
+      if (
+        currentUser?.role === 'BUSINESS' &&
+        !clientId &&
+        continueStage &&
+        continueStage !== 'DASHBOARD'
+      ) {
+        if (continueStage === 'ROUTE_ACTIVE_SETUP') navigate('/onboarding/setup');
+        else navigate('/onboarding/route');
+        return;
+      }
       const currentBizId = currentUser?.businessId || (currentUser as any)?.businessProfile?.id;
       const currentIsOnboarded = currentUser?.isOnboarded ?? !!currentBizId;
-      if (currentUser?.role === 'BUSINESS' && (!currentIsOnboarded || !currentBizId) && !clientId) {
+      if (
+        currentUser?.role === 'BUSINESS' &&
+        !continueStage &&
+        (!currentIsOnboarded || !currentBizId) &&
+        !clientId
+      ) {
         const searchStr = buildOnboardingSearch();
         navigate(`/getstarted/business${searchStr}`);
         return;

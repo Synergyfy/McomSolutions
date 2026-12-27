@@ -1,5 +1,10 @@
 import { apiClient, setSharedAuthCookies, clearSharedAuthCookies } from '../api';
-import { clearStoredReferralCode, withReferralCode } from '../../lib/referral';
+import {
+  clearStoredAffiliateInvite,
+  clearStoredReferralCode,
+  withAffiliateInvite,
+  withReferralCode,
+} from '../../lib/referral';
 import type { LoginCredentials, RegisterData, ResetPasswordData, SettingsUpdateData } from './hooks';
 
 export const authApi = {
@@ -39,6 +44,21 @@ export const authApi = {
     return res.data;
   },
 
+  registerAccount: async (data: Record<string, unknown>) => {
+    const res = await apiClient.post(
+      '/auth/register/account',
+      withAffiliateInvite(withReferralCode(data)),
+    );
+    if (res.data?.accessToken) {
+      localStorage.setItem('auth_token', res.data.accessToken);
+      localStorage.setItem('business_user', JSON.stringify(res.data.user));
+      setSharedAuthCookies(res.data.accessToken, res.data.refreshToken ?? null, res.data.user);
+      clearStoredReferralCode();
+      clearStoredAffiliateInvite();
+    }
+    return res.data;
+  },
+
   getCurrentUser: async () => {
     const res = await apiClient.get('/auth/me');
     return res.data;
@@ -46,7 +66,7 @@ export const authApi = {
 
   checkEmail: async (email: string) => {
     const res = await apiClient.get('/auth/check-email', { params: { email } });
-    return res.data as { exists: boolean };
+    return res.data as { exists: boolean; deleted: boolean };
   },
 
   getSsoToken: async (targetClientId?: string) => {
@@ -94,7 +114,11 @@ export const authApi = {
     return res.data;
   },
 
-  logout: () => {
+  logout: async () => {
+    const token = localStorage.getItem('auth_token');
+    // Clear local state immediately so the UI is signed out even if the
+    // network request fails — but still await the revocation request so
+    // callers can keep the page alive until it completes.
     localStorage.removeItem('auth_token');
     localStorage.removeItem('business_user');
     localStorage.removeItem('admin_user');
@@ -105,6 +129,26 @@ export const authApi = {
     localStorage.removeItem('pendingPlatformPurchase');
     localStorage.removeItem('onboardingPaymentSuccess');
     localStorage.removeItem('firstDashboardLogin');
+    try {
+      // Never carry a previous account's preselected onboarding route into a
+      // new signup in the same tab/browser session.
+      sessionStorage.removeItem('mcom_onboarding_intent');
+      sessionStorage.removeItem('mcom_pending_claim_token');
+      sessionStorage.removeItem('mcom_google_verify_pending');
+    } catch {
+      // storage unavailable
+    }
     clearSharedAuthCookies();
+    if (token) {
+      try {
+        await apiClient.post(
+          '/auth/logout',
+          {},
+          { headers: { Authorization: `Bearer ${token}` } },
+        );
+      } catch {
+        // ignore network failures — local state is still cleared above
+      }
+    }
   },
 };

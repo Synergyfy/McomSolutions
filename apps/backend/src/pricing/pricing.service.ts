@@ -12,7 +12,8 @@ import { BusinessAcquisitionService } from '../affiliate/business-acquisition.se
 import { ReferralCommissionService } from '../referrals/referral-commission.service';
 import { MembershipSyncService } from '../membership-sync/membership-sync.service';
 import type { MembershipAppGrant } from '../membership-sync/membership-sync.service';
-import { ReferralCommissionSourceType } from '@prisma/client';
+import { FoundationalProgressionService } from '../foundational-programme/services/foundational-progression.service';
+import { FoundationalProgressionOutcomeType, ReferralCommissionSourceType } from '@prisma/client';
 import { RedisService } from '../redis/redis.service';
 import {
   PUBLIC_PLANS_CACHE_KEY,
@@ -111,6 +112,8 @@ export class PricingService {
     private readonly membershipSync?: MembershipSyncService,
     @Optional()
     private readonly redis?: RedisService,
+    @Optional()
+    private readonly foundationalProgression?: FoundationalProgressionService,
   ) {}
 
   private tierMultiplier(tier: string): number {
@@ -662,6 +665,21 @@ export class PricingService {
       providerPaymentId: opts.providerPaymentId ?? null,
     });
 
+    void this.foundationalProgression
+      ?.markConvertedForBusiness(businessId, {
+        outcomeType: FoundationalProgressionOutcomeType.MEMBERSHIP,
+        membershipPlanId: plan.id,
+        membershipTier: canonicalTier,
+        reference: opts.providerPaymentId ?? membershipBillingId ?? undefined,
+      })
+      .catch((err: unknown) =>
+        this.logger.warn(
+          `Foundational progression conversion tracking failed for ${businessId}: ${
+            err instanceof Error ? err.message : err
+          }`,
+        ),
+      );
+
     if (
       membershipBillingId &&
       opts.provider !== 'manual' &&
@@ -1097,6 +1115,21 @@ export class PricingService {
       provider: opts.provider ?? null,
       providerPaymentId: opts.providerPaymentId ?? null,
     });
+
+    void this.foundationalProgression
+      ?.markConvertedForBusiness(business.id, {
+        outcomeType: FoundationalProgressionOutcomeType.MEMBERSHIP,
+        membershipPlanId: plan.id,
+        membershipTier: canonicalTier,
+        reference: opts.providerPaymentId ?? result.billingId ?? undefined,
+      })
+      .catch((err: unknown) =>
+        this.logger.warn(
+          `Foundational progression conversion tracking failed for ${business.id}: ${
+            err instanceof Error ? err.message : err
+          }`,
+        ),
+      );
 
     if (
       opts.provider !== 'manual' &&

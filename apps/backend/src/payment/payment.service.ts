@@ -31,6 +31,7 @@ import { ExternalPlan } from '../service-connectors/connectors/connector.interfa
 import { RecurringService } from '../recurring/recurring.service';
 import { WalletService } from '../wallet/wallet.service';
 import { BusinessAcquisitionService } from '../affiliate/business-acquisition.service';
+import { FoundationalEnrolmentService } from '../foundational-programme/services/foundational-enrolment.service';
 
 /** Authenticated caller attempting a payment operation. */
 export interface PaymentCaller {
@@ -154,6 +155,7 @@ export class PaymentService {
     @Optional() private redis?: RedisService,
     @Optional() private businessAcquisition?: BusinessAcquisitionService,
     @Optional() private readonly platformSales?: PlatformSalesService,
+    @Optional() private readonly foundationalEnrolments?: FoundationalEnrolmentService,
   ) {
     const stripeKey = this.config.get<string>('STRIPE_SECRET_KEY');
     if (stripeKey) {
@@ -2582,6 +2584,29 @@ export class PaymentService {
     businessId: string;
     payload: Record<string, unknown>;
   }): Promise<void> {
+    if (row.kind === 'foundational') {
+      if (!this.foundationalEnrolments) {
+        throw new ServiceUnavailableException('Foundational payment handler is unavailable.');
+      }
+      const { enrolmentId, amountPaid, userId } = row.payload as {
+        enrolmentId?: string;
+        amountPaid?: number;
+        userId?: string;
+      };
+      if (!enrolmentId) {
+        throw new BadRequestException('Foundational outbox row is missing enrolmentId');
+      }
+      await this.foundationalEnrolments.activateEnrolment(String(enrolmentId), {
+        provider: 'paypal',
+        providerPaymentId: row.providerPaymentId,
+        paymentStatus: 'PAID',
+        amountPaid: Number(amountPaid ?? 0),
+        actor: { userId: userId ? String(userId) : null, role: 'SYSTEM' },
+        createBillingTransaction: true,
+      });
+      return;
+    }
+
     if (row.kind === 'access') {
       const {
         accessPlanId,
@@ -2963,6 +2988,51 @@ export class PaymentService {
     const businessId = meta.businessId;
     if (!businessId) {
       throw new BadRequestException('Payment intent is missing business metadata.');
+    }
+
+    if (meta.kind === 'foundational') {
+      if (!this.foundationalEnrolments) {
+        throw new ServiceUnavailableException('Foundational payment handler is unavailable.');
+      }
+      const enrolmentId = meta.enrolmentId;
+      if (!enrolmentId) {
+        throw new BadRequestException('Payment intent is missing enrolment metadata.');
+      }
+      const enrolment = await this.prisma.foundationalEnrolment.findUnique({
+        where: { id: enrolmentId },
+        select: {
+          id: true,
+          businessId: true,
+          price: true,
+          currency: true,
+          paymentStatus: true,
+          status: true,
+        },
+      });
+      if (!enrolment) {
+        throw new NotFoundException('Foundational enrolment not found.');
+      }
+      if (enrolment.businessId !== businessId) {
+        throw new ForbiddenException('Payment intent business does not own this enrolment.');
+      }
+      const currencyMatches =
+        intent.currency?.toLowerCase() === (enrolment.currency || 'GBP').toLowerCase();
+      const amountMatches = intent.amount === Math.round(enrolment.price * 100);
+      if (!currencyMatches || !amountMatches) {
+        this.logger.warn(
+          `Stripe foundational webhook mismatch: intent ${intent.id} is ${intent.amount} ${intent.currency}, expected ${Math.round(enrolment.price * 100)} ${enrolment.currency}`,
+        );
+        throw new BadRequestException('Paid amount does not match the programme price.');
+      }
+      await this.foundationalEnrolments.activateEnrolment(enrolment.id, {
+        provider: 'stripe',
+        providerPaymentId: intent.id,
+        paymentStatus: 'PAID',
+        amountPaid: intent.amount / 100,
+        actor: { userId: meta.userId ?? null, role: 'SYSTEM' },
+        createBillingTransaction: true,
+      });
+      return;
     }
 
     if (meta.kind === 'access') {

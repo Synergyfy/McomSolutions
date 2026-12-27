@@ -12,9 +12,10 @@ import { AuthModule } from '../auth/auth.module';
 import { RecurringModule } from '../recurring/recurring.module';
 import { WalletModule } from '../wallet/wallet.module';
 import { BusinessAcquisitionModule } from '../affiliate/business-acquisition.module';
+import { FoundationalProgrammeModule } from '../foundational-programme/foundational-programme.module';
 
 @Module({
-  imports: [LedgerModule, PricingModule, CouponModule, AccessModule, WalletModule, PrismaModule, ServiceConnectorsModule, WebhookDispatcherModule, AuthModule, RecurringModule, BusinessAcquisitionModule],
+  imports: [LedgerModule, PricingModule, CouponModule, AccessModule, WalletModule, PrismaModule, ServiceConnectorsModule, WebhookDispatcherModule, AuthModule, RecurringModule, BusinessAcquisitionModule, FoundationalProgrammeModule],
   controllers: [PaymentController],
   providers: [PaymentService],
   exports: [PaymentService],

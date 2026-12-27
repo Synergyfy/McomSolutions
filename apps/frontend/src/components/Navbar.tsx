@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { Menu, X, ChevronDown, LayoutGrid, LogOut, Ticket, AppWindow } from 'lucide-react';
+import { Menu, X, ChevronDown, LayoutGrid, LogOut, Ticket, AppWindow, GraduationCap, Tag } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { getAuthUserDisplay, readStoredAuthUser, type StoredAuthUser } from '../lib/authUser';
 import { useLogout } from '../services/auth/hooks';
@@ -42,6 +42,20 @@ export default function Navbar() {
       to: '/access-passes',
       icon: Ticket,
       iconClass: 'bg-orange-100 text-orange-600',
+    },
+    {
+      label: 'Foundational Access',
+      description: 'Structured 30/60/90-day programme',
+      to: '/foundational-access',
+      icon: GraduationCap,
+      iconClass: 'bg-amber-100 text-amber-700',
+    },
+    {
+      label: 'Compare plans',
+      description: 'Pricing for every route',
+      to: '/pricing',
+      icon: Tag,
+      iconClass: 'bg-sky-100 text-sky-600',
     },
   ];
 

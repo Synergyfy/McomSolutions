@@ -57,6 +57,7 @@ export default function BusinessCategorySelectors({
         <p className="text-xs text-gray-500 -mt-1">Choose the broad industry your business belongs to</p>
         <select
           id="business-sector"
+          aria-label="Sector"
           value={sectorId}
           onChange={(event) => onSectorChange(event.target.value)}
           disabled={sectorsLoading || sectorsError || sectors.length === 0}
@@ -74,6 +75,7 @@ export default function BusinessCategorySelectors({
         <p className="text-xs text-gray-500 -mt-1">Narrow down to the specific group within your sector</p>
         <select
           id="business-primary-category"
+          aria-label="Primary Category"
           value={categoryId}
           onChange={(event) => onCategoryChange(event.target.value)}
           disabled={!sectorId || categoriesLoading || categoriesError || categories.length === 0}
@@ -91,6 +93,7 @@ export default function BusinessCategorySelectors({
         <p className="text-xs text-gray-500 -mt-1">Pick the exact type that matches your operations (optional)</p>
         <select
           id="business-subcategory"
+          aria-label="Business Type"
           value={subcategoryId}
           onChange={(event) => onSubcategoryChange(event.target.value)}
           disabled={!categoryId || subcategoriesLoading || subcategoriesError || subcategories.length === 0}

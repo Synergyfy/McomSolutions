@@ -43,15 +43,37 @@ import {
   useAssignTask,
   useTaskAssignments,
   useUpdateTaskAssignmentStatus,
+  useTaskBreakdown,
   useAdminPlans,
   useAdminAccessPlans,
 } from '../../services/admin/hooks';
+
+type TaskTargetForm = {
+  kind: 'TRIAL' | 'MEMBERSHIP_PLAN' | 'ACCESS_PLAN';
+  membershipPlanId?: string;
+  membershipPlanTier?: 'Standard' | 'Pro' | 'ProPlus';
+  accessPlanId?: string;
+};
+
+const TIER_LABELS: Record<'Standard' | 'Pro' | 'ProPlus', string> = {
+  Standard: 'Standard',
+  Pro: 'Pro',
+  ProPlus: 'Pro+',
+};
+
+const uiTierToApiTier = (tier: string): 'Standard' | 'Pro' | 'ProPlus' => {
+  if (tier === 'Pro') return 'Pro';
+  if (tier === 'Pro+' || tier === 'ProPlus') return 'ProPlus';
+  return 'Standard';
+};
 
 interface TaskFormData {
   title: string;
   description: string;
   targetAudience: 'BUSINESS' | 'CUSTOMER' | 'BOTH';
   accessScope: 'ALL' | 'PAID' | 'TRIAL';
+  targetMode: 'LEGACY' | 'TARGETS';
+  targets: TaskTargetForm[];
   submissionType: 'AUTO' | 'EXTERNAL_LINK' | 'TEXT_INPUT' | 'DIGIT_INPUT' | 'IMAGE_UPLOAD';
   taskSource: 'INTERNAL' | 'EXTERNAL';
   actionUrl: string;
@@ -77,6 +99,8 @@ const DEFAULT_FORM: TaskFormData = {
   description: '',
   targetAudience: 'BUSINESS',
   accessScope: 'ALL',
+  targetMode: 'LEGACY',
+  targets: [],
   submissionType: 'AUTO',
   taskSource: 'INTERNAL',
   actionUrl: '',
@@ -111,6 +135,7 @@ export default function TaskEngineSection() {
   const [assigningTaskId, setAssigningTaskId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [audienceFilter, setAudienceFilter] = useState<'ALL' | 'BUSINESS' | 'CUSTOMER'>('ALL');
+  const [targetGroupFilter, setTargetGroupFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [progressSearch, setProgressSearch] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
@@ -141,6 +166,7 @@ export default function TaskEngineSection() {
     search: progressSearch,
     status: statusFilter === 'ALL' ? undefined : statusFilter,
   });
+  const { data: breakdownRes } = useTaskBreakdown(selectedTaskForProgress?.id);
 
   const updateAssignment = useUpdateTaskAssignmentStatus();
 
@@ -205,6 +231,95 @@ export default function TaskEngineSection() {
       : formData.accessScope === 'TRIAL'
         ? 'Only trial users will see this task — paid members are excluded. Trials are set in Dashboard Access settings.'
         : 'Trial users are determined by the Dashboard Access settings. Paid users have an active membership.';
+
+  // ─── Assignment target helpers ────────────────────────
+  const hasTrialTarget = formData.targets.some((target) => target.kind === 'TRIAL');
+  const isPlanAllSelected = (planId: string) =>
+    formData.targets.some(
+      (target) =>
+        target.kind === 'MEMBERSHIP_PLAN' &&
+        target.membershipPlanId === planId &&
+        !target.membershipPlanTier,
+    );
+  const isPlanTierSelected = (planId: string, tier: TaskTargetForm['membershipPlanTier']) =>
+    formData.targets.some(
+      (target) =>
+        target.kind === 'MEMBERSHIP_PLAN' &&
+        target.membershipPlanId === planId &&
+        target.membershipPlanTier === tier,
+    );
+  const isAccessPlanSelected = (accessPlanId: string) =>
+    formData.targets.some(
+      (target) => target.kind === 'ACCESS_PLAN' && target.accessPlanId === accessPlanId,
+    );
+  const toggleTrialTarget = () => {
+    setFormData((prev) => ({
+      ...prev,
+      targets: prev.targets.some((target) => target.kind === 'TRIAL')
+        ? prev.targets.filter((target) => target.kind !== 'TRIAL')
+        : [...prev.targets, { kind: 'TRIAL' as const }],
+    }));
+  };
+  const togglePlanAllTarget = (planId: string) => {
+    setFormData((prev) => {
+      const exists = prev.targets.some(
+        (target) =>
+          target.kind === 'MEMBERSHIP_PLAN' &&
+          target.membershipPlanId === planId &&
+          !target.membershipPlanTier,
+      );
+      const withoutPlan = prev.targets.filter(
+        (target) =>
+          !(target.kind === 'MEMBERSHIP_PLAN' && target.membershipPlanId === planId),
+      );
+      return {
+        ...prev,
+        targets: exists ? withoutPlan : [...withoutPlan, { kind: 'MEMBERSHIP_PLAN', membershipPlanId: planId }],
+      };
+    });
+  };
+  const togglePlanTierTarget = (planId: string, tier: 'Standard' | 'Pro' | 'ProPlus') => {
+    setFormData((prev) => {
+      const exists = prev.targets.some(
+        (target) =>
+          target.kind === 'MEMBERSHIP_PLAN' &&
+          target.membershipPlanId === planId &&
+          target.membershipPlanTier === tier,
+      );
+      const withoutTier = prev.targets.filter(
+        (target) =>
+          !(
+            target.kind === 'MEMBERSHIP_PLAN' &&
+            target.membershipPlanId === planId &&
+            target.membershipPlanTier === tier
+          ),
+      );
+      return {
+        ...prev,
+        targets: exists
+          ? withoutTier
+          : [
+              ...withoutTier,
+              { kind: 'MEMBERSHIP_PLAN', membershipPlanId: planId, membershipPlanTier: tier },
+            ],
+      };
+    });
+  };
+  const toggleAccessPlanTarget = (accessPlanId: string) => {
+    setFormData((prev) => {
+      const exists = prev.targets.some(
+        (target) => target.kind === 'ACCESS_PLAN' && target.accessPlanId === accessPlanId,
+      );
+      return {
+        ...prev,
+        targets: exists
+          ? prev.targets.filter(
+              (target) => !(target.kind === 'ACCESS_PLAN' && target.accessPlanId === accessPlanId),
+            )
+          : [...prev.targets, { kind: 'ACCESS_PLAN' as const, accessPlanId }],
+      };
+    });
+  };
   const taskTypeOptions = [
     ...(autoAvailable
       ? [
@@ -277,8 +392,53 @@ export default function TaskEngineSection() {
       (t.externalClientId || '').toLowerCase().includes(q) ||
       t.description.toLowerCase().includes(q);
     const matchesAudience = audienceFilter === 'ALL' || t.targetAudience === audienceFilter;
-    return matchesSearch && matchesAudience;
+    let matchesTarget = true;
+    if (targetGroupFilter !== 'ALL') {
+      const targets = Array.isArray(t.targets) ? t.targets : [];
+      if (targetGroupFilter === 'TRIAL') {
+        matchesTarget =
+          targets.some((x: any) => x.kind === 'TRIAL') ||
+          (targets.length === 0 && t.accessScope === 'TRIAL');
+      } else if (targetGroupFilter === 'LEGACY_PAID') {
+        matchesTarget = targets.length === 0 && t.accessScope === 'PAID';
+      } else if (targetGroupFilter.startsWith('MEMBERSHIP:')) {
+        const planId = targetGroupFilter.slice('MEMBERSHIP:'.length);
+        matchesTarget = targets.some(
+          (x: any) => x.kind === 'MEMBERSHIP_PLAN' && x.membershipPlanId === planId,
+        );
+      } else if (targetGroupFilter.startsWith('ACCESS:')) {
+        const planId = targetGroupFilter.slice('ACCESS:'.length);
+        matchesTarget = targets.some(
+          (x: any) => x.kind === 'ACCESS_PLAN' && x.accessPlanId === planId,
+        );
+      }
+    }
+    return matchesSearch && matchesAudience && matchesTarget;
   });
+
+  // Multi-target tasks have stats across every target group, so summing their
+  // totals into a single-group strip over-counts users outside the selected
+  // group. Only single-target tasks contribute to the aggregate; multi-target
+  // tasks are flagged and reported via the per-task breakdown panel.
+  const singleTargetFilteredTasks = filteredTasks.filter((t: any) => {
+    const targets = Array.isArray(t.targets) ? t.targets : [];
+    return targets.length <= 1;
+  });
+  const excludedMultiTargetCount = filteredTasks.length - singleTargetFilteredTasks.length;
+  const filteredGroupSummary = singleTargetFilteredTasks.reduce(
+    (acc: { assigned: number; completed: number; pending: number; expired: number }, t: any) => {
+      acc.assigned += Number(t.stats?.totalAssigned || 0);
+      acc.completed += Number(t.stats?.completed || 0);
+      acc.pending += Number(t.stats?.pending || 0);
+      acc.expired += Number(t.stats?.expired || 0);
+      return acc;
+    },
+    { assigned: 0, completed: 0, pending: 0, expired: 0 },
+  );
+  const filteredGroupRate =
+    filteredGroupSummary.assigned > 0
+      ? Math.round((filteredGroupSummary.completed / filteredGroupSummary.assigned) * 100)
+      : 0;
 
   const handleOpenCreateModal = () => {
     setEditingTaskId(null);
@@ -299,6 +459,15 @@ export default function TaskEngineSection() {
       description: task.description,
       targetAudience: task.targetAudience,
       accessScope: task.accessScope || 'ALL',
+      targetMode: Array.isArray(task.targets) && task.targets.length > 0 ? 'TARGETS' : 'LEGACY',
+      targets: Array.isArray(task.targets)
+        ? task.targets.map((target: any) => ({
+            kind: target.kind,
+            membershipPlanId: target.membershipPlanId ?? undefined,
+            membershipPlanTier: target.membershipPlanTier ?? undefined,
+            accessPlanId: target.accessPlanId ?? undefined,
+          }))
+        : [],
       submissionType: task.submissionType || 'AUTO',
       taskSource,
       actionUrl: task.actionUrl || '',
@@ -365,6 +534,33 @@ export default function TaskEngineSection() {
       }
     }
     if (formData.taskSource === 'EXTERNAL' && !formData.externalClientId) return;
+    if (formData.targetMode === 'TARGETS') {
+      if (formData.targets.length === 0) {
+        setFormError('Select at least one target group (Free Trial, membership plan, or access pass).');
+        return;
+      }
+      const hasTrial = formData.targets.some((target) => target.kind === 'TRIAL');
+      if (isCustomerAudience && hasTrial) {
+        setFormError('Customers never resolve as trial users — remove the Free Trial target.');
+        return;
+      }
+      if (
+        formData.targets.some(
+          (target) => target.kind === 'MEMBERSHIP_PLAN' && !target.membershipPlanId,
+        )
+      ) {
+        setFormError('Choose a membership plan for every membership target.');
+        return;
+      }
+      if (
+        formData.targets.some(
+          (target) => target.kind === 'ACCESS_PLAN' && !target.accessPlanId,
+        )
+      ) {
+        setFormError('Choose an access pass for every access pass target.');
+        return;
+      }
+    }
     if (formData.rewardCouponEnabled) {
       if (!Number.isFinite(formData.rewardCouponValue) || formData.rewardCouponValue <= 0) {
         setFormError('Enter a reward coupon discount greater than zero.');
@@ -398,6 +594,21 @@ export default function TaskEngineSection() {
       description: formData.description.trim(),
       targetAudience: formData.targetAudience,
       accessScope: formData.accessScope,
+      targets:
+        formData.targetMode === 'TARGETS'
+          ? formData.targets.map((target) => ({
+              kind: target.kind,
+              ...(target.kind === 'MEMBERSHIP_PLAN'
+                ? {
+                    membershipPlanId: target.membershipPlanId,
+                    ...(target.membershipPlanTier
+                      ? { membershipPlanTier: target.membershipPlanTier }
+                      : {}),
+                  }
+                : {}),
+              ...(target.kind === 'ACCESS_PLAN' ? { accessPlanId: target.accessPlanId } : {}),
+            }))
+          : [],
       submissionType: formData.taskSource === 'INTERNAL' ? formData.submissionType : 'AUTO',
       taskSource: formData.taskSource,
       deadlineDays: formData.deadlineDays,
@@ -588,6 +799,36 @@ export default function TaskEngineSection() {
               ))}
             </div>
 
+            {/* Target group filter */}
+            <select
+              aria-label="Filter by target group"
+              value={targetGroupFilter}
+              onChange={(e) => setTargetGroupFilter(e.target.value)}
+              className="px-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+            >
+              <option value="ALL">All Routes &amp; Plans</option>
+              <option value="TRIAL">Free Trial</option>
+              <option value="LEGACY_PAID">Legacy Paid Scope</option>
+              {membershipPlans.length > 0 && (
+                <optgroup label="Memberships">
+                  {membershipPlans.map((plan: any) => (
+                    <option key={plan.id} value={`MEMBERSHIP:${plan.id}`}>
+                      Membership: {plan.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {accessPlans.length > 0 && (
+                <optgroup label="Access Passes">
+                  {accessPlans.map((plan: any) => (
+                    <option key={plan.id} value={`ACCESS:${plan.id}`}>
+                      Access Pass: {plan.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+
             {/* Search */}
             <div className="relative">
               <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -612,6 +853,37 @@ export default function TaskEngineSection() {
             </button>
           </div>
         </div>
+
+        {/* Embedded summary strip for the selected target group */}
+        {targetGroupFilter !== 'ALL' && (
+          <div className="px-5 py-3 bg-fuchsia-50/50 border-b border-fuchsia-100 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 font-bold text-fuchsia-900">
+              <Target className="w-3.5 h-3.5 text-fuchsia-600" />
+              <span>
+                Showing {filteredTasks.length} {filteredTasks.length === 1 ? 'task' : 'tasks'} for this target group
+                {excludedMultiTargetCount > 0
+                  ? ` (${excludedMultiTargetCount} multi-target ${excludedMultiTargetCount === 1 ? 'task' : 'tasks'} excluded from totals — use that task's breakdown)`
+                  : ''}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-4 text-gray-700">
+              <span>Assigned: <strong className="text-gray-900">{filteredGroupSummary.assigned}</strong></span>
+              <span>Completed: <strong className="text-emerald-700">{filteredGroupSummary.completed}</strong></span>
+              <span>Pending: <strong className="text-amber-700">{filteredGroupSummary.pending}</strong></span>
+              <span>Expired: <strong className="text-red-600">{filteredGroupSummary.expired}</strong></span>
+              <span className="px-2 py-0.5 rounded-full bg-white border border-fuchsia-200 font-bold text-fuchsia-800">
+                {filteredGroupRate}% completion
+              </span>
+              <button
+                type="button"
+                onClick={() => setTargetGroupFilter('ALL')}
+                className="text-[11px] font-bold text-fuchsia-700 hover:underline"
+              >
+                Clear filter
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Task Cards / Table */}
         {loadingTasks ? (
@@ -668,25 +940,53 @@ export default function TaskEngineSection() {
                         {task.targetAudience}
                       </span>
 
-                      <span
-                        className={cn(
-                          'px-2.5 py-0.5 rounded-full text-xs font-bold border flex items-center gap-1',
-                          task.accessScope === 'PAID'
-                            ? 'bg-amber-50 text-amber-700 border-amber-200/60'
+                      {Array.isArray(task.targets) && task.targets.length > 0 ? (
+                        task.targets.map((target: any, index: number) => (
+                          <span
+                            key={`${task.id}-target-${target.targetKey || index}`}
+                            className="px-2.5 py-0.5 rounded-full text-xs font-bold border flex items-center gap-1 bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200/60"
+                          >
+                            <Target className="w-3 h-3" />
+                            {target.label ||
+                              (target.kind === 'TRIAL'
+                                ? 'Free Trial'
+                                : target.kind === 'ACCESS_PLAN'
+                                  ? target.accessPlanName || 'Access Pass'
+                                  : `${target.membershipPlanName || 'Membership'}${
+                                      target.membershipPlanTier
+                                        ? ` · ${
+                                            TIER_LABELS[
+                                              target.membershipPlanTier as
+                                                | 'Standard'
+                                                | 'Pro'
+                                                | 'ProPlus'
+                                            ] || target.membershipPlanTier
+                                          }`
+                                        : ''
+                                    }`)}
+                          </span>
+                        ))
+                      ) : (
+                        <span
+                          className={cn(
+                            'px-2.5 py-0.5 rounded-full text-xs font-bold border flex items-center gap-1',
+                            task.accessScope === 'PAID'
+                              ? 'bg-amber-50 text-amber-700 border-amber-200/60'
+                              : task.accessScope === 'TRIAL'
+                                ? 'bg-sky-50 text-sky-700 border-sky-200/60'
+                                : 'bg-slate-100 text-slate-700 border-slate-200/60',
+                          )}
+                        >
+                          {task.accessScope === 'PAID' && <Award className="w-3 h-3" />}
+                          {task.accessScope === 'TRIAL' && <Clock className="w-3 h-3" />}
+                          {(!task.accessScope || task.accessScope === 'ALL') && <Users className="w-3 h-3" />}
+                          {task.accessScope === 'PAID'
+                            ? 'Paid only'
                             : task.accessScope === 'TRIAL'
-                              ? 'bg-sky-50 text-sky-700 border-sky-200/60'
-                              : 'bg-slate-100 text-slate-700 border-slate-200/60',
-                        )}
-                      >
-                        {task.accessScope === 'PAID' && <Award className="w-3 h-3" />}
-                        {task.accessScope === 'TRIAL' && <Clock className="w-3 h-3" />}
-                        {(!task.accessScope || task.accessScope === 'ALL') && <Users className="w-3 h-3" />}
-                        {task.accessScope === 'PAID'
-                          ? 'Paid only'
-                          : task.accessScope === 'TRIAL'
-                            ? 'Trial only'
-                            : 'Paid & Trial'}
-                      </span>
+                              ? 'Trial only'
+                              : 'Paid & Trial'}
+                        </span>
+                      )}
 
                       {task.submissionType && task.submissionType !== 'AUTO' && (
                         <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200/60 flex items-center gap-1">
@@ -938,6 +1238,50 @@ export default function TaskEngineSection() {
               </button>
             </div>
           </div>
+
+          {/* Per-target / legacy completion breakdown */}
+          {breakdownRes?.data?.groups && breakdownRes.data.groups.length > 0 && (
+            <div className="px-5 py-4 border-b border-gray-100 bg-gray-50/40">
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                  Completion by {breakdownRes.data.hasTargets ? 'target group' : 'legacy scope'}
+                </p>
+                <span className="text-[11px] text-gray-400">
+                  {breakdownRes.data.totalAssigned} assigned
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {breakdownRes.data.groups.map((group: any) => (
+                  <div
+                    key={group.key}
+                    className="rounded-xl border border-gray-200 bg-white px-3 py-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-gray-800 truncate flex items-center gap-1">
+                        <Target className="w-3 h-3 text-fuchsia-600 shrink-0" />
+                        {group.label}
+                      </span>
+                      <span className="text-xs font-black text-gray-900">
+                        {group.completionRate}%
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 rounded-full bg-gray-100 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-emerald-500"
+                        style={{ width: `${Math.min(100, group.completionRate)}%` }}
+                      />
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-gray-500">
+                      <span>Assigned {group.assigned}</span>
+                      <span className="text-emerald-600">Done {group.completed}</span>
+                      <span className="text-amber-600">Pending {group.pending + group.inProgress}</span>
+                      <span className="text-red-500">Expired {group.expired}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Assignments List */}
           {loadingAssignments ? (
@@ -1264,12 +1608,14 @@ export default function TaskEngineSection() {
                       <button
                         key={scope.id}
                         type="button"
+                        disabled={formData.targetMode === 'TARGETS'}
                         onClick={() => setFormData({ ...formData, accessScope: scope.id as any })}
                         className={cn(
                           'p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all',
                           formData.accessScope === scope.id
                             ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
                             : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100',
+                          formData.targetMode === 'TARGETS' && 'opacity-50 cursor-not-allowed',
                         )}
                       >
                         <scope.icon className="w-3.5 h-3.5" />
@@ -1280,6 +1626,166 @@ export default function TaskEngineSection() {
                   <p className="text-[11px] text-gray-400 mt-1">
                     {accessScopeNote}
                   </p>
+                </div>
+
+                {/* Assignment Targets */}
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+                    Who gets this task?
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, targetMode: 'LEGACY' })}
+                      className={cn(
+                        'p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all',
+                        formData.targetMode === 'LEGACY'
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                          : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100',
+                      )}
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      Legacy scope
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFormData({
+                          ...formData,
+                          targetMode: 'TARGETS',
+                          accessScope: 'ALL',
+                        })
+                      }
+                      className={cn(
+                        'p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all',
+                        formData.targetMode === 'TARGETS'
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                          : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100',
+                      )}
+                    >
+                      <Target className="w-3.5 h-3.5" />
+                      Specific targets
+                    </button>
+                  </div>
+                  {formData.targetMode === 'LEGACY' ? (
+                    <p className="text-[11px] text-gray-400 mt-1">
+                      Existing behaviour: eligibility follows the Availability scope above.
+                    </p>
+                  ) : (
+                    <div className="mt-2 space-y-3 rounded-xl border border-gray-200 bg-gray-50/70 p-3">
+                      {!isCustomerAudience && (
+                        <label className="flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={hasTrialTarget}
+                            onChange={toggleTrialTarget}
+                            className="rounded border-gray-300"
+                          />
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="w-3.5 h-3.5 text-sky-600" /> Free Trial users
+                          </span>
+                        </label>
+                      )}
+
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5">
+                          Membership plans
+                        </p>
+                        <div className="space-y-2">
+                          {membershipPlans.map((plan: any) => {
+                            const allSelected = isPlanAllSelected(plan.id);
+                            const tiers: any[] = Array.isArray(plan.tiers) ? plan.tiers : [];
+                            return (
+                              <div
+                                key={plan.id}
+                                className="rounded-lg border border-gray-200 bg-white p-2"
+                              >
+                                <label className="flex items-center gap-2 text-xs font-semibold text-gray-800 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={allSelected}
+                                    onChange={() => togglePlanAllTarget(plan.id)}
+                                    className="rounded border-gray-300"
+                                  />
+                                  <span>
+                                    {plan.name}
+                                    <span className="ml-1 font-normal text-gray-400">
+                                      (all variants)
+                                    </span>
+                                  </span>
+                                </label>
+                                {!allSelected && tiers.length > 0 && (
+                                  <div className="mt-1.5 flex flex-wrap gap-1.5 pl-6">
+                                    {tiers.map((tierDetail: any) => {
+                                      const apiTier = uiTierToApiTier(tierDetail.tier);
+                                      const selected = isPlanTierSelected(plan.id, apiTier);
+                                      return (
+                                        <button
+                                          key={`${plan.id}-${apiTier}`}
+                                          type="button"
+                                          onClick={() => togglePlanTierTarget(plan.id, apiTier)}
+                                          className={cn(
+                                            'px-2 py-1 rounded-md border text-[11px] font-bold transition-all',
+                                            selected
+                                              ? 'bg-amber-500 text-white border-amber-500'
+                                              : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100',
+                                          )}
+                                        >
+                                          {TIER_LABELS[apiTier]}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                          {membershipPlans.length === 0 && (
+                            <p className="text-[11px] text-gray-400">
+                              No active membership plans available.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div>
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5">
+                          Access passes
+                        </p>
+                        <div className="space-y-1.5">
+                          {accessPlans.map((plan: any) => (
+                            <label
+                              key={plan.id}
+                              className="flex items-center gap-2 text-xs font-semibold text-gray-800 cursor-pointer rounded-lg border border-gray-200 bg-white p-2"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isAccessPlanSelected(plan.id)}
+                                onChange={() => toggleAccessPlanTarget(plan.id)}
+                                className="rounded border-gray-300"
+                              />
+                              <span>
+                                {plan.name}
+                                <span className="ml-1 font-normal text-gray-400">
+                                  · {plan.durationDays} days
+                                </span>
+                              </span>
+                            </label>
+                          ))}
+                          {accessPlans.length === 0 && (
+                            <p className="text-[11px] text-gray-400">
+                              No active access passes available.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <p className="text-[11px] text-gray-400">
+                        Specific targets replace the Availability scope. A user is eligible when
+                        any selected target matches their active trial, membership, or access pass.
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {/* Task Source */}

@@ -1,7 +1,7 @@
 import { Injectable, UnauthorizedException, BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { Prisma, SsoClient, MembershipTier, PlanTier, Role } from '@prisma/client';
+import { Prisma, SsoClient, MembershipTier, OnboardingRoute, PlanTier, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { invalidatePublicCatalogCache } from '../common/cache/public-catalog-cache';
@@ -136,6 +136,8 @@ export interface EntitlementBusinessProfile {
   verificationFeePaidAt?: Date | string | null;
   trialAccessDays?: number | null;
   trialAccessExpiresAt?: Date | string | null;
+  profileSetupCompletedAt?: Date | string | null;
+  selectedRoute?: string | null;
   createdAt?: Date | string | null;
   packages?: EntitlementPackage[];
   phone?: string | null;
@@ -316,6 +318,20 @@ export class SsoService {
    *  - Membership tier / packages / access passes are checked only for the
    *    business grant, never through the normal entitlement pipeline.
    */
+  private async assertUserProfileReady(userId: string): Promise<void> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        role: true,
+        businessProfile: { select: { id: true, profileSetupCompletedAt: true } },
+      },
+    });
+    if (!user) {
+      throw new UnauthorizedException('User not found');
+    }
+    this.assertProfileReady(user);
+  }
+
   async assertWhitelabelAccess(
     userId: string,
     client: { clientId: string; allowWhitelabel?: boolean | null; supportedRoles?: string[] | null },
@@ -324,11 +340,15 @@ export class SsoService {
 
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { role: true, businessProfile: { select: { id: true } } },
+      select: {
+        role: true,
+        businessProfile: { select: { id: true, profileSetupCompletedAt: true } },
+      },
     });
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
+    this.assertProfileReady(user);
 
     if (!appSupportsRole(client.supportedRoles as Role[] | undefined, user.role)) {
       throw new ForbiddenException(
@@ -354,6 +374,7 @@ export class SsoService {
   }
 
   async generateAuthCode(userId: string, clientId: string, redirectUri: string, scopes: string[]): Promise<string> {
+    await this.assertUserProfileReady(userId);
     const client = await this.prisma.ssoClient.findUnique({
       where: { clientId },
     });
@@ -432,6 +453,7 @@ export class SsoService {
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
+    this.assertProfileReady(user);
 
     // Defensive re-check: an authorization code minted before a grant was
     // revoked must not be exchangeable for tokens.
@@ -583,6 +605,27 @@ export class SsoService {
     return crypto.createHash('sha256').update(token).digest('hex');
   }
 
+  /**
+   * Account-first shell profiles must finish their business setup before they
+   * can launch partner platforms via SSO (or trigger a trial entitlement).
+   * Accounts that omit `profileSetupCompletedAt` entirely are treated as
+   * legacy completed profiles for backwards compatibility.
+   */
+  private assertProfileReady(user: {
+    role?: string | null;
+    businessProfile?: EntitlementBusinessProfile | null;
+  } | null | undefined): void {
+    if (
+      user?.role === Role.BUSINESS &&
+      user.businessProfile &&
+      user.businessProfile.profileSetupCompletedAt === null
+    ) {
+      throw new ForbiddenException(
+        'Complete your business setup before launching integrated platforms',
+      );
+    }
+  }
+
   async refreshSsoToken(refreshToken: string) {
     const hashedToken = this.hashToken(refreshToken);
     let session = await this.prisma.ssoSession.findUnique({
@@ -631,6 +674,7 @@ export class SsoService {
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
+    this.assertProfileReady(user);
 
     // White-label grants are checked again on refresh; revocation kills the
     // session so access cannot be extended by rotating tokens.
@@ -989,6 +1033,7 @@ export class SsoService {
     }
 
     // 3. Programme Trial Access verification & task engine resolution
+    const profileIncomplete = businessProfile?.profileSetupCompletedAt === null;
     const hasPaidVerificationFee = Boolean(businessProfile?.hasPaidVerificationFee);
 
     // Verification is mandatory unless an admin explicitly turns it off. When
@@ -1004,8 +1049,21 @@ export class SsoService {
     const configuredTrialDays = trialDaysSetting ? parseInt(trialDaysSetting.value, 10) : 14;
     const trialDays = isNaN(configuredTrialDays) ? 14 : configuredTrialDays;
 
+    const selectedRoute = businessProfile?.selectedRoute ?? null;
+    // Match eligibility.service: a completed profile without a route is a
+    // legacy backfilled account; account-first shells must explicitly pick
+    // FREE_TRIAL. Foundational/access-pass routes must not inherit an auto-trial.
+    const isLegacyProfile =
+      Boolean(businessProfile) &&
+      selectedRoute === null &&
+      businessProfile?.profileSetupCompletedAt !== null;
+    const explicitFreeTrial = selectedRoute === OnboardingRoute.FREE_TRIAL;
+    const isTrialRouteEligible = isLegacyProfile || explicitFreeTrial;
+
     let trialAccessExpiresAt: Date | null = null;
-    if (businessProfile?.trialAccessExpiresAt) {
+    if (profileIncomplete) {
+      trialAccessExpiresAt = null;
+    } else if (businessProfile?.trialAccessExpiresAt) {
       trialAccessExpiresAt = new Date(businessProfile.trialAccessExpiresAt);
     } else if (hasPaidVerificationFee && businessProfile?.verificationFeePaidAt) {
       const paidAt = new Date(businessProfile.verificationFeePaidAt);
@@ -1013,7 +1071,7 @@ export class SsoService {
       trialAccessExpiresAt = new Date(paidAt.getTime() + days * 24 * 60 * 60 * 1000);
     }
 
-    if (!trialAccessExpiresAt && !verificationRequired) {
+    if (!profileIncomplete && !trialAccessExpiresAt && !verificationRequired && isTrialRouteEligible) {
       const profileCreatedAt = businessProfile?.createdAt ? new Date(businessProfile.createdAt) : null;
       const optionalSince = verificationSetting?.updatedAt ? new Date(verificationSetting.updatedAt) : null;
       const trialStartedAt =
@@ -1027,7 +1085,9 @@ export class SsoService {
       }
     }
 
-    const hasTrialEntitlement = hasPaidVerificationFee || !verificationRequired;
+    const hasTrialEntitlement =
+      !profileIncomplete &&
+      (hasPaidVerificationFee || (!verificationRequired && isTrialRouteEligible));
     const isTrialTimeValid = trialAccessExpiresAt ? trialAccessExpiresAt.getTime() > now.getTime() : false;
     const isInTrial = hasTrialEntitlement && isTrialTimeValid;
     const daysRemaining = isInTrial && trialAccessExpiresAt
@@ -1332,6 +1392,7 @@ export class SsoService {
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
+    this.assertProfileReady(user);
 
     // Try to find client from SSO session or requested clientId.
     // Phase 6: secrets never leave SQL — select the safe fields only.
@@ -1388,6 +1449,7 @@ export class SsoService {
     if (!user) {
       throw new BadRequestException('User or business not found');
     }
+    this.assertProfileReady(user);
 
     const { entitlement, appPlan, membership, enrichedPackages, permissions } =
       await this.resolveEntitlements(user, client);
