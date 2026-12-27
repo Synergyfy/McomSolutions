@@ -131,6 +131,19 @@ export default function DashboardAccessPasses() {
     if (plan) setSelectedPlan(plan)
   }
 
+  // Honour a plan preselected from /pricing for already-signed-in businesses.
+  useEffect(() => {
+    const planId = searchParams.get('planId')
+    if (!planId || plans.length === 0) return
+    const match = plans.find((entry) => entry.id === planId)
+    if (match) {
+      setSelectedPlan(match)
+      const next = new URLSearchParams(searchParams)
+      next.delete('planId')
+      setSearchParams(next, { replace: true })
+    }
+  }, [plans, searchParams, setSearchParams])
+
   const pendingPurchases = useMemo(
     () => purchases.filter((purchase) => purchase.status?.toUpperCase() === 'PENDING_ACTIVATION'),
     [purchases],

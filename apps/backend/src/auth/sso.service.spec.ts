@@ -398,6 +398,50 @@ describe('SsoService - Entitlement & Trial Protocol', () => {
       expect(result.entitlement?.trialContext.daysRemaining).toBeGreaterThanOrEqual(11);
     });
 
+    it('does not grant an automatic trial to a completed FOUNDATIONAL_ACCESS business when verification is optional', async () => {
+      const DAY = 24 * 60 * 60 * 1000;
+      mockPrisma.membershipPlan.findFirst.mockResolvedValue(null);
+      mockPrisma.taskDefinition.findMany.mockResolvedValue([
+        {
+          id: 'task_mall_1',
+          title: 'Setup Store Profile',
+          description: 'Upload banner',
+          deadlineDays: 7,
+          rewardPoints: 50,
+          assignments: [],
+        },
+      ]);
+      mockPrisma.programmeSetting.findMany.mockResolvedValue([
+        {
+          key: 'verification_required',
+          value: 'false',
+          updatedAt: new Date(Date.now() - 30 * DAY),
+        },
+        { key: 'trial_access_days', value: '14', updatedAt: new Date(Date.now() - 30 * DAY) },
+      ]);
+
+      const user: EntitlementUser = {
+        id: 'usr_route',
+        email: 'foundational@example.com',
+        role: 'BUSINESS',
+        businessProfile: {
+          id: 'biz_route',
+          businessName: 'Foundational Merchant',
+          hasPaidVerificationFee: false,
+          profileSetupCompletedAt: new Date(Date.now() - 3 * DAY),
+          selectedRoute: 'FOUNDATIONAL_ACCESS',
+          createdAt: new Date(Date.now() - 3 * DAY),
+          packages: [],
+        },
+      };
+
+      const result = await service.resolveEntitlements(user, testClient);
+
+      expect(result.entitlement?.trialContext.isInTrial).toBe(false);
+      expect(result.entitlement?.access.hasAccess).toBe(false);
+      expect(result.entitlement?.access.accessType).toBe('NONE');
+    });
+
     it('starts the optional free trial when verification was switched off for an existing business', async () => {
       const DAY = 24 * 60 * 60 * 1000;
       mockPrisma.membershipPlan.findFirst.mockResolvedValue(null);

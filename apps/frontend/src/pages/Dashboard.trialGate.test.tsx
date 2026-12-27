@@ -3,7 +3,11 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import Dashboard from './Dashboard';
 
-const { profileMock } = vi.hoisted(() => ({ profileMock: vi.fn() }));
+const { profileMock, onboardingMock, accessPolicyMock } = vi.hoisted(() => ({
+  profileMock: vi.fn(),
+  onboardingMock: vi.fn(),
+  accessPolicyMock: vi.fn(),
+}));
 
 vi.mock('../services/business/hooks', () => ({
   useProfile: () => profileMock(),
@@ -14,7 +18,13 @@ vi.mock('../services/auth/hooks', () => ({
 }));
 
 vi.mock('../services/api', () => ({
-  apiClient: { get: vi.fn().mockResolvedValue({ data: { data: {} } }) },
+  apiClient: {
+    get: (...args: unknown[]) => accessPolicyMock(...args),
+  },
+}));
+
+vi.mock('../services/onboarding/hooks', () => ({
+  useOnboardingState: () => onboardingMock(),
 }));
 
 vi.mock('../components/CHSLogo', () => ({ default: () => null }));
@@ -34,6 +44,7 @@ vi.mock('../components/DashboardSupport', () => ({ default: () => <div>support-p
 vi.mock('../components/DashboardSettings', () => ({ default: () => <div>settings-page</div> }));
 vi.mock('../components/FirstDashboardWelcome', () => ({ default: () => <div>first-welcome</div> }));
 vi.mock('../components/payment/VerificationPaymentModal', () => ({ default: () => null }));
+vi.mock('./dashboard/FoundationalProgrammePage', () => ({ default: () => <div>foundational-page</div> }));
 
 const dayMs = 24 * 60 * 60 * 1000;
 
@@ -61,7 +72,9 @@ describe('Dashboard trial-expired gating', () => {
     vi.clearAllMocks();
     localStorage.clear();
     localStorage.setItem('auth_token', 'test-token');
+    accessPolicyMock.mockResolvedValue({ data: { data: {} } });
     profileMock.mockReturnValue({ data: expiredProfile, refetch: vi.fn() });
+    onboardingMock.mockReturnValue({ data: undefined, refetch: vi.fn() });
   });
 
   it('blocks regular dashboard pages when the access period has expired', async () => {
@@ -94,6 +107,44 @@ describe('Dashboard trial-expired gating', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('access-passes-page')).toBeInTheDocument();
     expect(screen.queryByText('Your Access Has Expired')).not.toBeInTheDocument();
+  });
+
+  it('lets expired or completed foundational participants open /dashboard/foundational read-only', async () => {
+    renderAt('/dashboard/foundational');
+    expect(screen.getByText('foundational-page')).toBeInTheDocument();
+    expect(screen.queryByText('Your Access Has Expired')).not.toBeInTheDocument();
+  });
+
+  it('does not trap completed foundational participants behind the £1 trial verification modal when they never paid a trial fee', async () => {
+    profileMock.mockReturnValue({
+      data: {
+        ...expiredProfile,
+        hasPaidVerificationFee: false,
+        trialAccessExpiresAt: null,
+      },
+      refetch: vi.fn(),
+    });
+    onboardingMock.mockReturnValue({
+      data: {
+        data: {
+          stage: 'DASHBOARD',
+          selectedRoute: 'FOUNDATIONAL_ACCESS',
+          history: { hasFoundational: true, hasAccessPass: false },
+          active: {
+            trial: { active: false, expiresAt: null },
+            foundational: null,
+            accessPasses: [],
+            membership: null,
+          },
+          profile: { profileSetupCompleted: true },
+          flags: { accountFirstOnboarding: true, foundationalProgramme: true },
+        },
+      },
+      refetch: vi.fn(),
+    });
+    renderAt('/dashboard/foundational');
+    expect(screen.getByText('foundational-page')).toBeInTheDocument();
+    expect(screen.queryByText('Account Verification Required')).not.toBeInTheDocument();
   });
 
   it('does not gate businesses holding an active access pass', () => {
@@ -161,5 +212,63 @@ describe('Dashboard trial-expired gating', () => {
     });
     renderAt('/dashboard');
     expect(screen.queryByText('Your Access Has Expired')).not.toBeInTheDocument();
+  });
+
+  it('does not grant a verification-optional trial to a foundational-only business', () => {
+    accessPolicyMock.mockResolvedValue({
+      data: {
+        data: {
+          trialAccessDays: 14,
+          verificationFeeAmount: 1,
+          verificationRequired: false,
+        },
+      },
+    });
+    profileMock.mockReturnValue({
+      data: {
+        ...expiredProfile,
+        membershipStatus: 'active',
+        membershipLevel: 'Bronze',
+        membershipPlanName: null,
+        hasPaidVerificationFee: false,
+        trialAccessExpiresAt: null,
+        createdAt: new Date().toISOString(),
+      },
+      refetch: vi.fn(),
+    });
+    onboardingMock.mockReturnValue({
+      data: {
+        data: {
+          stage: 'DASHBOARD',
+          selectedRoute: 'FOUNDATIONAL_ACCESS',
+          history: { hasFoundational: true, hasAccessPass: false },
+          active: {
+            trial: { active: false, expiresAt: null },
+            foundational: {
+              enrolmentId: 'enr-1',
+              status: 'ACTIVE',
+              programmeName: 'Foundational Access Programme',
+              startsAt: null,
+              endsAt: null,
+              progressPercent: 0,
+            },
+            accessPasses: [],
+            membership: null,
+          },
+          profile: { profileSetupCompleted: true },
+          flags: { accountFirstOnboarding: true, foundationalProgramme: true },
+        },
+      },
+      refetch: vi.fn(),
+    });
+
+    renderAt('/dashboard/all-products');
+    expect(
+      screen.getByText('Available with a Product Access Pass or Membership'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('products-page')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/remaining of your full platform access/i),
+    ).not.toBeInTheDocument();
   });
 });

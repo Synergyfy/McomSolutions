@@ -6,7 +6,6 @@ import UserManagementPanel from '../components/admin/UserManagementPanel';
 import PlanManagementPanel from '../components/admin/PlanManagementPanel';
 import SubscriptionManagementPanel from '../components/admin/SubscriptionManagementPanel';
 import PlatformPanel from '../components/admin/PlatformPanel';
-import ConfigPanel from '../components/admin/ConfigPanel';
 import FinancePanel from '../components/admin/FinancePanel';
 import AnalyticsPanel from '../components/admin/AnalyticsPanel';
 import CommunicationPanel from '../components/admin/CommunicationPanel';
@@ -33,6 +32,8 @@ import AdminExternalProductEditor from './AdminExternalProductEditor';
 import AdminCampaignEditor from './AdminCampaignEditor';
 import ExternalProductsPanel from '../components/admin/ExternalProductsPanel';
 import DashboardAccessPanel from '../components/admin/DashboardAccessPanel';
+import FoundationalProgrammeAdmin from '../components/admin/FoundationalProgrammeAdmin';
+import BusinessNominationsAdminPanel from '../components/admin/BusinessNominationsAdminPanel';
 import AffiliateTaskAdminPanel from '../components/admin/AffiliateTaskAdminPanel';
 import AdminTaskComposer from '../components/admin/task-composer/AdminTaskComposer';
 import ReferralAdminPanel from '../components/admin/ReferralAdminPanel';
@@ -49,7 +50,6 @@ const ADMIN_TABS: AdminTab[] = [
   'coupons', 'dashboard-access',
   'platform-access',
   'external-products',
-  'registration-flow', 'business-profile',
   'payments', 'billing',
   'analytics', 'reports',
   'notifications', 'support',
@@ -59,6 +59,8 @@ const ADMIN_TABS: AdminTab[] = [
   'mcom-pay',
   'programme',
   'programme-progress',
+  'foundational-programme',
+  'business-nominations',
   'affiliate-tasks',
   'system-settings', 'developer-center', 'super-admin',
   'high-streets', 'boroughs', 'local-malls',
@@ -139,8 +141,6 @@ export default function AdminDashboard() {
       coupons: { title: 'Coupon Management', subtitle: 'Create codes, control redemption limits, and audit every discount' },
       'dashboard-access': { title: 'Dashboard Access & Verification', subtitle: 'Configure trial access duration, verification fee, and verification enforcement' },
       'platform-access': { title: 'Platform Access Control', subtitle: 'Control platform availability and status' },
-      'registration-flow': { title: 'Registration Flow Management', subtitle: 'Control the onboarding process' },
-      'business-profile': { title: 'Business Profile Management', subtitle: 'Configure business profile structure' },
       payments: { title: 'Payment Management', subtitle: 'Central payment control and reconciliation' },
       billing: { title: 'Billing Management', subtitle: 'Subscription billing and recurring payments' },
       analytics: { title: 'Analytics Center', subtitle: 'Ecosystem intelligence and metrics' },
@@ -153,6 +153,8 @@ export default function AdminDashboard() {
       'mcom-pay': { title: 'MCOM Pay Ledger', subtitle: 'Read-only ledger of every charge processed through registered apps' },
       'programme': { title: 'Activity Programme Control', subtitle: 'Full lifecycle control — configure, override, fast-track, monitor every business journey' },
       'programme-progress': { title: 'Programme Progress', subtitle: 'Track every business and customer — tasks done, expired, and still outstanding' },
+      'foundational-programme': { title: 'Foundational Access Programme', subtitle: 'Configure programmes, options, publishing, participants, reviews and analytics' },
+      'business-nominations': { title: 'Business Nominations & Claiming', subtitle: 'Track nominated unmanaged businesses, owner verification invitations, and verified claims' },
       'affiliate-tasks': { title: 'Affiliate Task Delegation', subtitle: 'Route business requests, review submissions, and manage affiliate reputation' },
       'system-settings': { title: 'System Settings', subtitle: 'Global ecosystem configuration' },
       'developer-center': { title: 'Developer Center', subtitle: 'Technical administration and tools' },
@@ -232,9 +234,6 @@ export default function AdminDashboard() {
         return <PlatformPanel />;
       case 'external-products':
         return <ExternalProductsPanel />;
-      case 'registration-flow':
-      case 'business-profile':
-        return <ConfigPanel />;
       case 'payments':
       case 'billing':
         return <FinancePanel />;
@@ -264,6 +263,10 @@ export default function AdminDashboard() {
         return <ProgrammeManagementPanel />;
       case 'programme-progress':
         return <ProgrammeProgressPanel />;
+      case 'foundational-programme':
+        return <FoundationalProgrammeAdmin />;
+      case 'business-nominations':
+        return <BusinessNominationsAdminPanel />;
       case 'affiliate-tasks':
         return <AffiliateTaskAdminPanel />;
       case 'audit-logs':

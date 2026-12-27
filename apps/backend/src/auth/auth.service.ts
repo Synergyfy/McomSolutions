@@ -18,8 +18,14 @@ import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import * as nodemailer from 'nodemailer';
 import axios from 'axios';
-import { Role } from '@prisma/client';
+import { OnboardingRoute, Prisma, Role } from '@prisma/client';
 import { RegisterDto } from './dto/register.dto';
+import { RegisterAccountDto } from '../onboarding/dto/onboarding.dto';
+import {
+  AuthOnboardingSummary,
+  OnboardingService,
+} from '../onboarding/onboarding.service';
+import { OnboardingStage } from '../onboarding/onboarding-stage';
 import { ssoUserInfoSelect } from './profile-selects';
 import { buildSsoIdentity } from './sso-identity';
 import { hashRefreshToken, parseTtlSeconds } from './refresh-session.util';
@@ -62,6 +68,7 @@ export class AuthService {
     private businessAcquisition: BusinessAcquisitionService,
     private profileSync: ProfileSyncService,
     @Optional() private readonly affiliateReferrals?: AffiliateReferralService,
+    @Optional() private readonly onboardingService?: OnboardingService,
   ) {}
 
   private getSmtpTransporter(): nodemailer.Transporter | null {
@@ -329,8 +336,26 @@ export class AuthService {
         firstName: true,
         lastName: true,
         tokenVersion: true,
-        businessProfile: { select: { id: true, businessName: true } },
-        customerProfile: { select: { postcode: true } },
+        businessProfile: {
+          select: {
+            id: true,
+            businessName: true,
+            postcode: true,
+            membershipStatus: true,
+            membershipPlanName: true,
+            membershipExpiresAt: true,
+            hasPaidVerificationFee: true,
+            verificationFeePaidAt: true,
+            trialAccessDays: true,
+            trialAccessExpiresAt: true,
+            createdAt: true,
+            selectedRoute: true,
+            pendingRouteSelection: true,
+            profileSetupCompletedAt: true,
+            onboardingState: true,
+          },
+        },
+        customerProfile: { select: { postcode: true, membershipStatus: true } },
       },
     });
     if (!user) {
@@ -555,6 +580,280 @@ export class AuthService {
     return this.verifyOtpCode('OTP', email, code);
   }
 
+  /**
+   * Short-lived HMAC proof that an email completed OTP verification. Signed
+   * with a dedicated derivation of the OTP pepper so it can never be accepted
+   * as an access token by the JWT strategy.
+   */
+  createEmailVerificationToken(email: string): string {
+    const normalizedEmail = normalizeOtpEmail(email);
+    const payload = Buffer.from(
+      JSON.stringify({
+        email: normalizedEmail,
+        purpose: 'BUSINESS_ACCOUNT_REGISTER',
+        exp: Date.now() + 15 * 60 * 1000,
+      }),
+    ).toString('base64url');
+    const sig = crypto
+      .createHmac('sha256', `${this.getOtpPepper()}:email-verification`)
+      .update(payload)
+      .digest('base64url');
+    return `${payload}.${sig}`;
+  }
+
+  /** Verifies the OTP proof token and returns the bound normalised email. */
+  verifyEmailVerificationToken(token: string): string {
+    if (!token || typeof token !== 'string') {
+      throw new BadRequestException('Verify your email before creating an account');
+    }
+    const separator = token.lastIndexOf('.');
+    if (separator <= 0) {
+      throw new BadRequestException('Invalid email verification token');
+    }
+    const payload = token.slice(0, separator);
+    const sig = token.slice(separator + 1);
+    const expected = crypto
+      .createHmac('sha256', `${this.getOtpPepper()}:email-verification`)
+      .update(payload)
+      .digest('base64url');
+    const sigBuf = Buffer.from(sig);
+    const expectedBuf = Buffer.from(expected);
+    if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+      throw new BadRequestException('Invalid email verification token');
+    }
+    let parsed: { email?: unknown; purpose?: unknown; exp?: unknown };
+    try {
+      parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    } catch {
+      throw new BadRequestException('Invalid email verification token');
+    }
+    if (
+      parsed.purpose !== 'BUSINESS_ACCOUNT_REGISTER' ||
+      typeof parsed.email !== 'string' ||
+      typeof parsed.exp !== 'number' ||
+      parsed.exp < Date.now()
+    ) {
+      throw new BadRequestException(
+        'Email verification has expired. Please verify your email again.',
+      );
+    }
+    return normalizeOtpEmail(parsed.email);
+  }
+
+  /**
+   * Account-first business registration: email + password + OTP proof only.
+   * Creates a shell BusinessProfile that is completed later behind the setup
+   * gate; legacy POST /auth/register stays untouched.
+   */
+  async registerBusinessAccount(dto: RegisterAccountDto) {
+    if (dto.confirmPassword !== undefined && dto.confirmPassword !== dto.password) {
+      throw new BadRequestException('Passwords do not match');
+    }
+    const email = normalizeOtpEmail(dto.email);
+    const tokenEmail = this.verifyEmailVerificationToken(dto.emailVerificationToken);
+    if (tokenEmail !== email) {
+      throw new BadRequestException('Email verification does not match this email address');
+    }
+    const existing = await this.prisma.user.findUnique({ where: { email } });
+    if (existing) {
+      throw new ConflictException('Email already registered');
+    }
+    const salt = await bcrypt.genSalt(12);
+    const passwordHash = await bcrypt.hash(dto.password, salt);
+    const selection = await this.resolveRegistrationIntent(dto.intent);
+    const newUser = await this.createAccountFirstBusiness({
+      email,
+      passwordHash,
+      firstName: dto.firstName,
+      lastName: dto.lastName,
+      phone: dto.phone,
+      selection,
+      referredByCode: dto.referredByCode,
+      localAffiliateTrackingCode: dto.localAffiliateTrackingCode,
+      affiliateInvite: dto.affiliateInvite,
+    });
+    return this.login(newUser);
+  }
+
+  /**
+   * Google account-first registration (mode=register-business). Authentication
+   * only — never searches, claims, or imports a Google Business Profile.
+   */
+  async registerBusinessAccountWithGoogle(input: {
+    email: string;
+    firstName?: string;
+    lastName?: string;
+    phone?: string;
+    intent?: Parameters<OnboardingService['validateRouteSelection']>[0];
+    referredByCode?: string;
+    localAffiliateTrackingCode?: string;
+    affiliateInvite?: string;
+  }) {
+    const email = normalizeOtpEmail(input.email);
+    const existing = await this.prisma.user.findUnique({ where: { email } });
+    if (existing) {
+      throw new ConflictException('Email already registered');
+    }
+    const randomPassword = crypto.randomBytes(24).toString('hex');
+    const salt = await bcrypt.genSalt(12);
+    const passwordHash = await bcrypt.hash(randomPassword, salt);
+    const selection = await this.resolveRegistrationIntent(input.intent);
+    const newUser = await this.createAccountFirstBusiness({
+      email,
+      passwordHash,
+      firstName: input.firstName,
+      lastName: input.lastName,
+      phone: input.phone,
+      selection,
+      referredByCode: input.referredByCode,
+      localAffiliateTrackingCode: input.localAffiliateTrackingCode,
+      affiliateInvite: input.affiliateInvite,
+    });
+    return this.login(newUser);
+  }
+
+  private async resolveRegistrationIntent(
+    intent: Parameters<OnboardingService['validateRouteSelection']>[0] | undefined,
+  ): Promise<Record<string, unknown> | null> {
+    if (!intent) return null;
+    const hasValues = Object.values(intent).some(
+      (value) => value !== undefined && value !== null && value !== '',
+    );
+    if (!hasValues) return null;
+    if (!this.onboardingService) return null;
+    try {
+      return await this.onboardingService.validateRouteSelection(intent);
+    } catch (err) {
+      if (err instanceof BadRequestException) {
+        this.logger.warn(`Ignoring invalid registration route intent: ${err.message}`);
+        return null;
+      }
+      throw err;
+    }
+  }
+
+  private async createAccountFirstBusiness(input: {
+    email: string;
+    passwordHash: string;
+    firstName?: string;
+    lastName?: string;
+    phone?: string;
+    selection: Record<string, unknown> | null;
+    referredByCode?: string;
+    localAffiliateTrackingCode?: string;
+    affiliateInvite?: string;
+  }) {
+    const email = normalizeOtpEmail(input.email);
+    const businessName = this.deriveBusinessName(
+      { firstName: input.firstName, lastName: input.lastName },
+      email,
+    );
+
+    const affiliateInvitation = input.affiliateInvite
+      ? await this.businessAcquisition.resolveInvitationForRegistration(input.affiliateInvite)
+      : null;
+    const localReferralLink =
+      input.localAffiliateTrackingCode && this.affiliateReferrals
+        ? await this.affiliateReferrals.resolveTrackingCode(
+            String(input.localAffiliateTrackingCode),
+            Role.BUSINESS,
+          )
+        : null;
+
+    const selection = input.selection;
+    const onboardingState = selection ? 'ROUTE_PAYMENT_PENDING' : 'ACCOUNT_ONLY';
+    const selectedRoute = selection ? (selection.route as OnboardingRoute) : null;
+    const now = new Date();
+
+    let newUser;
+    try {
+      newUser = await this.prisma.$transaction(async (tx) => {
+        const referredById =
+          affiliateInvitation?.affiliateUserId ??
+          localReferralLink?.localAffiliate.userId ??
+          (await this.resolveReferrerId(tx, input.referredByCode));
+        const referralCode = await generateUniqueReferralCode(tx);
+        return tx.user.create({
+          data: {
+            email,
+            password: input.passwordHash,
+            role: Role.BUSINESS,
+            referralCode,
+            referredById,
+            firstName: input.firstName || '',
+            lastName: input.lastName || '',
+            registrationSource: 'account_first',
+            businessProfile: {
+              create: {
+                businessName,
+                businessType: 'pending',
+                country: 'United Kingdom',
+                phone: input.phone || '',
+                email,
+                postcode: null,
+                sectorId: null,
+                profileSetupCompletedAt: null,
+                onboardingState,
+                selectedRoute,
+                selectedRouteAt: selection ? now : null,
+                pendingRouteSelection: selection
+                  ? (selection as Prisma.InputJsonValue)
+                  : undefined,
+              },
+            },
+            wallet: {
+              create: { balance: 0, currency: 'GBP', status: 'ACTIVE' },
+            },
+          },
+          include: { businessProfile: true },
+        });
+      });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        throw new ConflictException('Email already registered');
+      }
+      throw e;
+    }
+
+    if (newUser?.businessProfile?.id) {
+      if (affiliateInvitation) {
+        try {
+          await this.businessAcquisition.applyInvitationToBusiness(affiliateInvitation.id, {
+            businessId: newUser.businessProfile.id,
+            userId: newUser.id,
+            email,
+          });
+          // Intentionally do NOT mark onboarding complete here — attribution
+          // completes only after the business setup gate is finished.
+        } catch (error) {
+          this.logger.error(
+            `Could not apply affiliate invitation ${affiliateInvitation.id}: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        }
+      }
+      if (localReferralLink) {
+        try {
+          await this.affiliateReferrals?.linkReferredUser({
+            referredUserId: newUser.id,
+            trackingLinkId: localReferralLink.id,
+            offerId: localReferralLink.offerId,
+            localAffiliateId: localReferralLink.localAffiliateId,
+          });
+        } catch (error) {
+          this.logger.error(
+            `Could not link local affiliate referral: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        }
+      }
+    }
+
+    return newUser;
+  }
+
   async sendForgotPasswordCode(email: string): Promise<{ success: boolean; resetCode?: string; mode: 'mock' | 'email' }> {
     const normalizedEmail = normalizeOtpEmail(email);
     const user = await this.prisma.user.findUnique({
@@ -661,8 +960,26 @@ export class AuthService {
         lastName: true,
         referralCode: true,
         tokenVersion: true,
-        businessProfile: { select: { id: true, businessName: true } },
-        customerProfile: { select: { postcode: true } },
+        businessProfile: {
+          select: {
+            id: true,
+            businessName: true,
+            postcode: true,
+            membershipStatus: true,
+            membershipPlanName: true,
+            membershipExpiresAt: true,
+            hasPaidVerificationFee: true,
+            verificationFeePaidAt: true,
+            trialAccessDays: true,
+            trialAccessExpiresAt: true,
+            createdAt: true,
+            selectedRoute: true,
+            pendingRouteSelection: true,
+            profileSetupCompletedAt: true,
+            onboardingState: true,
+          },
+        },
+        customerProfile: { select: { postcode: true, membershipStatus: true } },
       },
     });
 
@@ -751,9 +1068,10 @@ export class AuthService {
       meta,
     );
 
-    const [activePlans, { accessToken, refreshToken }] = await Promise.all([
+    const [activePlans, { accessToken, refreshToken }, onboardingSummary] = await Promise.all([
       packagesPromise,
       pairPromise,
+      this.buildAuthOnboardingSummary(user, businessProfile),
     ]);
 
     return {
@@ -779,7 +1097,72 @@ export class AuthService {
             : businessProfile?.postcode ?? null,
         needsPostcode: user.role === Role.CUSTOMER && !customerPostcode,
         activePlans,
+        onboardingStage: onboardingSummary.onboardingStage,
+        profileSetupCompleted: onboardingSummary.profileSetupCompleted,
+        selectedRoute: onboardingSummary.selectedRoute,
+        pendingRouteSelection: onboardingSummary.pendingRouteSelection,
+        foundationalAccess: onboardingSummary.foundationalAccess,
       },
+    };
+  }
+
+  /** Backward-compatible auth onboarding additions for login/me responses. */
+  async getMeOnboardingSummary(user: {
+    id: string;
+    role: Role;
+    businessProfile?: any;
+  }): Promise<AuthOnboardingSummary> {
+    return this.buildAuthOnboardingSummary(user, user.businessProfile ?? null);
+  }
+
+  private async buildAuthOnboardingSummary(
+    user: { id: string; role: Role; customerProfile?: { membershipStatus: string } | null },
+    businessProfile: any,
+  ): Promise<AuthOnboardingSummary> {
+    if (this.onboardingService) {
+      try {
+        return await this.onboardingService.getAuthSummary({
+          id: user.id,
+          role: user.role,
+          businessProfile: businessProfile ?? null,
+          customerProfile: user.customerProfile ?? null,
+        });
+      } catch (err) {
+        this.logger.warn(
+          `Could not compute onboarding summary: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+    return this.fallbackOnboardingSummary(user.role, businessProfile);
+  }
+
+  private fallbackOnboardingSummary(
+    role: Role,
+    profile: any,
+  ): AuthOnboardingSummary {
+    const empty: AuthOnboardingSummary = {
+      onboardingStage: null,
+      profileSetupCompleted: false,
+      selectedRoute: null,
+      pendingRouteSelection: null,
+      foundationalAccess: { active: false },
+    };
+    if (role !== Role.BUSINESS || !profile) return empty;
+    // Legacy fixtures missing the new fields are treated as completed setup
+    // (mirrors the migration backfill for pre-existing profiles).
+    const profileSetupCompleted = profile.profileSetupCompletedAt !== null;
+    const stage: OnboardingStage = profileSetupCompleted
+      ? 'DASHBOARD'
+      : profile.selectedRoute || profile.pendingRouteSelection
+        ? 'ROUTE_PAYMENT_PENDING'
+        : 'ACCOUNT_ONLY';
+    return {
+      ...empty,
+      onboardingStage: stage,
+      profileSetupCompleted,
+      selectedRoute: profile.selectedRoute ?? null,
+      pendingRouteSelection:
+        stage === 'ROUTE_PAYMENT_PENDING' ? profile.pendingRouteSelection ?? null : null,
     };
   }
 
@@ -889,6 +1272,9 @@ export class AuthService {
               website: data.website || '',
               openingHours: data.openingHours || '',
               socialMedia: data.socialMedia || '',
+              // Legacy registration already collects the setup fields.
+              profileSetupCompletedAt: new Date(),
+              onboardingState: 'DASHBOARD',
             },
           },
           wallet: {
@@ -1442,6 +1828,15 @@ export class AuthService {
 
     if (!user) {
       throw new UnauthorizedException('User not found');
+    }
+    if (
+      user.role === Role.BUSINESS &&
+      user.businessProfile &&
+      (user.businessProfile as { profileSetupCompletedAt?: Date | null }).profileSetupCompletedAt === null
+    ) {
+      throw new ForbiddenException(
+        'Complete your business setup before launching integrated platforms',
+      );
     }
 
     // Lazy backfill so the token always carries a referral code for

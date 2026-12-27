@@ -1,485 +1,264 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { 
-  Building2, 
-  Zap, 
-  Star, 
-  Trophy, 
-  Check, 
-  Plus, 
-  ArrowRight, 
-  Globe, 
-  Shield, 
-  Zap as ZapIcon,
-  ChevronDown
-} from 'lucide-react';
-import { cn } from '../lib/utils';
-import { Link, useNavigate } from 'react-router-dom';
-import { PRODUCTS } from '../constants';
+import { Link, useNavigate } from 'react-router-dom'
+import { motion } from 'motion/react'
+import {
+  ArrowRight,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  GraduationCap,
+  KeyRound,
+  Loader2,
+  ShieldCheck,
+} from 'lucide-react'
+import { useFoundationalCatalog } from '../services/foundational-programme/hooks'
+import { useAccessPlans } from '../services/access/hooks'
+import { usePricing } from '../context/PricingContext'
+import { useProgrammeAccessPolicy } from '../services/business/hooks'
 
-import { usePricing, ICON_MAP, SubTier, Membership } from '../context/PricingContext';
-
-function ModularProductCard({ product }: any) {
-  // Package catalog removed (memberships-only model): standalone plans live on
-  // the external platforms. Show indicative starting prices.
-  const displayPrice = (product.name.includes('Mall') ? '£40' :
-       product.name.includes('Loyalty') ? '£25' :
-       product.name.includes('Rewards') ? '£15' : '£20');
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="group relative bg-white border border-gray-100 rounded-[2.5rem] p-8 hover:border-brand-blue/20 hover:shadow-xl transition-all duration-500"
-    >
-      <div className="flex items-center justify-between mb-6">
-        <div className={cn("w-12 h-12 rounded-xl flex items-center justify-center p-2.5 text-white shadow-sm group-hover:scale-110 transition-transform duration-500", product.color)}>
-          <product.icon className="w-full h-full" />
-        </div>
-        <div className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">{product.type} MODULE</div>
-      </div>
-
-      <div className="mb-8">
-        <h3 className="font-bold text-gray-900 group-hover:text-brand-blue transition-colors mb-2">{product.name}</h3>
-        <p className="text-xs text-gray-500 font-medium line-clamp-2 leading-relaxed">{product.tagline}</p>
-      </div>
-
-      <div className="flex items-end gap-1 mb-8">
-        <div className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-1">Starting</div>
-        <div className="text-2xl font-bold text-gray-900">
-          {displayPrice}
-        </div>
-        <div className="text-gray-400 font-bold mb-1 text-xs">/mo</div>
-      </div>
-
-      <Link 
-        to={`/product/${product.id}`}
-        className="w-full py-3.5 border border-brand-blue/10 rounded-xl text-xs font-bold text-brand-blue hover:bg-brand-blue hover:text-white transition-all flex items-center justify-center gap-2"
-      >
-        Pricing Details <ArrowRight className="w-3 h-3" />
-      </Link>
-    </motion.div>
-  );
+const TIER_TO_API: Record<string, 'Standard' | 'Pro' | 'ProPlus'> = {
+  Standard: 'Standard',
+  Pro: 'Pro',
+  'Pro+': 'ProPlus',
 }
 
 export default function PricingPage() {
-  const { plans } = usePricing();
-  const [billingCycle, setBillingCycle] = useState<'monthly' | 'quarterly' | 'yearly'>('monthly');
-  const [showComparison, setShowComparison] = useState(false);
-  const [showGBSModular, setShowGBSModular] = useState(false);
-  const [showMCOMModular, setShowMCOMModular] = useState(false);
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const navigate = useNavigate()
+  const isLoggedIn = typeof window !== 'undefined' && Boolean(localStorage.getItem('auth_token'))
+  const { data: foundationalRes, isLoading: foundationalLoading } = useFoundationalCatalog()
+  const { data: accessRes } = useAccessPlans()
+  const { plans: membershipPlans } = usePricing()
+  const { data: policy } = useProgrammeAccessPolicy()
 
-  React.useEffect(() => {
-    setIsLoggedIn(!!localStorage.getItem('auth_token'));
-  }, []);
+  const programmes = foundationalRes?.data ?? []
+  const accessPlans = accessRes?.data ?? []
+  const trialDays = Number((policy as any)?.trialAccessDays ?? 14)
+  const verificationRequired = (policy as any)?.verificationRequired !== false
+  const verificationFee = Number((policy as any)?.verificationFeeAmount ?? 1)
 
-  const discount = 0.2; // 20% discount for yearly
-
-  return (
-    <div className="pt-32 pb-24 bg-white min-h-screen">
-      <div className="max-w-7xl mx-auto px-6">
-        {/* Header */}
-        <div className="text-center max-w-3xl mx-auto mb-20">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-          >
-            <h1 className="text-3xl sm:text-5xl md:text-7xl font-bold text-gray-900 mb-4 sm:mb-6 tracking-tight">
-              Join the <span className="text-brand-blue font-display font-medium">MCOM</span> Business Network
-            </h1>
-            <p className="text-base sm:text-xl text-gray-600 font-medium">
-              Get visibility, tools, and support to grow your business at any scale.
-            </p>
-          </motion.div>
-
-          {/* Toggle and Tier Switcher */}
-          <div className="mt-8 sm:mt-12 flex flex-col items-center gap-6 sm:gap-8">
-            <div className="flex flex-wrap sm:flex-nowrap p-1 bg-gray-100 rounded-2xl sm:rounded-full justify-center max-w-full">
-              {(['monthly', 'quarterly', 'yearly'] as const).map((cycle) => (
-                <button
-                  key={cycle}
-                  onClick={() => setBillingCycle(cycle)}
-                  className={cn(
-                    "px-4 sm:px-8 py-2 sm:py-3 rounded-xl sm:rounded-full text-xs sm:text-sm font-semibold transition-all",
-                    billingCycle === cycle ? "bg-white text-brand-blue shadow-lg" : "text-gray-500 hover:text-gray-700"
-                  )}
-                >
-                  {cycle.charAt(0).toUpperCase() + cycle.slice(1)}
-                  {cycle === 'quarterly' && <span className="ml-1 sm:ml-2 text-[10px] bg-green-100 text-green-600 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-full uppercase">Save 10%</span>}
-                  {cycle === 'yearly' && <span className="ml-1 sm:ml-2 text-[10px] bg-green-100 text-green-600 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded-full uppercase">Save 20%</span>}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Pricing Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-20 sm:mb-32">
-          {plans.map((plan) => (
-            <MembershipCard 
-              key={plan.id}
-              plan={plan}
-              cycle={billingCycle}
-              isGold={plan.id === 'Gold' || plan.name?.toLowerCase().includes('gold') || plan.name?.toLowerCase().includes('popular')}
-            />
-          ))}
-        </div>
-
-        {/* Comparison Table Section (Collapsible) */}
-        <div className="mb-20 sm:mb-32">
-          <button 
-            onClick={() => setShowComparison(!showComparison)}
-            className="w-full flex items-center justify-between p-4 sm:p-8 bg-gray-50 rounded-2xl sm:rounded-[2.5rem] border border-gray-100 hover:border-brand-blue/20 transition-all group shadow-sm gap-4"
-          >
-            <div className="flex items-center gap-3 sm:gap-6 min-w-0">
-              <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-white shadow-sm flex items-center justify-center text-brand-blue border border-blue-50 shrink-0">
-                <Globe className="w-5 h-5 sm:w-6 sm:h-6" />
-              </div>
-              <div className="text-left min-w-0">
-                 <h3 className="text-base sm:text-xl font-bold text-gray-900 group-hover:text-brand-blue transition-colors uppercase tracking-tight truncate">Compare Memberships</h3>
-                 <p className="text-xs sm:text-sm text-gray-400 font-medium truncate">Deep dive into specific tier differences</p>
-              </div>
-            </div>
-            <div className={cn(
-               "w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-white text-gray-400 flex items-center justify-center transition-all group-hover:bg-brand-blue group-hover:text-white shadow-sm border border-gray-100 shrink-0",
-               showComparison ? "rotate-180" : ""
-            )}>
-              <ChevronDown className="w-4 h-4 sm:w-5 sm:h-5" />
-            </div>
-          </button>
-
-          <AnimatePresence>
-            {showComparison && (
-              <motion.div
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.5 }}
-                className="overflow-hidden"
-              >
-                <div className="pt-8 sm:pt-12 px-1 sm:px-2">
-                  <div className="overflow-x-auto glass rounded-2xl sm:rounded-[2.5rem] border-gray-100 p-4 sm:p-8">
-                    <table className="w-full text-left min-w-[600px]">
-                      <thead>
-                        <tr className="border-b border-gray-100">
-                          <th className="pb-6 pt-2 font-bold text-gray-500 uppercase tracking-widest text-xs">Features</th>
-                          {plans.map(p => (
-                            <th key={p.id} className="pb-6 pt-2 font-bold text-center">{p.name}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-gray-50">
-                        <ComparisonRow label="Visibility Range" values={['Starter', 'Enhanced', 'Regional', 'Global Priority']} />
-                        <ComparisonRow label="Campaign Access" values={['Basic', 'Limited', 'Full', 'Exclusive']} />
-                        <ComparisonRow label="Growth Tools" values={['Basic', 'Advanced', 'Full Suite', 'Custom Suite']} />
-                        <ComparisonRow label="Dedicated Support" values={['None', 'Business Hours', 'Priority', 'White Glove']} />
-                        <ComparisonRow label="Multi-location" values={[false, false, true, true]} />
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </div>
-
-        {/* Trust Points */}
-        <div className="grid md:grid-cols-3 gap-12 mb-32">
-          <div className="text-center p-8">
-            <div className="w-16 h-16 bg-blue-50 rounded-full flex items-center justify-center mx-auto mb-6">
-              <Building2 className="w-8 h-8 text-brand-blue" />
-            </div>
-            <h3 className="text-xl font-bold mb-4">Built for real businesses</h3>
-            <p className="text-gray-500">Every tool is optimized for actual market performance and real-world growth.</p>
-          </div>
-          <div className="text-center p-8">
-            <div className="w-16 h-16 bg-blue-50 rounded-full flex items-center justify-center mx-auto mb-6">
-              <Zap className="w-8 h-8 text-brand-blue" />
-            </div>
-            <h3 className="text-xl font-bold mb-4">Easy to upgrade anytime</h3>
-            <p className="text-gray-500">Scale your membership as your business grows. No lock-ins, just flexibility.</p>
-          </div>
-          <div className="text-center p-8">
-            <div className="w-16 h-16 bg-blue-50 rounded-full flex items-center justify-center mx-auto mb-6">
-              <Shield className="w-8 h-8 text-brand-blue" />
-            </div>
-            <h3 className="text-xl font-bold mb-4">Designed to grow with you</h3>
-            <p className="text-gray-500">From individual startups to enterprises, MCOM scales alongside your success.</p>
-          </div>
-        </div>
-
-
-
-        {/* Modular Product Access (Independently Collapsible Sections) */}
-        <div className="mb-32 space-y-8">
-           <div className="text-center mb-16">
-              <h2 className="text-3xl font-bold mb-4 tracking-tight">Modular Product Access</h2>
-              <p className="text-gray-500 font-medium">
-                Want to mix and match? Access individual products outside of the core membership.
-              </p>
-           </div>
-
-           {/* GBS Modular Section */}
-           <div className="bg-white rounded-[3rem] border border-gray-100 overflow-hidden transition-all hover:border-brand-blue/10">
-              <button 
-                onClick={() => setShowGBSModular(!showGBSModular)}
-                className="w-full p-8 flex items-center justify-between text-left group bg-gray-50/50"
-              >
-                <div className="flex items-center gap-6">
-                  <div className="w-12 h-12 rounded-2xl bg-brand-blue text-white shadow-glow flex items-center justify-center">
-                    <Shield className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h4 className="text-xl font-bold text-gray-900 group-hover:text-brand-blue transition-colors">24/7 GBS Enterprise Tools</h4>
-                    <p className="text-sm text-gray-400 font-medium">Loyalty, Audit, and Expo Management</p>
-                  </div>
-                </div>
-                <div className={cn(
-                  "w-10 h-10 rounded-full bg-white text-brand-blue flex items-center justify-center transition-all group-hover:bg-brand-blue group-hover:text-white shadow-sm border border-gray-100",
-                  showGBSModular ? "rotate-180" : ""
-                )}>
-                  <ChevronDown className="w-5 h-5" />
-                </div>
-              </button>
-              <AnimatePresence>
-                {showGBSModular && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: "auto", opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.4 }}
-                  >
-                    <div className="p-10 grid md:grid-cols-2 lg:grid-cols-3 gap-8 bg-white border-t border-gray-100">
-                      {PRODUCTS.filter(p => p.type === 'GBS').map((product, i) => (
-                        <ModularProductCard key={product.id} product={product} />
-                      ))}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-           </div>
-
-           {/* MCOM Modular Section */}
-           <div className="bg-white rounded-[3rem] border border-gray-100 overflow-hidden transition-all hover:border-brand-blue/10">
-              <button 
-                onClick={() => setShowMCOMModular(!showMCOMModular)}
-                className="w-full p-8 flex items-center justify-between text-left group bg-gray-50/50"
-              >
-                <div className="flex items-center gap-6">
-                  <div className="w-12 h-12 rounded-2xl bg-brand-dark text-white shadow-lg flex items-center justify-center">
-                    <Building2 className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h4 className="text-xl font-bold text-gray-900 group-hover:text-brand-blue transition-colors">MCOM Digital Commerce Suite</h4>
-                    <p className="text-sm text-gray-400 font-medium">Mall, Rewards, and Universal Links</p>
-                  </div>
-                </div>
-                <div className={cn(
-                  "w-10 h-10 rounded-full bg-white text-brand-dark flex items-center justify-center transition-all group-hover:bg-brand-blue group-hover:text-white shadow-sm border border-gray-100",
-                  showMCOMModular ? "rotate-180" : ""
-                )}>
-                  <ChevronDown className="w-5 h-5" />
-                </div>
-              </button>
-              <AnimatePresence>
-                {showMCOMModular && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: "auto", opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.4 }}
-                  >
-                    <div className="p-10 grid md:grid-cols-2 lg:grid-cols-3 gap-8 bg-white border-t border-gray-100">
-                      {PRODUCTS.filter(p => p.type === 'Mcom').map((product, i) => (
-                        <ModularProductCard key={product.id} product={product} />
-                      ))}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-           </div>
-        </div>
-
-        {/* Final CTA */}
-        {!isLoggedIn ? (
-          <div className="relative glass rounded-[4rem] p-12 md:p-24 text-center overflow-hidden">
-            <div className="absolute top-0 right-0 w-96 h-96 bg-brand-blue/5 blur-[100px] rounded-full -z-10" />
-            <h2 className="text-4xl md:text-6xl font-bold mb-8">Start Growing Your Business Today</h2>
-            <p className="text-xl text-gray-600 mb-12 max-w-2xl mx-auto">
-              Choose your membership and get started in minutes. Joins thousands of merchants already scaling within the 24/7 GBS ecosystem.
-            </p>
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-6">
-              <Link to="/getstarted" className="bg-brand-blue text-white px-10 py-5 rounded-full font-bold text-xl hover:bg-blue-600 transition-all shadow-glow-lg active:scale-95">
-                Get Started Now
-              </Link>
-              <button className="text-gray-900 border border-gray-200 px-10 py-5 rounded-full font-bold text-xl hover:bg-gray-50 transition-all active:scale-95">
-                Compare All Plans
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="relative glass rounded-[4rem] p-12 md:p-20 text-center overflow-hidden">
-            <div className="absolute top-0 right-0 w-96 h-96 bg-brand-blue/5 blur-[100px] rounded-full -z-10" />
-            <h2 className="text-3xl md:text-5xl font-bold mb-6">Need a Custom Enterprise Setup?</h2>
-            <p className="text-lg text-gray-600 mb-8 max-w-2xl mx-auto">
-              You are signed in. If you want custom modular configurations or help with integration, contact our support team.
-            </p>
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-6">
-              <Link to="/dashboard" className="bg-brand-blue text-white px-8 py-4 rounded-full font-bold text-lg hover:bg-blue-600 transition-all shadow-glow active:scale-95">
-                Go to Dashboard
-              </Link>
-              <Link to="/contact" className="text-gray-900 border border-gray-200 px-8 py-4 rounded-full font-bold text-lg hover:bg-gray-50 transition-all active:scale-95">
-                Contact Support
-              </Link>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function AccordionItem({ title, subtitle, price, children }: { title: string, subtitle: string, price: string, children: React.ReactNode }) {
-  const [isOpen, setIsOpen] = useState(false);
-
-  return (
-    <div className="bg-white border border-gray-100 rounded-[2.5rem] overflow-hidden transition-all hover:border-brand-blue/20">
-      <button 
-        onClick={() => setIsOpen(!isOpen)}
-        className="w-full p-8 flex items-center justify-between text-left group"
-      >
-        <div className="flex-1">
-          <div className="flex items-center gap-4 mb-1">
-             <h4 className="text-xl font-bold text-gray-900 group-hover:text-brand-blue transition-colors">{title}</h4>
-             <span className="px-3 py-1 bg-blue-50 text-brand-blue rounded-full text-[10px] font-bold uppercase tracking-wider">{price}</span>
-          </div>
-          <p className="text-sm text-gray-400 font-medium">{subtitle}</p>
-        </div>
-        <div className={cn(
-          "w-10 h-10 rounded-full bg-gray-50 text-gray-400 flex items-center justify-center transition-all group-hover:bg-brand-blue group-hover:text-white",
-          isOpen ? "rotate-180" : ""
-        )}>
-          <ChevronDown className="w-5 h-5" />
-        </div>
-      </button>
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.3 }}
-          >
-            <div className="px-8 pb-8 pt-2 border-t border-gray-50">
-              {children}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-}
-
-function MembershipCard({ plan, cycle, isGold }: any) {
-  const navigate = useNavigate();
-  const monthlyPrice = plan.monthlyPrice ?? (typeof plan.price === 'number' ? plan.price : 49);
-  const quarterlyPrice = plan.quarterlyPrice ?? Math.floor(monthlyPrice * 0.9) * 3;
-  const annualPrice = plan.annualPrice ?? Math.floor(monthlyPrice * 0.8) * 12;
-
-  let finalPrice = monthlyPrice;
-  let totalPerCycle = monthlyPrice;
-
-  if (cycle === 'quarterly') {
-    finalPrice = Math.round(quarterlyPrice / 3);
-    totalPerCycle = quarterlyPrice;
-  } else if (cycle === 'yearly') {
-    finalPrice = Math.round(annualPrice / 12);
-    totalPerCycle = annualPrice;
+  const go = (params: Record<string, string>) => {
+    try {
+      sessionStorage.setItem('mcom_onboarding_intent', JSON.stringify(params))
+    } catch {
+      // ignore
+    }
+    if (isLoggedIn) {
+      if (params.route === 'FOUNDATIONAL_ACCESS') {
+        navigate('/dashboard/foundational')
+        return
+      }
+      if (params.route === 'PRODUCT_ACCESS_PASS') {
+        const query = params.accessPlanId
+          ? `?planId=${encodeURIComponent(params.accessPlanId)}`
+          : ''
+        navigate(`/dashboard/access-passes${query}`)
+        return
+      }
+      if (params.route === 'MEMBERSHIP') {
+        const query = new URLSearchParams(
+          Object.entries(params).filter(([key, value]) => key !== 'route' && value),
+        ).toString()
+        navigate(`/dashboard/memberships${query ? `?${query}` : ''}`)
+        return
+      }
+      navigate('/dashboard')
+      return
+    }
+    const search = new URLSearchParams(params).toString()
+    navigate(`/getstarted/business?${search}`)
   }
 
-  const PlanIcon = ICON_MAP[plan.iconName as keyof typeof ICON_MAP];
-
   return (
-    <div className={cn(
-      "p-8 rounded-[3rem] flex flex-col transition-all duration-700 relative h-full group",
-      isGold ? "bg-brand-blue text-white shadow-2xl shadow-blue-500/40 scale-105 z-10" : "bg-white border border-gray-100 hover:border-brand-blue/20 hover:shadow-2xl"
-    )}>
-      {isGold && (
-        <div className="absolute -top-4 left-1/2 -translate-x-1/2 bg-amber-400 text-amber-900 font-bold px-4 py-1 rounded-full text-xs flex items-center gap-1 shadow-lg">
-          <Star className="w-3 h-3 fill-current" /> MOST POPULAR
+    <div className="bg-[#F9FAFB] min-h-screen pt-28 pb-20 px-4 sm:px-6">
+      <div className="max-w-6xl mx-auto">
+        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="text-center max-w-2xl mx-auto">
+          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-orange-600">Pricing</p>
+          <h1 className="mt-2 text-3xl sm:text-5xl font-black tracking-tight text-slate-950">
+            Four ways to join CHS
+          </h1>
+          <p className="mt-3 text-sm sm:text-base text-gray-500">
+            Start with a free trial, a structured foundational programme, a product access pass, or a full membership. Each works independently and can be combined later.
+          </p>
+        </motion.div>
+
+        <div className="mt-10 grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* Free Trial */}
+          <section className="rounded-3xl border border-gray-100 bg-white p-6 shadow-sm flex flex-col">
+            <div className="flex items-center gap-3">
+              <span className="w-11 h-11 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center">
+                <Clock className="w-5 h-5" />
+              </span>
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">Free Trial</h2>
+                <p className="text-xs text-gray-500">Try the core platform before committing</p>
+              </div>
+            </div>
+            <div className="mt-4">
+              <span className="text-3xl font-black text-gray-900">{trialDays} days</span>
+              <span className="text-sm text-gray-500 ml-2">free trial</span>
+            </div>
+            <ul className="mt-4 space-y-2 text-sm text-gray-600 flex-1">
+              <li className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" /> Trial access flags on your business profile</li>
+              <li className="flex items-start gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" /> Standard tasks targeted to trial businesses</li>
+              <li className="flex items-start gap-2"><ShieldCheck className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" /> {verificationRequired ? `£${verificationFee.toFixed(2)} verification fee applies` : 'No verification fee required'}</li>
+            </ul>
+            <button
+              type="button"
+              onClick={() => go({ route: 'FREE_TRIAL' })}
+              className="mt-5 inline-flex items-center justify-center gap-2 w-full py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold"
+            >
+              Start free trial <ArrowRight className="w-4 h-4" />
+            </button>
+          </section>
+
+          {/* Foundational Access */}
+          <section className="rounded-3xl border-2 border-orange-200 bg-white p-6 shadow-sm flex flex-col relative overflow-hidden">
+            <span className="absolute top-4 right-4 text-[10px] font-bold uppercase tracking-wider bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full">
+              New
+            </span>
+            <div className="flex items-center gap-3">
+              <span className="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-500 to-amber-600 text-white flex items-center justify-center">
+                <GraduationCap className="w-5 h-5" />
+              </span>
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">Foundational Access Programme</h2>
+                <p className="text-xs text-gray-500">Structured programme with tailored next steps</p>
+              </div>
+            </div>
+            <div className="mt-4 flex-1">
+              {foundationalLoading ? (
+                <div className="flex items-center gap-2 text-sm text-gray-400"><Loader2 className="w-4 h-4 animate-spin" /> Loading options…</div>
+              ) : programmes.length === 0 ? (
+                <p className="text-sm text-gray-500">Programme options are being configured. Check back soon.</p>
+              ) : (
+                <div className="space-y-2">
+                  {programmes.flatMap((programme) =>
+                    programme.options.map((option) => (
+                      <button
+                        key={`${programme.id}-${option.id}`}
+                        type="button"
+                        onClick={() =>
+                          go({
+                            route: 'FOUNDATIONAL_ACCESS',
+                            programmeId: programme.id,
+                            optionId: option.id,
+                          })
+                        }
+                        className="w-full flex items-center justify-between gap-3 rounded-2xl border border-gray-200 hover:border-orange-400 px-4 py-3 text-left transition-all"
+                      >
+                        <div>
+                          <p className="text-sm font-bold text-gray-900">{programme.name}</p>
+                          <p className="text-[11px] text-gray-500">
+                            {option.name} · {option.durationDays} days
+                            {programme.requiresPayment === false ? ' · no payment required' : ''}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-lg font-black text-gray-900">
+                            {programme.requiresPayment === false
+                              ? 'Free'
+                              : `£${Number(option.price).toFixed(2)}`}
+                          </span>
+                          <ArrowRight className="w-4 h-4 text-orange-600" />
+                        </div>
+                      </button>
+                    )),
+                  )}
+                </div>
+              )}
+            </div>
+            <Link to="/foundational-access" className="mt-4 text-center text-xs font-bold text-orange-600 hover:underline">
+              Learn more about the Foundational Access Programme
+            </Link>
+          </section>
+
+          {/* Product Access Pass */}
+          <section className="rounded-3xl border border-gray-100 bg-white p-6 shadow-sm flex flex-col">
+            <div className="flex items-center gap-3">
+              <span className="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center">
+                <KeyRound className="w-5 h-5" />
+              </span>
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">Product Access Pass</h2>
+                <p className="text-xs text-gray-500">Fixed-duration access to selected MCOM products</p>
+              </div>
+            </div>
+            <div className="mt-4 space-y-2 flex-1">
+              {accessPlans.length === 0 ? (
+                <p className="text-sm text-gray-500">Access passes are being updated. Check back soon.</p>
+              ) : (
+                accessPlans.map((plan) => (
+                  <button
+                    key={plan.id}
+                    type="button"
+                    onClick={() => go({ route: 'PRODUCT_ACCESS_PASS', accessPlanId: plan.id })}
+                    className="w-full flex items-center justify-between gap-3 rounded-2xl border border-gray-200 hover:border-sky-400 px-4 py-3 text-left transition-all"
+                  >
+                    <div>
+                      <p className="text-sm font-bold text-gray-900">{plan.name}</p>
+                      <p className="text-[11px] text-gray-500">{plan.durationDays} days</p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-lg font-black text-gray-900">£{Number(plan.price).toFixed(2)}</span>
+                      <ArrowRight className="w-4 h-4 text-sky-600" />
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          </section>
+
+          {/* Membership */}
+          <section className="rounded-3xl border border-gray-100 bg-white p-6 shadow-sm flex flex-col">
+            <div className="flex items-center gap-3">
+              <span className="w-11 h-11 rounded-2xl bg-gradient-to-br from-violet-500 to-indigo-600 text-white flex items-center justify-center">
+                <CreditCard className="w-5 h-5" />
+              </span>
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">Membership</h2>
+                <p className="text-xs text-gray-500">Tiered benefits, products and support</p>
+              </div>
+            </div>
+            <div className="mt-4 space-y-2 flex-1 max-h-[320px] overflow-y-auto pr-1">
+              {membershipPlans.length === 0 ? (
+                <p className="text-sm text-gray-500">Membership plans are being updated. Check back soon.</p>
+              ) : (
+                membershipPlans.flatMap((plan) =>
+                  (plan.tiers ?? []).map((tier) => (
+                    <button
+                      key={`${plan.planId || plan.id}-${tier.tier}`}
+                      type="button"
+                      onClick={() =>
+                        go({
+                          route: 'MEMBERSHIP',
+                          membershipPlanId: plan.planId || plan.id,
+                          membershipTier: TIER_TO_API[tier.tier] ?? 'Standard',
+                          paymentPlan: 'full',
+                        })
+                      }
+                      className="w-full flex items-center justify-between gap-3 rounded-2xl border border-gray-200 hover:border-violet-400 px-4 py-3 text-left transition-all"
+                    >
+                      <div>
+                        <p className="text-sm font-bold text-gray-900">
+                          {plan.name} · {tier.tier}
+                        </p>
+                        <p className="text-[11px] text-gray-500">{tier.durationDays} days</p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-lg font-black text-gray-900">£{Number(tier.fullPrice).toFixed(2)}</span>
+                        <ArrowRight className="w-4 h-4 text-violet-600" />
+                      </div>
+                    </button>
+                  )),
+                )
+              )}
+            </div>
+          </section>
         </div>
-      )}
 
-      <div className="flex items-center justify-between mb-8">
-        <div className={cn("w-14 h-14 rounded-2xl flex items-center justify-center p-3 shadow-sm transition-transform group-hover:scale-110", isGold ? "bg-white/10" : plan.color)}>
-          <PlanIcon className="w-full h-full" />
-        </div>
-        <div className={cn("text-xs font-semibold uppercase tracking-widest", isGold ? "text-blue-100" : "text-gray-400")}>
-          {plan.name}
-        </div>
-      </div>
-
-      <div className="mb-4">
-        <div className="flex items-baseline gap-1">
-          <span className="text-4xl font-bold">£{finalPrice}</span>
-          <span className={cn("text-sm transition-opacity", isGold ? "text-blue-200" : "text-gray-400")}>/mo</span>
-        </div>
-        {cycle !== 'monthly' && (
-          <div className={cn("text-xs font-bold mt-1", isGold ? "text-green-300" : "text-green-500")}>
-            £{totalPerCycle}/{cycle === 'yearly' ? 'yr' : 'qtr'}
-          </div>
-        )}
-      </div>
-
-      <p className={cn("mb-8 text-sm font-medium leading-relaxed", isGold ? "text-blue-50" : "text-gray-500")}>
-        {plan.description}
-      </p>
-
-      <div className={cn("h-px w-full mb-8", isGold ? "bg-white/20" : "bg-gray-100")} />
-
-      <div className="space-y-4 mb-10 flex-1 text-left">
-        <div className={cn("text-xs font-bold uppercase tracking-widest", isGold ? "text-blue-200/60" : "text-gray-400")}>Plan Inclusion</div>
-        {plan.features.map((f: string, i: number) => (
-          <div key={i} className="flex items-center gap-3">
-            <Check className={cn("w-4 h-4", isGold ? "text-blue-300" : "text-brand-blue")} />
-            <span className={cn("text-sm font-semibold", isGold ? "text-white" : "text-gray-700")}>{f}</span>
-          </div>
-        ))}
-      </div>
-
-      <button 
-        onClick={() => {
-          navigate(`/checkout?plan=${encodeURIComponent(plan.id)}&tier=Normal&billing=${cycle}&isTrial=true`);
-        }}
-        className={cn(
-          "w-full py-4 rounded-2xl font-black text-lg transition-all active:scale-95 shadow-lg",
-          isGold ? "bg-white text-brand-blue hover:bg-blue-50" : "bg-brand-blue text-white hover:bg-blue-600 shadow-blue-500/20"
-        )}
-      >
-        Choose {plan.name}
-      </button>
-
-      <div className={cn("mt-6 text-center text-xs font-semibold uppercase tracking-wider opacity-60", isGold ? "text-blue-100" : "text-gray-400")}>
-        FOR {plan.whoItIsFor}
+        <p className="mt-8 text-center text-xs text-gray-400">
+          Prices and availability are validated server-side at checkout. Access passes, programme participation and memberships each have independent expiry dates.
+        </p>
       </div>
     </div>
-  );
-}
-
-function ComparisonRow({ label, values }: { label: string, values: any[] }) {
-  return (
-    <tr className="hover:bg-gray-50 transition-colors group">
-      <td className="py-6 font-bold text-gray-900 group-hover:text-brand-blue transition-colors">{label}</td>
-      {values.map((v, i) => (
-        <td key={i} className="py-6 text-center font-medium text-gray-600">
-          {typeof v === 'boolean' ? (
-            <div className="flex justify-center">
-              {v ? <Check className="w-5 h-5 text-green-500" /> : <div className="w-5 h-px bg-gray-200" />}
-            </div>
-          ) : v}
-        </td>
-      ))}
-    </tr>
-  );
+  )
 }

@@ -132,7 +132,13 @@ describe('LocalMallOverviewService', () => {
     expect(overview.role).toBe('CUSTOMER');
     expect(overview.localMall?.name).toBe('Rye Lane Local Mall');
     expect(prisma.businessProfile.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { localMallId: 'mall-1', deletedAt: null } }),
+      expect.objectContaining({
+        where: {
+          localMallId: 'mall-1',
+          deletedAt: null,
+          profileSetupCompletedAt: { not: null },
+        },
+      }),
     );
   });
 

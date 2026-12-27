@@ -577,6 +577,7 @@ describe('BusinessService', () => {
         expect.objectContaining({
           where: {
             deletedAt: null,
+            profileSetupCompletedAt: { not: null },
             OR: expect.arrayContaining([
               expect.objectContaining({ businessName: expect.anything() }),
             ]),
@@ -819,6 +820,88 @@ describe('BusinessService', () => {
           data: expect.objectContaining({ businessId: 'b1', fromName: 'Acme', status: 'Open' }),
         }),
       );
+    });
+  });
+
+  // ─── linkGoogleBusiness ────────────────────────
+  describe('linkGoogleBusiness', () => {
+    it('links the verified Google listing to the existing business without creating a user or logging in', async () => {
+      mockGoogleOAuth.verifyEmailGrant.mockReturnValue({
+        email: 'owner@gmail.com',
+        placeId: 'place-123',
+      });
+      mockPrisma.businessProfile.findFirst
+        .mockResolvedValueOnce({ id: 'biz-1' }) // ownership lookup
+        .mockResolvedValueOnce(null); // duplicate check
+      mockPrisma.businessProfile.update.mockResolvedValue({
+        id: 'biz-1',
+        googlePlaceId: 'place-123',
+        isOnGoogle: true,
+      });
+
+      const result = await service.linkGoogleBusiness('user-1', 'biz-1', {
+        grant: 'signed-grant',
+        googlePlaceId: 'place-123',
+        businessName: 'Updated Biz',
+      });
+
+      expect(result.listing).toEqual(
+        expect.objectContaining({ id: 'biz-1', googlePlaceId: 'place-123', isOnGoogle: true }),
+      );
+      expect(mockPrisma.businessProfile.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'biz-1' },
+          data: expect.objectContaining({
+            googlePlaceId: 'place-123',
+            isOnGoogle: true,
+            businessName: 'Updated Biz',
+          }),
+        }),
+      );
+      expect(mockPrisma.user.create).not.toHaveBeenCalled();
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
+      expect(authService.login).not.toHaveBeenCalled();
+    });
+
+    it('rejects link attempts without a valid Google grant', async () => {
+      mockGoogleOAuth.verifyEmailGrant.mockReturnValue(null);
+
+      await expect(
+        service.linkGoogleBusiness('user-1', 'biz-1', {
+          grant: 'forged',
+          googlePlaceId: 'place-123',
+        }),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(mockPrisma.businessProfile.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects a grant whose verified place does not match the submitted place id', async () => {
+      mockGoogleOAuth.verifyEmailGrant.mockReturnValue({
+        email: 'owner@gmail.com',
+        placeId: 'place-real',
+      });
+
+      await expect(
+        service.linkGoogleBusiness('user-1', 'biz-1', {
+          grant: 'signed-grant',
+          googlePlaceId: 'place-other',
+        }),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('rejects linking a business profile owned by another user', async () => {
+      mockGoogleOAuth.verifyEmailGrant.mockReturnValue({
+        email: 'owner@gmail.com',
+        placeId: 'place-123',
+      });
+      mockPrisma.businessProfile.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.linkGoogleBusiness('user-1', 'biz-other', {
+          grant: 'signed-grant',
+          googlePlaceId: 'place-123',
+        }),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 });

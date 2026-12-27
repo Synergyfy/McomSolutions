@@ -8,6 +8,7 @@ import { AffiliateModule } from '../affiliate/affiliate.module';
 import { BusinessAcquisitionModule } from '../affiliate/business-acquisition.module';
 import { ReferralsModule } from '../referrals/referrals.module';
 import { MembershipSyncModule } from '../membership-sync/membership-sync.module';
+import { FoundationalProgrammeModule } from '../foundational-programme/foundational-programme.module';
 import { PricingService } from './pricing.service';
 import { PricingController } from './pricing.controller';
 
@@ -19,6 +20,7 @@ import { PricingController } from './pricing.controller';
     BusinessAcquisitionModule,
     ReferralsModule,
     MembershipSyncModule,
+    FoundationalProgrammeModule,
     BullModule.registerQueue({ name: TASK_EVENT_QUEUE }),
   ],
   controllers: [PricingController],

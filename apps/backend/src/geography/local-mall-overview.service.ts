@@ -165,6 +165,7 @@ export class LocalMallOverviewService {
     const where = {
       localMallId,
       deletedAt: null,
+      profileSetupCompletedAt: { not: null },
       ...(excludeBusinessId ? { id: { not: excludeBusinessId } } : {}),
     };
 

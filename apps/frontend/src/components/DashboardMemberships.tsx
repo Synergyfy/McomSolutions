@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -157,6 +157,41 @@ export default function DashboardMemberships() {
     setSelectedPlanForPayment(paymentPlanPayload);
     setPaymentModalOpen(true);
   };
+
+  // Honour a plan/tier preselected from /pricing for already-signed-in businesses.
+  useEffect(() => {
+    if (plans.length === 0 || typeof window === 'undefined') return;
+    const searchParams = new URLSearchParams(window.location.search);
+    const planId = searchParams.get('membershipPlanId');
+    if (!planId) return;
+    const rawTier = searchParams.get('membershipTier');
+    const tier: 'Standard' | 'Pro' | 'Pro+' =
+      rawTier === 'ProPlus' || rawTier === 'Pro+'
+        ? 'Pro+'
+        : rawTier === 'Pro'
+          ? 'Pro'
+          : 'Standard';
+    const plan = plans.find(
+      (entry) =>
+        entry.planId === planId ||
+        entry.id === planId ||
+        entry.name.toLowerCase() === planId.toLowerCase(),
+    );
+    if (plan) {
+      setSelectedTier(tier);
+      openPaymentForPlan(plan, tier);
+    }
+    ['membershipPlanId', 'membershipTier', 'billing', 'paymentPlan'].forEach((key) =>
+      searchParams.delete(key),
+    );
+    const remaining = searchParams.toString();
+    window.history.replaceState(
+      {},
+      '',
+      `${window.location.pathname}${remaining ? `?${remaining}` : ''}`,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plans]);
 
   const handlePaymentSuccess = () => {
     setPaymentModalOpen(false);

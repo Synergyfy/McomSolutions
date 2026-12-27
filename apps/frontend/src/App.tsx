@@ -16,12 +16,19 @@ import AccessPassesPage from './pages/AccessPassesPage';
 import LoginPage from './pages/LoginPage';
 import CheckoutPage from './pages/CheckoutPage';
 import PayPalReturnPage from './pages/PayPalReturnPage';
+import PayPalCancelPage from './pages/PayPalCancelPage';
 import PaymentSuccessPage from './pages/PaymentSuccessPage';
 import RegistrationEntry from './pages/RegistrationEntry';
 import CustomerRegistration from './pages/CustomerRegistration';
 import AffiliateRoleSelection from './pages/AffiliateRoleSelection';
 import CustomerDashboard from './pages/CustomerDashboard';
 import BusinessOnboarding from './pages/getstarted/BusinessOnboarding';
+import OnboardingRouter from './pages/getstarted/OnboardingRouter';
+import RouteSelection from './pages/onboarding/RouteSelection';
+import SetupPage from './pages/onboarding/SetupPage';
+import PricingPage from './pages/PricingPage';
+import FoundationalAccessPublicPage from './pages/FoundationalAccessPublicPage';
+import ClaimBusinessPage from './pages/ClaimBusinessPage';
 import HighStreetExplanationUX from './pages/section/ui/ux/high-street/page';
 import { AnimatePresence, motion } from 'motion/react';
 import { PricingProvider } from './context/PricingContext';
@@ -144,10 +151,11 @@ function AnimatedRoutes() {
   const isLogin = location.pathname === '/login';
   const isRegister = location.pathname.startsWith('/register');
   const isGetStarted = location.pathname.startsWith('/getstarted') || location.pathname.startsWith('/signup');
+  const isOnboarding = location.pathname.startsWith('/onboarding');
   // The affiliate hub is an authenticated app shell with its own header/sidebar,
   // so the fixed marketing navbar must not overlay it.
   const hideNavFooter =
-    isDashboard || isCustomerDashboard || isAffiliateHub || isTrackingRedirect || isLogin || isAdmin || isRegister || isGetStarted;
+    isDashboard || isCustomerDashboard || isAffiliateHub || isTrackingRedirect || isLogin || isAdmin || isRegister || isGetStarted || isOnboarding;
 
   return (
     <>
@@ -226,7 +234,47 @@ function AnimatedRoutes() {
           <Route path="/privacy" element={<PageWrapper><LegalPage type="privacy" /></PageWrapper>} />
           <Route 
             path="/pricing" 
-            element={<Navigate to="/register" replace />}
+            element={
+              <PageWrapper>
+                <PricingPage />
+              </PageWrapper>
+            }
+          />
+          <Route
+            path="/foundational-access"
+            element={
+              <PageWrapper>
+                <FoundationalAccessPublicPage />
+              </PageWrapper>
+            }
+          />
+          <Route
+            path="/claim-business/:claimToken"
+            element={
+              <PageWrapper>
+                <ClaimBusinessPage />
+              </PageWrapper>
+            }
+          />
+          <Route
+            path="/onboarding/route"
+            element={
+              <ProtectedBusinessRoute>
+                <PageWrapper>
+                  <RouteSelection />
+                </PageWrapper>
+              </ProtectedBusinessRoute>
+            }
+          />
+          <Route
+            path="/onboarding/setup"
+            element={
+              <ProtectedBusinessRoute>
+                <PageWrapper>
+                  <SetupPage />
+                </PageWrapper>
+              </ProtectedBusinessRoute>
+            }
           />
           <Route 
             path="/membership" 
@@ -267,6 +315,30 @@ function AnimatedRoutes() {
             element={
               <PageWrapper>
                 <PayPalReturnPage />
+              </PageWrapper>
+            } 
+          />
+          <Route 
+            path="/payment/paypal/return" 
+            element={
+              <PageWrapper>
+                <PayPalReturnPage />
+              </PageWrapper>
+            } 
+          />
+          <Route 
+            path="/checkout/paypal-cancel" 
+            element={
+              <PageWrapper>
+                <PayPalCancelPage />
+              </PageWrapper>
+            } 
+          />
+          <Route 
+            path="/payment/paypal/cancel" 
+            element={
+              <PageWrapper>
+                <PayPalCancelPage />
               </PageWrapper>
             } 
           />
@@ -375,7 +447,7 @@ function AnimatedRoutes() {
             path="/getstarted/business" 
             element={
               <PageWrapper>
-                <BusinessOnboarding />
+                <OnboardingRouter />
               </PageWrapper>
             } 
           />

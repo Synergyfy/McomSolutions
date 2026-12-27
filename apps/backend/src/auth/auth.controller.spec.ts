@@ -6,6 +6,7 @@ import { GoogleOAuthService } from './google-oauth.service';
 import { ConfigService } from '@nestjs/config';
 import { BadRequestException } from '@nestjs/common';
 import type { Response } from 'express';
+import { FeatureFlagsService } from '../common/feature-flags/feature-flags.service';
 
 describe('AuthController', () => {
   let controller: AuthController;
@@ -47,6 +48,16 @@ describe('AuthController', () => {
         { provide: PrismaService, useValue: mockPrismaService },
         { provide: GoogleOAuthService, useValue: mockGoogleOAuth },
         { provide: ConfigService, useValue: mockConfigService },
+        {
+          provide: FeatureFlagsService,
+          useValue: {
+            isEnabled: jest.fn().mockReturnValue(true),
+            snapshot: jest.fn().mockReturnValue({
+              accountFirstOnboarding: true,
+              foundationalProgramme: true,
+            }),
+          },
+        },
       ],
     }).compile();
 

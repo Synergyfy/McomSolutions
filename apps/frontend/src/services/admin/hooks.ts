@@ -1239,6 +1239,7 @@ export const useUpdateTaskDefinition = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'taskDefinitions'] })
       queryClient.invalidateQueries({ queryKey: ['admin', 'taskOverviewStats'] })
+      queryClient.invalidateQueries({ queryKey: ['admin', 'taskBreakdown'] })
     },
   })
 }
@@ -1263,6 +1264,7 @@ export const useAssignTask = () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'taskDefinitions'] })
       queryClient.invalidateQueries({ queryKey: ['admin', 'taskOverviewStats'] })
       queryClient.invalidateQueries({ queryKey: ['admin', 'taskAssignments', variables.id] })
+      queryClient.invalidateQueries({ queryKey: ['admin', 'taskBreakdown'] })
     },
   })
 }
@@ -1285,7 +1287,17 @@ export const useUpdateTaskAssignmentStatus = () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'taskAssignments'] })
       queryClient.invalidateQueries({ queryKey: ['admin', 'taskDefinitions'] })
       queryClient.invalidateQueries({ queryKey: ['admin', 'taskOverviewStats'] })
+      queryClient.invalidateQueries({ queryKey: ['admin', 'taskBreakdown'] })
     },
+  })
+}
+
+export const useTaskBreakdown = (id?: string) => {
+  return useQuery({
+    queryKey: ['admin', 'taskBreakdown', id],
+    queryFn: () => adminApi.getTaskBreakdown(id!),
+    enabled: !!id,
+    staleTime: 1000 * 30,
   })
 }
 

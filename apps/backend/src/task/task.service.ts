@@ -29,14 +29,44 @@ import {
 import {
   AffiliateTaskStatus,
   CouponDiscountType,
+  PlanTier,
   Prisma,
   Role,
   TaskAccessScope,
   TaskAssignmentStatus,
+  TaskAssignmentTargetKind,
   TaskAudience,
   TaskSource,
   TaskSubmissionType,
 } from '@prisma/client';
+import {
+  ProgrammeAccessEligibilityService,
+  TaskTargetShape,
+} from '../programme-access/eligibility.service';
+import { TaskAssignmentTargetDto } from './dto/task.dto';
+
+type TaskTargetCreateRow = {
+  kind: TaskAssignmentTargetKind;
+  targetKey: string;
+  membershipPlanId: string | null;
+  membershipPlanTier: PlanTier | null;
+  accessPlanId: string | null;
+};
+
+export interface TaskBreakdownStats {
+  assigned: number;
+  completed: number;
+  expired: number;
+  pending: number;
+  inProgress: number;
+}
+
+export interface TaskBreakdownGroup extends TaskBreakdownStats {
+  key: string;
+  label: string;
+  kind: TaskAssignmentTargetKind | 'LEGACY' | 'UNMATCHED';
+  completionRate: number;
+}
 
 @Injectable()
 export class TaskService {
@@ -45,6 +75,7 @@ export class TaskService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly programmeService: ProgrammeService,
+    private readonly eligibility: ProgrammeAccessEligibilityService,
     @Optional() @InjectQueue(TASK_REWARD_QUEUE)
     private readonly rewardQueue?: Queue<TaskRewardJobData>,
     @Optional() @InjectQueue(TASK_COUPON_QUEUE)
@@ -86,6 +117,215 @@ export class TaskService {
         backoff: { type: 'exponential', delay: 2000 },
       },
     );
+  }
+
+  // ─── Task Assignment Targets ──────────────────────────
+  private formatTaskTargets(
+    targets:
+      | Array<{
+          id?: string;
+          kind: TaskAssignmentTargetKind;
+          targetKey?: string;
+          membershipPlanId?: string | null;
+          membershipPlanTier?: string | null;
+          accessPlanId?: string | null;
+          membershipPlan?: { name: string } | null;
+          accessPlan?: { name: string } | null;
+        }>
+      | undefined
+      | null,
+  ) {
+    if (!targets || targets.length === 0) return [];
+    return targets.map((target) => {
+      const tierLabel =
+        target.membershipPlanTier === 'ProPlus'
+          ? 'Pro+'
+          : target.membershipPlanTier ?? null;
+      const label =
+        target.kind === TaskAssignmentTargetKind.TRIAL
+          ? 'Free Trial'
+          : target.kind === TaskAssignmentTargetKind.MEMBERSHIP_PLAN
+            ? `${target.membershipPlan?.name ?? 'Membership'}${tierLabel ? ` · ${tierLabel}` : ''}`
+            : target.accessPlan?.name ?? 'Access Pass';
+      return {
+        id: target.id,
+        kind: target.kind,
+        targetKey:
+          target.targetKey ??
+          this.eligibility.buildTargetKey({
+            kind: target.kind,
+            membershipPlanId: target.membershipPlanId,
+            membershipPlanTier: target.membershipPlanTier as TaskTargetShape['membershipPlanTier'],
+            accessPlanId: target.accessPlanId,
+          }),
+        membershipPlanId: target.membershipPlanId ?? null,
+        membershipPlanName: target.membershipPlan?.name ?? null,
+        membershipPlanTier: target.membershipPlanTier ?? null,
+        accessPlanId: target.accessPlanId ?? null,
+        accessPlanName: target.accessPlan?.name ?? null,
+        label,
+      };
+    });
+  }
+
+  /**
+   * Validate and normalise admin-supplied targets against live plan records.
+   * Returns rows ready for `assignmentTargets.createMany`. An empty array means
+   * "legacy accessScope behaviour".
+   */
+  private async normalizeTaskTargets(
+    targets: TaskAssignmentTargetDto[] | undefined,
+    audience: TaskAudience,
+  ): Promise<TaskTargetCreateRow[]> {
+    if (!targets || targets.length === 0) return [];
+
+    for (const target of targets) {
+      if (target.kind === TaskAssignmentTargetKind.TRIAL) {
+        if (audience === TaskAudience.CUSTOMER) {
+          throw new BadRequestException(
+            'Customers never resolve as trial users — remove the Free Trial target',
+          );
+        }
+        if (target.membershipPlanId || target.accessPlanId || target.membershipPlanTier) {
+          throw new BadRequestException(
+            'Free Trial targets must not include a membership or access plan',
+          );
+        }
+      } else if (target.kind === TaskAssignmentTargetKind.MEMBERSHIP_PLAN) {
+        if (!target.membershipPlanId?.trim()) {
+          throw new BadRequestException(
+            'Select a membership plan for every membership assignment target',
+          );
+        }
+        if (target.accessPlanId) {
+          throw new BadRequestException(
+            'A membership assignment target cannot include an access plan',
+          );
+        }
+      } else if (target.kind === TaskAssignmentTargetKind.ACCESS_PLAN) {
+        if (!target.accessPlanId?.trim()) {
+          throw new BadRequestException(
+            'Select an access pass for every access pass assignment target',
+          );
+        }
+        if (target.membershipPlanId || target.membershipPlanTier) {
+          throw new BadRequestException(
+            'An access pass assignment target cannot include a membership plan',
+          );
+        }
+      }
+    }
+
+    const membershipPlanIds = [
+      ...new Set(
+        targets
+          .map((t) => t.membershipPlanId?.trim())
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    const accessPlanIds = [
+      ...new Set(
+        targets.map((t) => t.accessPlanId?.trim()).filter((id): id is string => Boolean(id)),
+      ),
+    ];
+
+    const [plans, accessPlans] = await Promise.all([
+      membershipPlanIds.length
+        ? this.prisma.membershipPlan.findMany({
+            where: { id: { in: membershipPlanIds }, deletedAt: null },
+            select: { id: true, name: true, tiers: { select: { tier: true } } },
+          })
+        : Promise.resolve([] as Array<{ id: string; name: string; tiers: { tier: string }[] }>),
+      accessPlanIds.length
+        ? this.prisma.accessPlan.findMany({
+            where: { id: { in: accessPlanIds }, deletedAt: null },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([] as Array<{ id: string; name: string }>),
+    ]);
+    const planById = new Map(plans.map((plan) => [plan.id, plan]));
+    const accessPlanById = new Map(accessPlans.map((plan) => [plan.id, plan]));
+
+    for (const planId of membershipPlanIds) {
+      if (!planById.has(planId)) {
+        throw new BadRequestException(
+          `Membership plan "${planId}" does not exist or has been deleted`,
+        );
+      }
+    }
+    for (const planId of accessPlanIds) {
+      if (!accessPlanById.has(planId)) {
+        throw new BadRequestException(
+          `Access plan "${planId}" does not exist or has been deleted`,
+        );
+      }
+    }
+
+    const seenKeys = new Set<string>();
+    const rows: TaskTargetCreateRow[] = [];
+
+    for (const target of targets) {
+      if (target.kind === TaskAssignmentTargetKind.MEMBERSHIP_PLAN) {
+        const planId = target.membershipPlanId!.trim();
+        const plan = planById.get(planId)!;
+        if (target.membershipPlanTier) {
+          const offersTier = plan.tiers.some((tier) => tier.tier === target.membershipPlanTier);
+          if (!offersTier) {
+            throw new BadRequestException(
+              `Membership plan "${plan.name}" does not offer the ${target.membershipPlanTier} variant`,
+            );
+          }
+        }
+        const targetKey = this.eligibility.buildTargetKey({
+          kind: target.kind,
+          membershipPlanId: planId,
+          membershipPlanTier: target.membershipPlanTier,
+        });
+        if (seenKeys.has(targetKey)) {
+          throw new BadRequestException('Duplicate task assignment target');
+        }
+        seenKeys.add(targetKey);
+        rows.push({
+          kind: target.kind,
+          targetKey,
+          membershipPlanId: planId,
+          membershipPlanTier: target.membershipPlanTier ?? null,
+          accessPlanId: null,
+        });
+      } else if (target.kind === TaskAssignmentTargetKind.ACCESS_PLAN) {
+        const planId = target.accessPlanId!.trim();
+        const targetKey = this.eligibility.buildTargetKey({
+          kind: target.kind,
+          accessPlanId: planId,
+        });
+        if (seenKeys.has(targetKey)) {
+          throw new BadRequestException('Duplicate task assignment target');
+        }
+        seenKeys.add(targetKey);
+        rows.push({
+          kind: target.kind,
+          targetKey,
+          membershipPlanId: null,
+          membershipPlanTier: null,
+          accessPlanId: planId,
+        });
+      } else {
+        const targetKey = this.eligibility.buildTargetKey({ kind: target.kind });
+        if (seenKeys.has(targetKey)) {
+          throw new BadRequestException('Duplicate task assignment target');
+        }
+        seenKeys.add(targetKey);
+        rows.push({
+          kind: target.kind,
+          targetKey,
+          membershipPlanId: null,
+          membershipPlanTier: null,
+          accessPlanId: null,
+        });
+      }
+    }
+
+    return rows;
   }
 
   // ─── Feature Keys Registry ────────────────────────────
@@ -157,6 +397,13 @@ export class TaskService {
         rewardCouponAccessPlans: {
           include: { accessPlan: { select: { id: true, name: true } } },
         },
+        assignmentTargets: {
+          orderBy: { createdAt: 'asc' },
+          include: {
+            membershipPlan: { select: { name: true } },
+            accessPlan: { select: { name: true } },
+          },
+        },
         _count: { select: { issuedCoupons: true } },
       },
     });
@@ -172,7 +419,7 @@ export class TaskService {
         .filter((a) => a.rewardGranted)
         .reduce((acc, a) => acc + a.rewardPoints, 0);
 
-      const { assignments, _count, ...rest } = task;
+      const { assignments, _count, assignmentTargets, ...rest } = task;
       return {
         ...rest,
         rewardCouponPlans: (task.rewardCouponPlans ?? []).map((link) => ({
@@ -183,6 +430,7 @@ export class TaskService {
           id: link.accessPlan.id,
           name: link.accessPlan.name,
         })),
+        targets: this.formatTaskTargets(assignmentTargets),
         issuedCouponCount: _count?.issuedCoupons ?? 0,
         stats: {
           totalAssigned,
@@ -210,6 +458,13 @@ export class TaskService {
         rewardCouponAccessPlans: {
           include: { accessPlan: { select: { id: true, name: true } } },
         },
+        assignmentTargets: {
+          orderBy: { createdAt: 'asc' },
+          include: {
+            membershipPlan: { select: { name: true } },
+            accessPlan: { select: { name: true } },
+          },
+        },
       },
     });
 
@@ -217,7 +472,11 @@ export class TaskService {
       throw new NotFoundException(`Task with ID ${id} not found`);
     }
 
-    return { success: true, data: task };
+    const { assignmentTargets, ...rest } = task;
+    return {
+      success: true,
+      data: { ...rest, targets: this.formatTaskTargets(assignmentTargets) },
+    };
   }
 
   // ─── Task Source Helpers ──────────────────────────
@@ -472,6 +731,8 @@ export class TaskService {
       expiresAt: rewardExpiresAt,
     });
 
+    const targetRows = await this.normalizeTaskTargets(dto.targets, dto.targetAudience);
+
     const task = await this.prisma.taskDefinition.create({
       data: {
         title,
@@ -498,6 +759,13 @@ export class TaskService {
         rewardCouponAppliesToAllAccess: rewardAppliesToAllAccess,
         rewardCouponValidDays: rewardEnabled ? dto.rewardCouponValidDays ?? null : null,
         rewardCouponExpiresAt: rewardEnabled ? rewardExpiresAt : null,
+        ...(targetRows.length > 0
+          ? {
+              assignmentTargets: {
+                create: targetRows,
+              },
+            }
+          : {}),
         ...(rewardPlanIds.length > 0
           ? {
               rewardCouponPlans: {
@@ -527,7 +795,22 @@ export class TaskService {
       adminName,
     );
 
-    return { success: true, data: task };
+    return {
+      success: true,
+      data:
+        targetRows.length > 0
+          ? {
+              ...task,
+              targets: targetRows.map((row) => ({
+                kind: row.kind,
+                targetKey: row.targetKey,
+                membershipPlanId: row.membershipPlanId,
+                membershipPlanTier: row.membershipPlanTier,
+                accessPlanId: row.accessPlanId,
+              })),
+            }
+          : task,
+    };
   }
 
   async updateTaskDefinition(id: string, dto: UpdateTaskDefinitionDto, adminName = 'Admin') {
@@ -536,6 +819,7 @@ export class TaskService {
       include: {
         rewardCouponPlans: { select: { planId: true } },
         rewardCouponAccessPlans: { select: { accessPlanId: true } },
+        assignmentTargets: { orderBy: { createdAt: 'asc' } },
       },
     });
     if (!existing) {
@@ -667,6 +951,15 @@ export class TaskService {
       dto.rewardCouponValidDays !== undefined ||
       dto.rewardCouponExpiresAt !== undefined;
 
+    const targetsTouched = dto.targets !== undefined;
+    let targetRows: TaskTargetCreateRow[] = [];
+    if (targetsTouched) {
+      targetRows = await this.normalizeTaskTargets(
+        dto.targets,
+        dto.targetAudience ?? existing.targetAudience,
+      );
+    }
+
     let rewardPlanIds: string[] = (existing.rewardCouponPlans ?? []).map((link) => link.planId);
     let rewardAccessPlanIds: string[] = (existing.rewardCouponAccessPlans ?? []).map(
       (link) => link.accessPlanId,
@@ -728,20 +1021,30 @@ export class TaskService {
       rewardAccessPlanIds = enabled ? accessPlanIds : [];
     }
 
-    const task = couponTouched
+    const task = couponTouched || targetsTouched
       ? await this.prisma.$transaction(async (tx) => {
           const updated = await tx.taskDefinition.update({ where: { id }, data });
-          await tx.taskRewardCouponPlan.deleteMany({ where: { taskId: id } });
-          await tx.taskRewardCouponAccessPlan.deleteMany({ where: { taskId: id } });
-          if (rewardPlanIds.length > 0) {
-            await tx.taskRewardCouponPlan.createMany({
-              data: rewardPlanIds.map((planId) => ({ taskId: id, planId })),
-            });
+          if (couponTouched) {
+            await tx.taskRewardCouponPlan.deleteMany({ where: { taskId: id } });
+            await tx.taskRewardCouponAccessPlan.deleteMany({ where: { taskId: id } });
+            if (rewardPlanIds.length > 0) {
+              await tx.taskRewardCouponPlan.createMany({
+                data: rewardPlanIds.map((planId) => ({ taskId: id, planId })),
+              });
+            }
+            if (rewardAccessPlanIds.length > 0) {
+              await tx.taskRewardCouponAccessPlan.createMany({
+                data: rewardAccessPlanIds.map((accessPlanId) => ({ taskId: id, accessPlanId })),
+              });
+            }
           }
-          if (rewardAccessPlanIds.length > 0) {
-            await tx.taskRewardCouponAccessPlan.createMany({
-              data: rewardAccessPlanIds.map((accessPlanId) => ({ taskId: id, accessPlanId })),
-            });
+          if (targetsTouched) {
+            await tx.taskAssignmentTarget.deleteMany({ where: { taskId: id } });
+            if (targetRows.length > 0) {
+              await tx.taskAssignmentTarget.createMany({
+                data: targetRows.map((row) => ({ ...row, taskId: id })),
+              });
+            }
           }
           return updated;
         })
@@ -755,7 +1058,21 @@ export class TaskService {
       adminName,
     );
 
-    return { success: true, data: task };
+    return {
+      success: true,
+      data: targetsTouched
+        ? {
+            ...task,
+            targets: targetRows.map((row) => ({
+              kind: row.kind,
+              targetKey: row.targetKey,
+              membershipPlanId: row.membershipPlanId,
+              membershipPlanTier: row.membershipPlanTier,
+              accessPlanId: row.accessPlanId,
+            })),
+          }
+        : task,
+    };
   }
 
   async deleteTaskDefinition(id: string, adminName = 'Admin') {
@@ -779,11 +1096,15 @@ export class TaskService {
 
   // ─── Task Assignment (Bulk or Targeted) ───────────────
   async assignTask(taskId: string, dto: AssignTaskDto, adminName = 'Admin') {
-    const task = await this.prisma.taskDefinition.findUnique({ where: { id: taskId } });
+    const task = await this.prisma.taskDefinition.findUnique({
+      where: { id: taskId },
+      include: { assignmentTargets: { orderBy: { createdAt: 'asc' } } },
+    });
     if (!task) {
       throw new NotFoundException(`Task with ID ${taskId} not found`);
     }
 
+    const targets = task.assignmentTargets ?? [];
     let userIdsToTarget: { id: string; role: Role }[] = [];
 
     if (dto.userIds && dto.userIds.length > 0) {
@@ -807,6 +1128,19 @@ export class TaskService {
         where: { role: roleFilter },
         select: { id: true, role: true },
       });
+
+      // Targeted tasks only auto-assign users whose current entitlements match
+      // at least one configured target. Legacy tasks (no targets) keep the
+      // exact role-based bulk assignment behaviour above.
+      if (targets.length > 0 && userIdsToTarget.length > 0) {
+        const snapshots = await this.eligibility.resolveTargetSnapshots(
+          userIdsToTarget.map((u) => u.id),
+        );
+        userIdsToTarget = userIdsToTarget.filter((user) => {
+          const snapshot = snapshots.get(user.id);
+          return Boolean(snapshot && this.eligibility.matchesAnyTarget(snapshot, targets));
+        });
+      }
     }
 
     if (userIdsToTarget.length === 0) {
@@ -952,6 +1286,140 @@ export class TaskService {
         page,
         limit,
         totalPages: Math.ceil(total / limit),
+      },
+    };
+  }
+
+  // ─── Admin: Task Completion Breakdown By Target Group ──
+  // Returns per-group assignment/completion analytics for a task. Targeted
+  // tasks group users by their matched target (membership → access → trial
+  // priority); legacy tasks return a single Legacy scope bucket so existing
+  // reporting is preserved.
+  async getTaskBreakdown(taskId: string) {
+    const task = await this.prisma.taskDefinition.findUnique({
+      where: { id: taskId },
+      include: {
+        assignmentTargets: {
+          orderBy: { createdAt: 'asc' },
+          include: {
+            membershipPlan: { select: { name: true } },
+            accessPlan: { select: { name: true } },
+          },
+        },
+      },
+    });
+    if (!task) {
+      throw new NotFoundException(`Task with ID ${taskId} not found`);
+    }
+
+    const assignments = await this.prisma.userTaskAssignment.findMany({
+      where: { taskId },
+      select: { id: true, userId: true, status: true, deadlineAt: true },
+    });
+    const now = new Date();
+
+    const groups = new Map<string, TaskBreakdownGroup>();
+    const createGroup = (
+      key: string,
+      label: string,
+      kind: TaskBreakdownGroup['kind'],
+    ): TaskBreakdownGroup => ({
+      key,
+      label,
+      kind,
+      assigned: 0,
+      completed: 0,
+      expired: 0,
+      pending: 0,
+      inProgress: 0,
+      completionRate: 0,
+    });
+    const record = (group: TaskBreakdownGroup, status: TaskAssignmentStatus, deadlineAt: Date) => {
+      group.assigned += 1;
+      const isOpen =
+        status === TaskAssignmentStatus.PENDING || status === TaskAssignmentStatus.IN_PROGRESS;
+      if (status === TaskAssignmentStatus.COMPLETED) {
+        group.completed += 1;
+      } else if (status === TaskAssignmentStatus.EXPIRED || (isOpen && deadlineAt < now)) {
+        group.expired += 1;
+      } else if (status === TaskAssignmentStatus.IN_PROGRESS) {
+        group.inProgress += 1;
+      } else {
+        group.pending += 1;
+      }
+    };
+
+    const targets = task.assignmentTargets ?? [];
+    if (targets.length > 0) {
+      const orderedTargets = this.eligibility.orderTargetsByPriority(targets);
+      const formattedTargets = this.formatTaskTargets(orderedTargets);
+      orderedTargets.forEach((target, index) => {
+        const key =
+          target.targetKey ??
+          this.eligibility.buildTargetKey({
+            kind: target.kind,
+            membershipPlanId: target.membershipPlanId,
+            membershipPlanTier: target.membershipPlanTier,
+            accessPlanId: target.accessPlanId,
+          });
+        const formatted = formattedTargets[index];
+        if (!groups.has(key)) {
+          groups.set(key, createGroup(key, formatted?.label ?? key, target.kind));
+        }
+      });
+
+      const snapshots = await this.eligibility.resolveTargetSnapshots(
+        assignments.map((a) => a.userId),
+      );
+      for (const assignment of assignments) {
+        const snapshot = snapshots.get(assignment.userId);
+        const matched = snapshot
+          ? this.eligibility.firstMatchingTarget(snapshot, orderedTargets)
+          : null;
+        const key = matched
+          ? matched.targetKey ??
+            this.eligibility.buildTargetKey({
+              kind: matched.kind,
+              membershipPlanId: matched.membershipPlanId,
+              membershipPlanTier: matched.membershipPlanTier,
+              accessPlanId: matched.accessPlanId,
+            })
+          : 'UNMATCHED';
+        let group = groups.get(key);
+        if (!group) {
+          group = createGroup(key, 'No longer eligible', 'UNMATCHED');
+          groups.set(key, group);
+        }
+        record(group, assignment.status, assignment.deadlineAt);
+      }
+    } else {
+      const scope = task.accessScope;
+      const labels: Record<TaskAccessScope, string> = {
+        [TaskAccessScope.ALL]: 'Legacy: All users',
+        [TaskAccessScope.PAID]: 'Legacy: Paid members',
+        [TaskAccessScope.TRIAL]: 'Legacy: Trial users',
+      };
+      const key = `LEGACY:${scope}`;
+      const group = createGroup(key, labels[scope] ?? `Legacy: ${scope}`, 'LEGACY');
+      for (const assignment of assignments) {
+        record(group, assignment.status, assignment.deadlineAt);
+      }
+      groups.set(key, group);
+    }
+
+    const result: TaskBreakdownGroup[] = [...groups.values()].map((group) => ({
+      ...group,
+      completionRate:
+        group.assigned > 0 ? Math.round((group.completed / group.assigned) * 100) : 0,
+    }));
+
+    return {
+      success: true,
+      data: {
+        taskId,
+        totalAssigned: assignments.length,
+        hasTargets: targets.length > 0,
+        groups: result,
       },
     };
   }
@@ -1336,108 +1804,19 @@ export class TaskService {
   }
 
   // ─── Programme Access (paid membership vs trial) ──────
-  private async getProgrammeAccessSettings() {
-    const rows = await this.prisma.programmeSetting.findMany({
-      where: { key: { in: ['verification_required', 'trial_access_days'] } },
-      select: { key: true, value: true, updatedAt: true },
-    });
-    const map = new Map(rows.map((row) => [row.key, row]));
-    const verificationSetting = map.get('verification_required');
-    const trialSetting = map.get('trial_access_days');
-    const configuredTrialDays = trialSetting ? parseInt(trialSetting.value, 10) : 14;
-
-    return {
-      verificationRequired: verificationSetting ? verificationSetting.value === 'true' : true,
-      trialDays: Number.isNaN(configuredTrialDays) ? 14 : configuredTrialDays,
-      verificationOptionalSince: verificationSetting?.updatedAt ?? null,
-    };
+  // Eligibility logic is shared with the Foundational Access Programme and
+  // lives in ProgrammeAccessEligibilityService (pure resolver + batched
+  // entitlement lookups). These wrappers keep the task-engine call sites
+  // readable without duplicating behaviour.
+  private getProgrammeAccessSettings() {
+    return this.eligibility.getProgrammeAccessSettings();
   }
 
   private resolveUserAccess(
-    user: {
-      role: Role;
-      businessProfile: {
-        membershipStatus: string;
-        membershipPlanName: string | null;
-        membershipExpiresAt: Date | null;
-        hasPaidVerificationFee: boolean;
-        verificationFeePaidAt: Date | null;
-        trialAccessDays: number;
-        trialAccessExpiresAt: Date | null;
-        createdAt: Date;
-      } | null;
-      customerProfile: { membershipStatus: string } | null;
-    },
-    settings: {
-      verificationRequired: boolean;
-      trialDays: number;
-      verificationOptionalSince: Date | null;
-    },
-  ): { isPaid: boolean; isTrial: boolean } {
-    const now = new Date();
-    const businessProfile = user.businessProfile;
-
-    const membershipStatus = (businessProfile?.membershipStatus ?? '').toLowerCase();
-    const membershipExpiresAt = businessProfile?.membershipExpiresAt
-      ? new Date(businessProfile.membershipExpiresAt)
-      : null;
-    const hasActiveMembership =
-      Boolean(businessProfile?.membershipPlanName) &&
-      ['active', 'trial', 'past_due'].includes(membershipStatus) &&
-      (!membershipExpiresAt || membershipExpiresAt.getTime() > now.getTime());
-
-    if (hasActiveMembership) {
-      return { isPaid: true, isTrial: false };
-    }
-
-    if (user.role === Role.CUSTOMER) {
-      const customerStatus = (user.customerProfile?.membershipStatus ?? '').toLowerCase();
-      return {
-        isPaid: customerStatus === 'active' || customerStatus === 'past_due',
-        isTrial: false,
-      };
-    }
-
-    if (!businessProfile) {
-      return { isPaid: false, isTrial: false };
-    }
-
-    // Mirrors the dashboard-access configuration: verification is mandatory
-    // unless an admin turns it off, and the trial length comes from settings.
-    const hasTrialEntitlement =
-      Boolean(businessProfile.hasPaidVerificationFee) || !settings.verificationRequired;
-
-    let trialExpiresAt = businessProfile.trialAccessExpiresAt
-      ? new Date(businessProfile.trialAccessExpiresAt)
-      : null;
-
-    if (!trialExpiresAt && businessProfile.hasPaidVerificationFee && businessProfile.verificationFeePaidAt) {
-      const paidAt = new Date(businessProfile.verificationFeePaidAt);
-      const days = businessProfile.trialAccessDays || settings.trialDays;
-      trialExpiresAt = new Date(paidAt.getTime() + days * 24 * 60 * 60 * 1000);
-    }
-
-    if (!trialExpiresAt && !settings.verificationRequired) {
-      const profileCreatedAt = businessProfile.createdAt ? new Date(businessProfile.createdAt) : null;
-      const optionalSince = settings.verificationOptionalSince;
-      const trialStartedAt =
-        !profileCreatedAt
-          ? optionalSince
-          : optionalSince && optionalSince.getTime() > profileCreatedAt.getTime()
-            ? optionalSince
-            : profileCreatedAt;
-      if (trialStartedAt && !Number.isNaN(trialStartedAt.getTime())) {
-        trialExpiresAt = new Date(
-          trialStartedAt.getTime() + settings.trialDays * 24 * 60 * 60 * 1000,
-        );
-      }
-    }
-
-    const isTrial =
-      hasTrialEntitlement &&
-      Boolean(trialExpiresAt && trialExpiresAt.getTime() > now.getTime());
-
-    return { isPaid: false, isTrial };
+    user: Parameters<ProgrammeAccessEligibilityService['resolveUserAccess']>[0],
+    settings: Parameters<ProgrammeAccessEligibilityService['resolveUserAccess']>[1],
+  ) {
+    return this.eligibility.resolveUserAccess(user, settings);
   }
 
   // ─── User-Facing View: List My Tasks ──────────────────
@@ -1455,12 +1834,15 @@ export class TaskService {
             id: true,
             membershipStatus: true,
             membershipPlanName: true,
+            membershipTier: true,
             membershipExpiresAt: true,
             hasPaidVerificationFee: true,
             verificationFeePaidAt: true,
             trialAccessDays: true,
             trialAccessExpiresAt: true,
             createdAt: true,
+            selectedRoute: true,
+            profileSetupCompletedAt: true,
           },
         },
         customerProfile: { select: { membershipStatus: true } },
@@ -1486,13 +1868,28 @@ export class TaskService {
     if (access.isPaid) accessScopes.push(TaskAccessScope.PAID);
     if (access.isTrial) accessScopes.push(TaskAccessScope.TRIAL);
 
-    // Find all active task definitions this user is eligible to see.
+    // Find all active task definitions offered to this audience. Targeted tasks
+    // are filtered below against the user's current entitlements.
+    const audienceWhere = {
+      isActive: true,
+      targetAudience: { in: [audience, TaskAudience.BOTH] },
+    };
     const activeTasks = await this.prisma.taskDefinition.findMany({
-      where: {
-        isActive: true,
-        targetAudience: { in: [audience, TaskAudience.BOTH] },
-        accessScope: { in: accessScopes },
-      },
+      where: audienceWhere,
+      include: { assignmentTargets: { orderBy: { createdAt: 'asc' } } },
+    });
+
+    const hasTargetedTasks = activeTasks.some(
+      (task) => (task.assignmentTargets?.length ?? 0) > 0,
+    );
+    const snapshot = hasTargetedTasks
+      ? await this.eligibility.resolveTargetSnapshot(userId)
+      : null;
+
+    const eligibleActiveTasks = activeTasks.filter((task) => {
+      const targets = task.assignmentTargets ?? [];
+      if (targets.length === 0) return accessScopes.includes(task.accessScope);
+      return Boolean(snapshot && this.eligibility.matchesAnyTarget(snapshot, targets));
     });
 
     // Check which ones are already assigned to this user
@@ -1504,7 +1901,7 @@ export class TaskService {
 
     const toAssign = pauseState.paused
       ? []
-      : activeTasks.filter((t) => !existingIds.has(t.id));
+      : eligibleActiveTasks.filter((t) => !existingIds.has(t.id));
     if (toAssign.length > 0) {
       const now = new Date();
       await this.prisma.userTaskAssignment.createMany({
@@ -1527,12 +1924,11 @@ export class TaskService {
       where: {
         userId,
         task: {
-          accessScope: { in: accessScopes },
           targetAudience: { in: [audience, TaskAudience.BOTH] },
         },
       },
       include: {
-        task: true,
+        task: { include: { assignmentTargets: { orderBy: { createdAt: 'asc' } } } },
         rewardCoupon: {
           select: {
             id: true,
@@ -1551,24 +1947,29 @@ export class TaskService {
       ],
     });
 
-    // The programme length is driven by the task engine: every configured task
-    // contributes its completion window (deadlineDays).
-    const programmeAggregate = await this.prisma.taskDefinition.aggregate({
-      where: {
-        isActive: true,
-        targetAudience: { in: [audience, TaskAudience.BOTH] },
-      },
-      _sum: { deadlineDays: true },
-      _count: { _all: true },
+    // Legacy tasks keep the exact historical visibility rule (current access
+    // scope must still match). Targeted tasks stay visible once assigned so
+    // completed history is never lost when an entitlement later expires.
+    const visibleAssignments = assignments.filter((assignment) => {
+      const targets = assignment.task.assignmentTargets ?? [];
+      if (targets.length > 0) return true;
+      return accessScopes.includes(assignment.task.accessScope);
     });
-    const totalProgrammeDays = programmeAggregate._sum.deadlineDays ?? 0;
-    const configuredTaskCount = programmeAggregate._count._all;
+
+    // The programme length is driven by the task engine: only tasks actually
+    // offered to this user (matching their access scope and any assignment
+    // targets) contribute their completion window (deadlineDays).
+    const totalProgrammeDays = eligibleActiveTasks.reduce(
+      (sum, task) => sum + (task.deadlineDays ?? 0),
+      0,
+    );
+    const configuredTaskCount = eligibleActiveTasks.length;
 
     // Active delegations for these programme assignments (used by the dashboard
     // to show "Delegated" and disable the delegate action).
     const delegations = await this.prisma.affiliateTask.findMany({
       where: {
-        sourceAssignmentId: { in: assignments.map((a) => a.id) },
+        sourceAssignmentId: { in: visibleAssignments.map((a) => a.id) },
         status: {
           notIn: [AffiliateTaskStatus.CANCELLED, AffiliateTaskStatus.DECLINED],
         },
@@ -1587,7 +1988,7 @@ export class TaskService {
 
     return {
       success: true,
-      data: assignments.map((a) => {
+      data: visibleAssignments.map((a) => {
         const now = referenceNow;
         const daysRemaining = Math.max(
           0,
@@ -1607,6 +2008,11 @@ export class TaskService {
           externalClientId: a.task.externalClientId,
           externalPlatformSlug: a.task.externalPlatformSlug,
           accessScope: a.task.accessScope,
+          targets: this.formatTaskTargets(a.task.assignmentTargets).map((target) => ({
+            kind: target.kind,
+            targetKey: target.targetKey,
+            label: target.label,
+          })),
           submissionType: a.task.submissionType,
           actionUrl: a.task.actionUrl,
           actionLabel: a.task.actionLabel,

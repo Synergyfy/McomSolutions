@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foundational Access Programme — Step-by-Step Walkthrough</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f8fafc; color: #0f172a; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; line-height: 1.55; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 40px 24px 80px; }
+  header.hero { background: linear-gradient(135deg, #0f172a 0%, #1e293b 60%, #9a3412 100%); color: white; border-radius: 24px; padding: 36px 40px; margin-bottom: 28px; }
+  header.hero h1 { margin: 0 0 8px; font-size: 32px; line-height: 1.2; }
+  header.hero p { margin: 0; color: #e2e8f0; max-width: 760px; }
+  header.hero .meta { margin-top: 16px; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: #fdba74; font-weight: 700; }
+  section.card { background: white; border: 1px solid #e2e8f0; border-radius: 20px; padding: 28px 32px; margin: 22px 0; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+  section.card > h2 { margin: 0 0 6px; font-size: 24px; color: #0f172a; }
+  section.card > p.lead { margin: 0 0 18px; color: #475569; }
+  h3 { margin: 22px 0 8px; font-size: 16px; color: #9a3412; }
+  p { margin: 8px 0; }
+  code { background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 5px; padding: 1px 5px; font-size: .9em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  pre { background: #0f172a; color: #e2e8f0; padding: 16px 18px; border-radius: 12px; overflow-x: auto; font-size: 12.5px; line-height: 1.55; }
+  pre code { background: transparent; border: 0; padding: 0; color: inherit; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0 4px; font-size: 13px; overflow: hidden; border-radius: 12px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+  th { background: #f8fafc; color: #334155; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+  tr:last-child td { border-bottom: 0; }
+  .step { border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px 22px 22px; margin: 18px 0 26px; background: #fff; break-inside: avoid; }
+  .step-head { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 6px; }
+  .badge { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; min-width: 38px; height: 38px; border-radius: 12px; background: #ea580c; color: white; font-weight: 800; font-size: 15px; box-shadow: 0 3px 10px rgba(234,88,12,.25); }
+  .step h3 { margin: 2px 0 0; font-size: 18px; color: #0f172a; }
+  .step ul { margin: 8px 0 14px; padding-left: 20px; }
+  .step li { margin: 6px 0; color: #334155; font-size: 14px; }
+  figure { margin: 12px 0 0; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background: #f8fafc; }
+  figure img { display: block; width: 100%; height: auto; }
+  figcaption { padding: 8px 12px; font-size: 11.5px; color: #64748b; background: #f8fafc; border-top: 1px solid #e2e8f0; }
+  .callout { border-left: 4px solid #ea580c; background: #fff7ed; padding: 12px 14px; border-radius: 8px; margin: 12px 0; font-size: 13.5px; color: #7c2d12; }
+  .muted { color: #64748b; font-size: 13px; }
+  @media print { body { background: white; } .wrap { max-width: none; padding: 0; } section.card, .step { box-shadow: none; break-inside: avoid; } header.hero { border-radius: 0; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="hero">
+  <h1>Foundational Access Programme — Step-by-Step Walkthrough</h1>
+  <p>How the redesigned Central Hub Solution onboarding, Foundational Access Programme, admin builder, approvals, and 247GBS Affiliates integration work end-to-end.</p>
+  <div class="meta">Local E2E guide · Central Hub + 247GBS Affiliates · 27 Dec 2026</div>
+</header>
+<section class="card">
+<h2>Before you start</h2>
+<p class="lead">These steps describe how the Foundational Access Programme, account-first onboarding, approvals and the 247GBS Affiliate integration work end-to-end in the local environment.</p>
+<h3>Running the applications</h3>
+<pre><code># 1. Central Hub backend (port 3010)
+cd /home/azeem/Documents/projects/synergify/central-hub-solution/apps/backend
+npx prisma migrate deploy
+npx ts-node prisma/seed.ts
+npm run start:dev
+
+# 2. Central Hub frontend (port 3000)
+cd ../frontend
+npm run dev
+
+# 3. 247GBS Affiliates API (port 7088)
+cd /home/azeem/Documents/projects/synergify/247gbsaffiliates/apps/api
+npm run start:dev
+
+# 4. 247GBS Affiliates web (port 7089)
+cd ../web
+node scripts/serve.mjs dev</code></pre>
+<h3>Local feature flags</h3>
+<p>The new onboarding and Foundational Access UI are behind flags. The local backend <code>.env</code> needs both of these set to <code>true</code>:</p>
+<pre><code>ACCOUNT_FIRST_ONBOARDING_ENABLED="true"
+FOUNDATIONAL_PROGRAMME_ENABLED="true"</code></pre>
+<p>The Central frontend <code>.env</code> needs <code>VITE_ACCOUNT_FIRST_ONBOARDING="true"</code>. The 247GBS web app <code>.env.local</code> should point at local services:</p>
+<pre><code>PORT=7089
+HOST=0.0.0.0
+NEXT_PUBLIC_API_URL=http://localhost:7088/api/v1
+NEXT_PUBLIC_CENTRAL_HUB_URL=http://localhost:3000</code></pre>
+<h3>Local test accounts</h3>
+<table><thead><tr><th>Role</th><th>Email</th><th>Password</th></tr></thead><tbody><tr><td>CHS Admin</td><td>admin@centralhubsolution.com</td><td>AdminPass2026!</td></tr><tr><td>Business owner (completed programme)</td><td>toby.bakery.e2e.1798325000@mcomtest.co.uk</td><td>TestPass123!</td></tr><tr><td>Business owner (completed programme, second account)</td><td>toby.bakery.two.1798325000@mcomtest.co.uk</td><td>TestPass123!</td></tr><tr><td>Business owner (claimed nomination + free trial)</td><td>owner.nominated@example.com</td><td>TestPass123!</td></tr><tr><td>247GBS Account Manager</td><td>am.e2e@mcomtest.co.uk</td><td>TestPass123!</td></tr><tr><td>247GBS Agent</td><td>agent.e2e@mcomtest.co.uk</td><td>TestPass123!</td></tr><tr><td>247GBS Consultant</td><td>consultant.e2e@mcomtest.co.uk</td><td>TestPass123!</td></tr><tr><td>Customer (nomination panel)</td><td>alice@email.com</td><td>TestPass123!</td></tr></tbody></table>
+<p>You can also create a fresh business account through the normal <code>/getstarted/business</code> signup flow. All screenshots in the walkthrough below were captured against the local running apps.</p>
+</section>
+<section class="card">
+<h2>Part A — Admin configuration</h2>
+<p class="lead">The admin builds a versioned Foundational Access Programme inside a programme-scoped six-step configuration wizard. Open <strong>Foundational Access</strong> to see all programmes first; clicking a programme card opens Steps 1–6: <strong>Details &amp; Options → Content Builder → Progression Rules → Participants → Reviews → Analytics</strong>. Every step shows a description banner with <strong>Previous / Next</strong> buttons, every input has a <code>?</code> tooltip explaining it in plain English, and every form ends with a footnote explaining what submitting it actually does. Step 6 <strong>Analytics</strong> reports enrolments, completion rates, revenue and recommended outcomes for the open programme across all its versions.</p>
+<article class="step">
+<div class="step-head">
+<div class="badge">1</div>
+<h3>Step 1 — Sign in to the CHS admin</h3>
+</div>
+<ul>
+<li>Open <code>http://localhost:3000/admin/login</code>.</li>
+<li>Sign in with the admin account (<code>admin@centralhubsolution.com</code> / <code>AdminPass2026!</code>).</li>
+</ul>
+<figure><img src="walkthrough-screenshots/01-admin-login.png" alt="Step 1 — Sign in to the CHS admin" loading="lazy"><figcaption>Step 1 — Sign in to the CHS admin · <code>walkthrough-screenshots/01-admin-login.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">2</div>
+<h3>Step 2 — Open Foundational Access → Your Foundational Programmes → Details &amp; Options</h3>
+</div>
+<ul>
+<li>In the admin sidebar go to <strong>PROGRAMME → Foundational Access</strong>. The landing page is <strong>Your Foundational Programmes</strong>, where each card shows the programme status, live version, delivery mode, option/price summary and enrolled count.</li>
+<li>Click a programme card (or <strong>Configure →</strong>) to open its configuration wizard. <strong>New programme</strong> opens a modal with tooltip fields; creating a programme takes you straight into Step 1 with an empty draft v1.</li>
+<li>Step 1 <strong>Details &amp; Options</strong> edits the programme name, delivery mode, short summary and full description. Each field has a <code>?</code> tooltip; the footnote explains that details are not versioned and apply immediately.</li>
+<li>The wizard header lets you <strong>Pause enrolments / Resume enrolments</strong> or <strong>Delete</strong> the programme, and <strong>All programmes</strong> returns to the overview.</li>
+<li>Under <strong>Participation options</strong>, use <strong>Add option</strong> to create any duration/price package (for example 15 or 45 days), <strong>Edit</strong> to change one, or click <strong>Active / Inactive</strong> to hide/show it for checkout. At least one <strong>active</strong> option is required before a draft can be published. Delete is only possible for options with no enrolments.</li>
+<li>The public pricing/foundational pages read this live catalogue.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/02a-programmes-overview.png" alt="Step 2 — Your Foundational Programmes overview" loading="lazy"><figcaption>Step 2 — Your Foundational Programmes overview · <code>walkthrough-screenshots/02a-programmes-overview.png</code></figcaption></figure>
+<figure><img src="walkthrough-screenshots/02-admin-programmes-options.png" alt="Step 2 — Details &amp; Options (programme wizard step 1)" loading="lazy"><figcaption>Step 2 — Details &amp; Options (programme wizard step 1) · <code>walkthrough-screenshots/02-admin-programmes-options.png</code></figcaption></figure>
+<figure><img src="walkthrough-screenshots/02b-participation-options.png" alt="Step 2 — Participation options" loading="lazy"><figcaption>Step 2 — Participation options · <code>walkthrough-screenshots/02b-participation-options.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">3</div>
+<h3>Step 3 — Build content in the Content Builder</h3>
+</div>
+<ul>
+<li>Click <strong>2 Content Builder</strong> in the wizard stepper (or <strong>Next: Content Builder</strong>). The wizard stays scoped to the open programme; use <strong>All programmes</strong> to switch.</li>
+<li>Pick a version in the <strong>Version</strong> dropdown. Click <strong>New draft version</strong> to copy the live version and edit it safely. Published and archived versions are read-only snapshots, so existing enrolments stay pinned to the version they joined. The screenshot shows draft <strong>v5</strong> cloned from published v4.</li>
+<li><strong>Version settings</strong> opens switches for payment/approval, final review, pause/re-enrolment, early completion, progress mode and rule conflict handling. Each switch has a tooltip and the form ends with a save footnote.</li>
+<li>The left column contains sections and activities (add/edit sections, add activities). The right panel edits the selected activity — readable dropdown labels for delivery/completion/verification, tooltips on every field, and a footnote explaining that <strong>Save activity</strong> only updates the draft.</li>
+<li>Questions live under <strong>Questions</strong> in the right panel. Choice options use <code>Label | value | score</code> lines; conditional visibility uses a guided builder (pick an earlier question, choose a comparison such as <code>≥</code> or <code>=</code>, enter a value) instead of raw JSON.</li>
+<li><strong>Validate draft</strong> runs publish checks. Any issues appear in a <strong>Things to fix before publishing</strong> checklist in plain English, each with an action button — for example <strong>Add participation option</strong> jumps to Step 1 and opens the option form, <strong>Edit this section / activity / question</strong> scrolls to and opens that editor, and <strong>Edit this rule</strong> jumps to Progression Rules. <strong>Publish draft</strong> shows the same checklist if anything is missing; fix the items, click <strong>Check again</strong> / <strong>Validate draft</strong>, then publish.</li>
+<li>Every form card has a footnote and every input/checkbox has a <code>?</code> tooltip.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/03-content-builder-draft.png" alt="Step 3 — Edit content in the Content Builder" loading="lazy"><figcaption>Step 3 — Edit content in the Content Builder · <code>walkthrough-screenshots/03-content-builder-draft.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">4</div>
+<h3>Step 4 — Configure IF/THEN progression rules</h3>
+</div>
+<ul>
+<li>Click <strong>3 Progression Rules</strong>. Choose the version to edit at the top (<code>v5 · DRAFT</code> is editable; published/archived versions are read-only until a draft is created). <strong>Manage versions in Content Builder →</strong> jumps back to Step 2.</li>
+<li>Existing rules are listed as readable sentences, for example <code>WHEN Answer: "How would you rate your current online presence?" = strong_online_presence THEN recommend: Mall Integration Test Pass — "Boost your online visibility with a Product Access Pass."</code>, with a priority badge, friendly outcome label and an approval badge when needed.</li>
+<li>The rule form is split into three plain-language steps:
+  <ol>
+    <li><strong>Name this rule</strong> — rule name and priority (lower numbers run first).</li>
+    <li><strong>When should this rule apply? (IF)</strong> — choose ALL (AND) or ANY (OR). Each condition picks <strong>What to check</strong> from a grouped dropdown built from the current version (assessment scores, business answers, completed activities/sections, programme/profile facts — no typing keys like <code>assessment.total</code>). Choose a <strong>Math check</strong> shown as simple symbols (<code>=</code>, <code>≠</code>, <code>&gt;</code>, <code>≥</code>, <code>&lt;</code>, <code>≤</code>, contains, etc.) and enter the value. The backend still receives <code>eq</code>, <code>gte</code>, <code>lt</code> and so on. Value inputs adapt for numbers and yes/no.</li>
+    <li><strong>What should we recommend? (THEN)</strong> — outcome type (Access Pass, Membership, training/support, refer to review, further development), target existing plan/tier, plain-English explanation and optional <strong>Require admin/AM approval</strong>.</li>
+  </ol>
+</li>
+<li>A live preview sentence uses the same symbols, e.g. <code>IF Total assessment score ≥ 50 THEN recommend …</code>. Footnotes explain that rules only recommend existing plans and never grant entitlements; rules are evaluated in priority order when answers are assessed/completed or when staff click <strong>Re-run rules</strong>.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/04-progression-rules.png" alt="Step 4 — Configure IF/THEN progression rules" loading="lazy"><figcaption>Step 4 — Configure IF/THEN progression rules · <code>walkthrough-screenshots/04-progression-rules.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">5</div>
+<h3>Step 5 — View and grant participants</h3>
+</div>
+<ul>
+<li>Click <strong>4 Participants</strong>. The list is scoped to the active programme and shows each enrolled business, status, progress %, pinned programme version, and counts awaiting review.</li>
+<li>Filters include search, participation option, <strong>Awaiting review</strong> checkbox and status; each has a <code>?</code> tooltip, and a footnote confirms filters only change the list shown here.</li>
+<li><strong>Grant enrolment</strong> opens a form with tooltips for finding/selecting a business, choosing a participation option and an optional reason; the footnote explains it immediately enrols the business with the fee waived.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/05-participants.png" alt="Step 5 — View and grant participants" loading="lazy"><figcaption>Step 5 — View and grant participants · <code>walkthrough-screenshots/05-participants.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">6</div>
+<h3>Step 6 — Inspect a participant, assign staff and act</h3>
+</div>
+<ul>
+<li>Click <strong>Inspect →</strong> on an enrolment to open its detail panel.</li>
+<li>Lifecycle controls each have a plain-English tooltip: <strong>Pause / Resume</strong>, <strong>Activate</strong>, <strong>Complete</strong>, <strong>Reopen</strong>, <strong>+Extend days</strong> (with the days input), <strong>Re-run rules</strong> and <strong>Withdraw</strong>. A footnote explains they change the business's live enrolment immediately.</li>
+<li>When final review is required, enter <strong>Reviewer notes</strong> (tooltip explains the participant sees them and they are required for changes), then choose <strong>Approve</strong>, <strong>Request changes</strong> or <strong>Refer</strong>. Old raw codes are replaced by readable labels, and a footnote explains each decision's effect.</li>
+<li><strong>Send update / nudge</strong> has labelled Title and Message fields with tooltips; the footnote notes it sends an in-app notification immediately and does not change status.</li>
+<li>Under <strong>Activities</strong>, use the optional verification note, required exemption reason, and per-activity <strong>Evidence</strong>, <strong>Verify</strong>, <strong>Exempt</strong> buttons — all with tooltips. The evidence form (URL + explanation) has tooltips and a footnote; Verify/Exempt update progress immediately.</li>
+<li><strong>Recommendations</strong> can be approved or dismissed with tooltips; a footnote reminds staff that approving never grants free access.</li>
+<li><strong>Assigned staff</strong> has labelled search, staff member and role dropdowns plus <strong>Can verify</strong>, <strong>Can upload evidence</strong>, <strong>Can add notes</strong> checkboxes, all with tooltips and a footnote.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/06-participant-detail.png" alt="Step 6 — Inspect a participant, assign staff and act" loading="lazy"><figcaption>Step 6 — Inspect a participant, assign staff and act · <code>walkthrough-screenshots/06-participant-detail.png</code></figcaption></figure>
+</article>
+</section>
+<section class="card">
+<h2>Part B — Business signup, route selection and setup</h2>
+<p class="lead">A guest starts from the public page, creates an account with email/OTP, chooses a route, pays, and completes the progressive business setup.</p>
+<article class="step">
+<div class="step-head">
+<div class="badge">7</div>
+<h3>Step 7 — Start from the public Foundational Access page</h3>
+</div>
+<ul>
+<li>Visit <code>http://localhost:3000/foundational-access</code>.</li>
+<li>The page lists the published programme and its live duration/price options.</li>
+<li>Click <strong>Start programme</strong> on an option. This stores the route/programme/option intent and takes the visitor to account-first registration.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/07-foundational-access-options.png" alt="Step 7 — Start from the public Foundational Access page" loading="lazy"><figcaption>Step 7 — Start from the public Foundational Access page · <code>walkthrough-screenshots/07-foundational-access-options.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">8</div>
+<h3>Step 8 — Create account with email only</h3>
+</div>
+<ul>
+<li>On <code>/getstarted/business</code>, enter an email address (or choose Continue with Google).</li>
+<li>No business name, postcode or Google listing is collected at this stage.</li>
+<li>Click <strong>Send verification code</strong>.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/08-account-first-register-email.png" alt="Step 8 — Create account with email only" loading="lazy"><figcaption>Step 8 — Create account with email only · <code>walkthrough-screenshots/08-account-first-register-email.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">9</div>
+<h3>Step 9 — Verify the email with the OTP</h3>
+</div>
+<ul>
+<li>Enter the 6-digit code. With <code>MOCK_OTP=true</code> the local UI prints the development code in the green banner, making local testing possible without email.</li>
+<li>Click <strong>Verify email</strong>. You can also resend the code or switch email.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/09-account-first-register-otp.png" alt="Step 9 — Verify the email with the OTP" loading="lazy"><figcaption>Step 9 — Verify the email with the OTP · <code>walkthrough-screenshots/09-account-first-register-otp.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">10</div>
+<h3>Step 10 — Set personal details and password</h3>
+</div>
+<ul>
+<li>Enter first/last name, password and confirmation, then tick the Terms of Service and Privacy Policy checkbox.</li>
+<li>Click <strong>Create account</strong>. The backend creates the User, a shell BusinessProfile and a Wallet, and returns a session.</li>
+<li>Password validation requires at least 8 characters with uppercase, number and special character.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/10-account-first-register-details.png" alt="Step 10 — Set personal details and password" loading="lazy"><figcaption>Step 10 — Set personal details and password · <code>walkthrough-screenshots/10-account-first-register-details.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">11</div>
+<h3>Step 11 — Choose how to join</h3>
+</div>
+<ul>
+<li>The <code>/onboarding/route</code> screen offers four routes: <strong>Free Trial</strong>, <strong>Foundational Access Programme</strong>, <strong>Product Access Pass</strong>, and <strong>Membership</strong>.</li>
+<li>The intent from the public page preselects Foundational Access and the chosen duration option.</li>
+<li>Choosing a route persists the pending selection; continuing moves to the route's payment/activation step.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/11-route-selection.png" alt="Step 11 — Choose how to join" loading="lazy"><figcaption>Step 11 — Choose how to join · <code>walkthrough-screenshots/11-route-selection.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">12</div>
+<h3>Step 12 — Pay for the Foundational Access option</h3>
+</div>
+<ul>
+<li>The payment modal supports <strong>Card</strong> (Stripe), <strong>PayPal</strong>, and <strong>MCOM Wallet</strong>.</li>
+<li>For local Stripe testing enter test card <code>4242 4242 4242 4242</code>, any future expiry and CVC.</li>
+<li>The server verifies the provider payment/amount and activates the enrolment with its own start/end dates. Failed or zero-balance wallet payments return a clear error.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/12-foundational-payment-modal.png" alt="Step 12 — Pay for the Foundational Access option" loading="lazy"><figcaption>Step 12 — Pay for the Foundational Access option · <code>walkthrough-screenshots/12-foundational-payment-modal.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">13</div>
+<h3>Step 13 — Complete the business setup form</h3>
+</div>
+<ul>
+<li>After activation the user is sent to <code>/onboarding/setup</code>.</li>
+<li>Required fields: business name, UK postcode and sector. Logo and cover banner are optional.</li>
+<li>The postcode is validated and resolved server-side into city / borough / high street / Local Mall (e.g. <code>SE15 3TR</code> → Peckham LocalMall).</li>
+<li>Fields save progressively on blur/change so the user can leave and resume.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/13-business-setup-form.png" alt="Step 13 — Complete the business setup form" loading="lazy"><figcaption>Step 13 — Complete the business setup form · <code>walkthrough-screenshots/13-business-setup-form.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">14</div>
+<h3>Step 14 — Dashboard stays locked until setup is finished</h3>
+</div>
+<ul>
+<li>If the user navigates to <code>/dashboard</code> before finalizing setup, the dashboard shell is covered by the <strong>Let's set up your Business</strong> gate.</li>
+<li>Finishing setup sets <code>profileSetupCompletedAt</code> and unlocks the dashboard.</li>
+<li>This means a user can register, pay, sign out and come back later without losing progress.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/14-dashboard-setup-gate.png" alt="Step 14 — Dashboard stays locked until setup is finished" loading="lazy"><figcaption>Step 14 — Dashboard stays locked until setup is finished · <code>walkthrough-screenshots/14-dashboard-setup-gate.png</code></figcaption></figure>
+</article>
+</section>
+<section class="card">
+<h2>Part C — Participant experience in the Foundational Access Programme</h2>
+<p class="lead">The business completes a mix of internal, external and assessment activities while CHS tracks progress server-side.</p>
+<article class="step">
+<div class="step-head">
+<div class="badge">15</div>
+<h3>Step 15 — Open Foundational Access overview</h3>
+</div>
+<ul>
+<li>In the business dashboard, open <strong>Foundational Access</strong>.</li>
+<li>The overview shows programme status, duration option, dates, progress ring, completed/required counts, next recommended activity, filters and the activity list grouped by section.</li>
+<li>The trial banner in the screenshot is the user's separate Free Trial route: trial dates and programme dates are independent. A product pass/membership expiry never expires the programme and vice versa.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/15-participant-programme-overview.png" alt="Step 15 — Open Foundational Access overview" loading="lazy"><figcaption>Step 15 — Open Foundational Access overview · <code>walkthrough-screenshots/15-participant-programme-overview.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">16</div>
+<h3>Step 16 — Complete an internal information-form activity</h3>
+</div>
+<ul>
+<li>Open an internal activity (for example <strong>Welcome Form</strong>).</li>
+<li>Instructions and questions render from the admin builder. Draft answers auto-save, survive a page reload, and can be submitted.</li>
+<li>On valid submit, <code>AUTO</code> completion activities become <strong>Completed</strong> immediately.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/16-activity-internal-form.png" alt="Step 16 — Complete an internal information-form activity" loading="lazy"><figcaption>Step 16 — Complete an internal information-form activity · <code>walkthrough-screenshots/16-activity-internal-form.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">17</div>
+<h3>Step 17 — Complete an external activity with evidence</h3>
+</div>
+<ul>
+<li>Open an activity like <strong>Attend External Webinar</strong> (delivery EXTERNAL, completion EVIDENCE, verification ADMIN).</li>
+<li><strong>Continue to external activity</strong> logs the launch and opens the external URL, but a link click never completes the activity.</li>
+<li>After returning, add a written response, upload evidence (image/PDF/DOCX/CSV etc. via the document upload endpoint), optionally provide a reference number, and click <strong>Submit</strong>.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/17-activity-external-evidence.png" alt="Step 17 — Complete an external activity with evidence" loading="lazy"><figcaption>Step 17 — Complete an external activity with evidence · <code>walkthrough-screenshots/17-activity-external-evidence.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">18</div>
+<h3>Step 18 — Awaiting verification is separate from completion</h3>
+</div>
+<ul>
+<li>The activity now shows <strong>Awaiting verification</strong> and explains that a reviewer will check it.</li>
+<li>Progress remains incomplete until an authorised verifier approves the evidence. Reviewer rejection or changes requested feeds back to the participant for resubmission.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/18-activity-awaiting-verification.png" alt="Step 18 — Awaiting verification is separate from completion" loading="lazy"><figcaption>Step 18 — Awaiting verification is separate from completion · <code>walkthrough-screenshots/18-activity-awaiting-verification.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">19</div>
+<h3>Step 19 — Take a quiz / assessment activity</h3>
+</div>
+<ul>
+<li>Open a quiz/assessment activity. Questions, options, help text, conditional visibility and scoring are configured in the admin builder.</li>
+<li>Select the answer(s) and submit. The backend calculates the score and compares against the configured pass score.</li>
+<li>If the score is below the pass mark, the attempt returns <strong>Changes requested</strong> with feedback; wrong answers are not leaked — only the score/feedback is shown to the participant.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/19-activity-quiz.png" alt="Step 19 — Take a quiz / assessment activity" loading="lazy"><figcaption>Step 19 — Take a quiz / assessment activity · <code>walkthrough-screenshots/19-activity-quiz.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">20</div>
+<h3>Step 20 — Quiz result and completion</h3>
+</div>
+<ul>
+<li>With a passing answer the quiz shows its score (here 100/100) and <strong>Completed</strong>.</li>
+<li>The attempt score is stored in the enrolment history; failed attempts remain in history.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/20-activity-quiz-completed.png" alt="Step 20 — Quiz result and completion" loading="lazy"><figcaption>Step 20 — Quiz result and completion · <code>walkthrough-screenshots/20-activity-quiz-completed.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">21</div>
+<h3>Step 21 — Programme progress while a submission waits for review</h3>
+</div>
+<ul>
+<li>After completing the form and quiz but while the webinar evidence is pending, the programme shows <strong>67%</strong> (2 of 3 required activities) and <strong>Awaiting verification (1)</strong>.</li>
+<li>Only completed activities count toward progress; an awaiting-verification submission does not.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/21-participant-awaiting-review.png" alt="Step 21 — Programme progress while a submission waits for review" loading="lazy"><figcaption>Step 21 — Programme progress while a submission waits for review · <code>walkthrough-screenshots/21-participant-awaiting-review.png</code></figcaption></figure>
+</article>
+</section>
+<section class="card">
+<h2>Part D — Review, approval and outcome</h2>
+<p class="lead">The participant's evidence and final completion can be reviewed from Central admin or from the 247GBS Affiliate portal over the M2M service mesh.</p>
+<article class="step">
+<div class="step-head">
+<div class="badge">22</div>
+<h3>Step 22 — Central admin Reviews queue</h3>
+</div>
+<ul>
+<li>In the programme wizard open <strong>5 Reviews</strong>. The queue is scoped to the selected programme and shows pending submissions with business, activity, attempt, submitted answers, written response and evidence links (screenshot shows one pending submission).</li>
+<li>The <strong>Reviewer notes</strong> field has a tooltip; notes are required for <strong>Request changes</strong> and <strong>Reject</strong>. The <strong>Approve / Request changes / Reject</strong> buttons have tooltips and a footnote explains: Approve marks the activity complete immediately, Request changes returns it to the business for edits, and Reject declines it.</li>
+<li>Approving completes the activity, updates progress, unlocks dependent content, and sends a notification.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/22-admin-review-queue.png" alt="Step 22 — Central admin Reviews queue" loading="lazy"><figcaption>Step 22 — Central admin Reviews queue · <code>walkthrough-screenshots/22-admin-review-queue.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">23</div>
+<h3>Step 23 — 247GBS Account Manager — assigned businesses</h3>
+</div>
+<ul>
+<li>Sign in at <code>http://localhost:7089/login</code> using <strong>Sign in with Central Hub Solutions</strong> (SSO) as an Account Manager (<code>am.e2e@mcomtest.co.uk</code>).</li>
+<li>In the 247GBS sidebar open <strong>Foundational Access</strong>. The page is powered by Central Hub M2M service tokens and shows only enrolments assigned to this staff member (plus status/progress filters).</li>
+<li>The same page is available to Agent and Consultant roles via their role layouts.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/23-247-assigned-businesses.png" alt="Step 23 — 247GBS Account Manager — assigned businesses" loading="lazy"><figcaption>Step 23 — 247GBS Account Manager — assigned businesses · <code>walkthrough-screenshots/23-247-assigned-businesses.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">24</div>
+<h3>Step 24 — 247GBS Verification Queue — approve evidence</h3>
+</div>
+<ul>
+<li>Open the <strong>Verification Queue</strong> tab. It lists submissions awaiting verification across the manager's assigned businesses, with evidence link, response, notes field and Approve / Request changes / Reject actions.</li>
+<li>Approving here writes back to Central Hub through the service mesh; the participant's activity becomes completed immediately.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/24-247-verification-queue.png" alt="Step 24 — 247GBS Verification Queue — approve evidence" loading="lazy"><figcaption>Step 24 — 247GBS Verification Queue — approve evidence · <code>walkthrough-screenshots/24-247-verification-queue.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">25</div>
+<h3>Step 25 — 247GBS Final Review</h3>
+</div>
+<ul>
+<li>After all required activities are completed, the enrolment moves to <strong>AWAITING FINAL REVIEW</strong> (configurable per programme version).</li>
+<li>Open the business from <strong>Assigned Businesses</strong> → <strong>Open →</strong>. The detail shows all three completed activities and any recommendations generated by the configured progression rules.</li>
+<li>The manager can <strong>APPROVED</strong>, <strong>CHANGES REQUESTED</strong>, or <strong>REFERRED</strong> with review notes. Changes requested reopens the latest completed activity for resubmission.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/25-247-final-review.png" alt="Step 25 — 247GBS Final Review" loading="lazy"><figcaption>Step 25 — 247GBS Final Review · <code>walkthrough-screenshots/25-247-final-review.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">26</div>
+<h3>Step 26 — Programme completed</h3>
+</div>
+<ul>
+<li>After final approval the enrolment status becomes <strong>COMPLETED · 100%</strong>.</li>
+<li>History is retained and the recommendation remains visible on the record.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/26-247-final-review-approved.png" alt="Step 26 — Programme completed" loading="lazy"><figcaption>Step 26 — Programme completed · <code>walkthrough-screenshots/26-247-final-review-approved.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">27</div>
+<h3>Step 27 — Participant outcome and next-step recommendations</h3>
+</div>
+<ul>
+<li>On the participant side, open <strong>Foundational Access → View outcome &amp; recommendations</strong>.</li>
+<li>The outcome page shows completion summary, progress, final review status, assessment results and the configured recommendation cards.</li>
+<li>Here a programme rule recommended <strong>Mall Integration Test Pass</strong> with its price/duration and a <strong>View access pass</strong> link into the existing access-pass purchase flow.</li>
+<li>Recommendations are suggestions only — participation never creates product or membership entitlements.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/27-outcome-recommendation.png" alt="Step 27 — Participant outcome and next-step recommendations" loading="lazy"><figcaption>Step 27 — Participant outcome and next-step recommendations · <code>walkthrough-screenshots/27-outcome-recommendation.png</code></figcaption></figure>
+</article>
+</section>
+<section class="card">
+<h2>Part E — Business nomination and ownership claiming</h2>
+<p class="lead">A staff member or customer nominates an unmanaged business; the owner signs in/creates a business account and claims it.</p>
+<article class="step">
+<div class="step-head">
+<div class="badge">28</div>
+<h3>Step 28 — 247GBS Account Manager fills a nomination</h3>
+</div>
+<ul>
+<li>In 247GBS go to <strong>Businesses → Nominate &amp; Claim Businesses</strong>.</li>
+<li>Optionally search for a Google Business listing (falls back to manual entry if Google Places is unavailable), then fill or confirm business name, postcode, address, phone, website, contact name and contact email.</li>
+<li>Tick <strong>Contact email use is permitted</strong> to allow CHS to email the invitation, add notes, and click <strong>Submit business nomination</strong>.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/28a-247-nomination-form.png" alt="Step 28 — 247GBS Account Manager fills a nomination" loading="lazy"><figcaption>Step 28 — 247GBS Account Manager fills a nomination · <code>walkthrough-screenshots/28a-247-nomination-form.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">29</div>
+<h3>Step 29 — Nomination created with claim link</h3>
+</div>
+<ul>
+<li>The nomination appears in <strong>Submitted business nominations</strong> with status <strong>AWAITING OWNER VERIFICATION</strong>.</li>
+<li>Actions: <strong>Copy claim link</strong>, <strong>Resend email</strong>, <strong>Cancel</strong>.</li>
+<li>The list also shows the previously claimed business as <strong>VERIFIED CLAIMED</strong> with the verification method and date.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/28-247-nomination-created.png" alt="Step 29 — Nomination created with claim link" loading="lazy"><figcaption>Step 29 — Nomination created with claim link · <code>walkthrough-screenshots/28-247-nomination-created.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">30</div>
+<h3>Step 30 — Central admin tracks all nominations</h3>
+</div>
+<ul>
+<li>In Central Hub admin, open <strong>Business Nominations</strong> (sidebar PROGRAMME section).</li>
+<li>All nominations from 247GBS (<code>AFFILIATE_PORTAL</code>) and CHS customers (<code>CHS_CUSTOMER</code>) are listed with status, nominator, owner email, postcode and claim link.</li>
+<li>Verified records show the verification method and linked claimed business. Admins can copy claim links, resend invitations, or reject open nominations.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/29-admin-business-nominations.png" alt="Step 30 — Central admin tracks all nominations" loading="lazy"><figcaption>Step 30 — Central admin tracks all nominations · <code>walkthrough-screenshots/29-admin-business-nominations.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">31</div>
+<h3>Step 31 — Owner opens the claim link and verifies ownership</h3>
+</div>
+<ul>
+<li>Open <code>http://localhost:3000/claim-business/&lt;claimToken&gt;</code> (the public page can be opened while signed out or after signing in/creating a business account).</li>
+<li>The page previews the nominated business details and optional postcode/phone/website fields.</li>
+<li>The owner confirms ownership or uses <strong>Verify with Google Business Profile</strong> when a Google place is attached, then clicks <strong>Verify &amp; Claim Business</strong>.</li>
+<li>Verification requires the invited contact email to match the signed-in account (or a valid Google claim grant). A generic self-attestation is only allowed when the nomination has no contact email/Google listing.</li>
+<li>On success, the business profile is linked/populated and the owner continues to route selection or setup.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/30-claim-business-form.png" alt="Step 31 — Owner opens the claim link and verifies ownership" loading="lazy"><figcaption>Step 31 — Owner opens the claim link and verifies ownership · <code>walkthrough-screenshots/30-claim-business-form.png</code></figcaption></figure>
+</article>
+<article class="step">
+<div class="step-head">
+<div class="badge">32</div>
+<h3>Step 32 — Claimed nomination lock</h3>
+</div>
+<ul>
+<li>Once claimed, the claim page shows <strong>VERIFIED CLAIMED</strong> and states that the nomination has already been verified and claimed.</li>
+<li>The nomination cannot be claimed by another account; the linked business record becomes available to the owner.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/31-claim-business-claimed.png" alt="Step 32 — Claimed nomination lock" loading="lazy"><figcaption>Step 32 — Claimed nomination lock · <code>walkthrough-screenshots/31-claim-business-claimed.png</code></figcaption></figure>
+</article>
+</section>
+<section class="card">
+<h2>Part F — Standard task engine targeting</h2>
+<p class="lead">Admins can target standard tasks to specific routes/plans and see group completion analytics, separate from Foundational Access activities.</p>
+<article class="step">
+<div class="step-head">
+<div class="badge">33</div>
+<h3>Step 33 — Create and filter targeted tasks</h3>
+</div>
+<ul>
+<li>In admin go to <strong>Activity Programme → Task Engine &amp; Rewards</strong>.</li>
+<li><strong>Create New Task</strong> → choose audience <strong>Businesses</strong>, then under <strong>WHO GETS THIS TASK?</strong> switch from <strong>Legacy scope</strong> to <strong>Specific targets</strong>.</li>
+<li>Select one or more targets: <strong>Free Trial users</strong>, membership plans (+ optional Standard/Pro/Pro+ tiers), and/or specific Access Passes.</li>
+<li>The task card shows the target chips. Use the <strong>Filter by target group</strong> bar to focus a group; it shows assigned/completed/pending/expired counts and completion rate. <strong>View Progress</strong> shows the per-target breakdown panel.</li>
+<li>These standard tasks are separate from Foundational Access activities.</li>
+</ul>
+<figure><img src="walkthrough-screenshots/32-task-engine-specific-target.png" alt="Step 33 — Create and filter targeted tasks" loading="lazy"><figcaption>Step 33 — Create and filter targeted tasks · <code>walkthrough-screenshots/32-task-engine-specific-target.png</code></figcaption></figure>
+</article>
+</section>
+
+<section class="card">
+  <h2>Quick reference</h2>
+  <h3>Three separate systems</h3>
+  <table>
+    <thead><tr><th>Concept</th><th>Purpose</th><th>System of record</th></tr></thead>
+    <tbody>
+      <tr><td>Foundational Access Programme</td><td>Structured, time-boxed activities that help CHS understand a business and recommend next steps</td><td><code>Foundational*</code> tables, <code>foundational_enrolments</code></td></tr>
+      <tr><td>Product Access Pass</td><td>Fixed-duration entitlement to selected MCOM products</td><td><code>AccessPlan</code>, <code>AccessPurchase</code>, <code>PlatformPackage</code></td></tr>
+      <tr><td>Membership</td><td>Ongoing tiered business membership and benefits</td><td><code>MembershipPlan*</code>, <code>BusinessProfile</code> membership fields, billing</td></tr>
+    </tbody>
+  </table>
+  <ul>
+    <li><strong>Dates are independent</strong>: a 30-day access pass does not expire a 90-day programme, and a programme does not expire membership.</li>
+    <li><strong>Completion is not verification</strong>: external/evidence submissions stay <code>AWAITING_VERIFICATION</code> until an authorised reviewer approves them.</li>
+    <li><strong>External link clicks never complete an activity</strong>: the launch is logged, but evidence/verification is required.</li>
+    <li><strong>Recommendations are not entitlements</strong>: the outcome page links into the existing access pass or membership checkout.</li>
+    <li><strong>Version pinning</strong>: published programme versions are immutable; editing creates a draft and existing enrolments keep their joined version.</li>
+    <li><strong>Admin wizard UX</strong>: admin URLs deep-link as <code>/admin/foundational-programme?programme=&lt;id&gt;&amp;step=&lt;step&gt;</code>; the 6 numbered steps have Previous / Next controls and descriptions; every input/checkbox has a <code>?</code> tooltip and every form has a footnote.</li>
+    <li><strong>Validation checklist</strong>: <strong>Validate draft</strong> (and a failed <strong>Publish draft</strong>) shows plain-English issues with direct action buttons that open the exact option, section, activity, question or rule editor. A missing active participation option links straight to Step 1 with the Add option form open.</li>
+    <li><strong>Progression rules</strong>: facts come from a dropdown built from the current version, comparisons display as math symbols (<code>≥</code>, <code>≤</code>, <code>=</code>, <code>≠</code>, …) and are stored as backend codes (<code>gte</code>, <code>lte</code>, <code>eq</code>, <code>neq</code>); rules only recommend existing plans/Memberships.</li>
+    <li><strong>Legacy 90-day programme</strong>: untouched by this feature and still exists alongside the new Foundational Access Programme.</li>
+  </ul>
+  <h3>Common checks if something looks wrong</h3>
+  <div class="callout"><strong>Feature disabled / 503 FEATURE_DISABLED</strong> — check <code>ACCOUNT_FIRST_ONBOARDING_ENABLED=true</code>, <code>FOUNDATIONAL_PROGRAMME_ENABLED=true</code> in <code>apps/backend/.env</code> and <code>VITE_ACCOUNT_FIRST_ONBOARDING=true</code> in <code>apps/frontend/.env</code>, then restart the relevant server.</div>
+  <ul>
+    <li><strong>247GBS shows no assigned businesses</strong> — in Central admin → Foundational Access → open the programme → <strong>4 Participants</strong> → Inspect enrolment → assign the Central staff user (e.g. E2E Manager) with <strong>Can verify</strong> permission.</li>
+    <li><strong>Staff assign says “Staff user not found”</strong> — ensure the frontend maps staff list <code>userId</code> (canonical Central User id), not the role-profile <code>id</code>; fixed in <code>ParticipantsReviewPanel.tsx</code>.</li>
+    <li><strong>Google Business search / Google OAuth</strong> — the local Google Places key may return 403; the UI reports the error and nominations fall back to manual entry. Google verification needs a configured Google OAuth app / simulator.</li>
+    <li><strong>Nomination email not delivered</strong> — Resend rejects example domains and SMTP may not be configured; copy the <strong>Claim link</strong> manually from 247GBS or Central admin.</li>
+    <li><strong>Claim blocked for a different email</strong> — the invited contact email must match the signed-in business account, or use Google verification; this is intentional ownership protection.</li>
+    <li><strong>Trial banner on a foundational account</strong> — if the account also chose/held a Free Trial, the 14-day banner is shown independently of the programme dates.</li>
+    <li><strong>Draft won’t publish / “Add at least one active participation option”</strong> — open <strong>Step 1 Details &amp; Options</strong> for that programme, click <strong>Add option</strong> and make sure at least one option is <strong>Active</strong>. The validation checklist’s <strong>Add participation option</strong> button jumps straight there. Other validation issues have matching <strong>Fix this option / Edit this section / Edit this activity / Edit this question / Edit this rule</strong> buttons.</li>
+  </ul>
+  <p class="muted">Screenshots captured from the local running apps on 27 Dec 2026.</p>
+</section>
+</div>
+</body>
+</html>

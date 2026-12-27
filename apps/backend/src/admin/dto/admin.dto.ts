@@ -1057,16 +1057,6 @@ export class UpdateSystemSettingsDto {
   @IsOptional()
   @IsObject()
   authConfig?: any;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsObject()
-  registrationFlow?: any;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsObject()
-  businessProfileConfig?: any;
 }
 
 // --- Locality & Regional Management ---

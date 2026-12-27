@@ -649,7 +649,22 @@ function displayLabel(value: unknown): string {
   return '';
 }
 
-export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: string) => void }) {
+export default function DashboardOverview({
+  onNavigate,
+  foundational = null,
+}: {
+  onNavigate?: (tab: string) => void;
+  foundational?: {
+    enrolmentId: string;
+    status: string;
+    programmeName: string;
+    optionName?: string;
+    startsAt: string | null;
+    endsAt: string | null;
+    progressPercent: number;
+    nextActivity?: { title?: string | null } | null;
+  } | null;
+}) {
   // The live profile is the source of truth for membership; the cached
   // `business_user` snapshot goes stale after an upgrade, so it is only a
   // fallback for the brief moment before the profile query resolves.
@@ -676,8 +691,6 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
   }
 
   if (!businessName) businessName = 'Your Business';
-  if (!membership) membership = 'Bronze';
-  if (!membershipSub) membershipSub = 'Standard';
 
   const { data: myTasksRes, isLoading: loadingMyTasks } = useMyTasks();
   const startTaskMutation = useStartMyTask();
@@ -686,6 +699,17 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
 
   const { data: myProgrammeRes } = useMyProgramme();
   const { data: phasesRes } = useProgrammePhases();
+  // BusinessProfile.membershipLevel defaults to 'Bronze', so a Bronze value
+  // without a plan name is the DB default — not a purchased membership. For a
+  // foundational-only business that must show the programme label instead.
+  const hasExplicitMembership =
+    Boolean(membership) &&
+    !(foundational && membership === 'Bronze' && !profile?.membershipPlanName);
+  const membershipLabel = hasExplicitMembership
+    ? formatMembership(membership, membershipSub)
+    : foundational
+      ? 'Foundational Access Programme'
+      : formatMembership('Bronze', 'Standard');
 
   const programmeData = (myProgrammeRes as any)?.data;
   const taskMeta = (myTasksRes as any)?.meta;
@@ -1005,6 +1029,50 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
         onViewManager={() => onNavigate?.('account-manager')}
       />
 
+      {/* ═══ Foundational Access Programme Summary ═══ */}
+      {foundational && (
+        <motion.button
+          type="button"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          onClick={() => onNavigate?.('foundational')}
+          className="w-full text-left overflow-hidden rounded-2xl border border-orange-200 bg-white shadow-sm sm:rounded-3xl hover:border-orange-300 transition-colors"
+        >
+          <div className="p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-orange-600">
+                Foundational Access Programme
+              </p>
+              <h3 className="mt-1 text-base sm:text-lg font-bold text-gray-900">
+                {foundational.programmeName}
+              </h3>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-500">
+                <span className="inline-flex items-center rounded-full bg-orange-50 px-2 py-0.5 font-bold text-orange-700">
+                  {String(foundational.status || '').replace(/_/g, ' ')}
+                </span>
+                <span>{foundational.progressPercent ?? 0}% complete</span>
+                {foundational.endsAt && (
+                  <span>Ends {new Date(foundational.endsAt).toLocaleDateString()}</span>
+                )}
+              </div>
+            </div>
+            <div className="w-full sm:w-56">
+              <div className="h-2 rounded-full bg-orange-100 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-orange-500 transition-all"
+                  style={{ width: `${Math.min(100, Math.max(0, foundational.progressPercent ?? 0))}%` }}
+                />
+              </div>
+              {foundational.nextActivity?.title && (
+                <p className="mt-1.5 text-[11px] text-gray-500 truncate">
+                  Next: {foundational.nextActivity.title}
+                </p>
+              )}
+            </div>
+          </div>
+        </motion.button>
+      )}
+
       {/* ═══ Programme Summary ═══ */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
@@ -1022,7 +1090,7 @@ export default function DashboardOverview({ onNavigate }: { onNavigate?: (tab: s
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-2 rounded-full bg-orange-50 px-3 py-1.5 text-xs font-semibold text-orange-700">
                 <span className="h-2 w-2 rounded-full bg-orange-500" />
-                {formatMembership(membership, membershipSub)}
+                {membershipLabel}
               </span>
               {profile?.id && (hasProgramme || programmePaused) && (
                 <button

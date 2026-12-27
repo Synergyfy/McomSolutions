@@ -26,7 +26,8 @@ import { CouponService, type CouponChargeQuote } from '../coupon/coupon.service'
 import { EcosystemEventsService } from '../ecosystem-events/ecosystem-events.service';
 import { BusinessAcquisitionService } from '../affiliate/business-acquisition.service';
 import { ReferralCommissionService } from '../referrals/referral-commission.service';
-import { ReferralCommissionSourceType } from '@prisma/client';
+import { FoundationalProgressionService } from '../foundational-programme/services/foundational-progression.service';
+import { FoundationalProgressionOutcomeType, ReferralCommissionSourceType } from '@prisma/client';
 import { WalletService } from '../wallet/wallet.service';
 import { MailService } from '../common/mail/mail.service';
 
@@ -109,6 +110,8 @@ export class AccessService {
     private readonly referralCommission?: ReferralCommissionService,
     @Optional()
     private readonly platformSales?: PlatformSalesService,
+    @Optional()
+    private readonly foundationalProgression?: FoundationalProgressionService,
   ) {}
 
   private addDaysUtc(date: Date, days: number): Date {
@@ -1336,6 +1339,20 @@ export class AccessService {
         provider: opts.provider,
         providerPaymentId: opts.providerPaymentId,
       });
+
+      void this.foundationalProgression
+        ?.markConvertedForBusiness(businessId, {
+          outcomeType: FoundationalProgressionOutcomeType.ACCESS_PASS,
+          accessPlanId: plan.id,
+          reference: opts.providerPaymentId ?? result.purchase.id,
+        })
+        .catch((err: unknown) =>
+          this.logger.warn(
+            `Foundational progression conversion tracking failed for ${businessId}: ${
+              err instanceof Error ? err.message : err
+            }`,
+          ),
+        );
 
       if (
         opts.provider !== 'manual' &&

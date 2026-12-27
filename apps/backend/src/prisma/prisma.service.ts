@@ -74,7 +74,7 @@ const AFFILIATE_BRIDGE_CONFIG = {
   serviceBaseUrlFallback: 'http://localhost:7088/api/v1',
   webhookUrlEnv: 'AFFILIATE_WEBHOOK_URL',
   webhookUrlFallback: 'http://localhost:7088/api/v1/webhooks',
-  serviceScopes: ['tasks:read', 'tasks:write', 'profile:read'],
+  serviceScopes: ['tasks:read', 'tasks:write', 'profile:read', 'central:read', 'central:issue'],
   allowedAudiences: ['mcom-central'],
   allowedCallers: ['mcom-central'],
 };
@@ -346,14 +346,32 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
             if (!existing.webhookUrl && webhookUrl) {
               updates.webhookUrl = webhookUrl;
             }
-            if (!existing.serviceScopes?.length) {
-              updates.serviceScopes = AFFILIATE_BRIDGE_CONFIG.serviceScopes;
+            const mergedServiceScopes = Array.from(
+              new Set([
+                ...(existing.serviceScopes || []),
+                ...AFFILIATE_BRIDGE_CONFIG.serviceScopes,
+              ]),
+            );
+            if (mergedServiceScopes.length !== (existing.serviceScopes || []).length) {
+              updates.serviceScopes = mergedServiceScopes;
             }
-            if (!existing.allowedAudiences?.length) {
-              updates.allowedAudiences = AFFILIATE_BRIDGE_CONFIG.allowedAudiences;
+            const mergedAllowedAudiences = Array.from(
+              new Set([
+                ...(existing.allowedAudiences || []),
+                ...AFFILIATE_BRIDGE_CONFIG.allowedAudiences,
+              ]),
+            );
+            if (mergedAllowedAudiences.length !== (existing.allowedAudiences || []).length) {
+              updates.allowedAudiences = mergedAllowedAudiences;
             }
-            if (!existing.allowedCallers?.length) {
-              updates.allowedCallers = AFFILIATE_BRIDGE_CONFIG.allowedCallers;
+            const mergedAllowedCallers = Array.from(
+              new Set([
+                ...(existing.allowedCallers || []),
+                ...AFFILIATE_BRIDGE_CONFIG.allowedCallers,
+              ]),
+            );
+            if (mergedAllowedCallers.length !== (existing.allowedCallers || []).length) {
+              updates.allowedCallers = mergedAllowedCallers;
             }
             if (encryptionKey && client.hmacEnv && !existing.hmacSecret) {
               const raw = (process.env[client.hmacEnv] || '').trim();
@@ -413,6 +431,21 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
         const salt = await bcrypt.genSalt(12);
         const clientSecret = await bcrypt.hash(rawSecret, salt);
 
+        const affiliateBridgeCreateFields =
+          client.clientId === '247gbs-affiliate'
+            ? {
+                serviceBaseUrl:
+                  process.env[AFFILIATE_BRIDGE_CONFIG.serviceBaseUrlEnv]?.trim() ||
+                  AFFILIATE_BRIDGE_CONFIG.serviceBaseUrlFallback,
+                webhookUrl:
+                  process.env[AFFILIATE_BRIDGE_CONFIG.webhookUrlEnv]?.trim() ||
+                  AFFILIATE_BRIDGE_CONFIG.webhookUrlFallback,
+                serviceScopes: AFFILIATE_BRIDGE_CONFIG.serviceScopes,
+                allowedAudiences: AFFILIATE_BRIDGE_CONFIG.allowedAudiences,
+                allowedCallers: AFFILIATE_BRIDGE_CONFIG.allowedCallers,
+              }
+            : {};
+
         await this.ssoClient.create({
           data: {
             clientId: client.clientId,
@@ -428,9 +461,28 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
             hmacSecret: hmacSecret ?? null,
             webhookSecret: webhookSecret ?? null,
             isActive: true,
+            ...affiliateBridgeCreateFields,
           },
         });
         console.log(`[Seed] Created default SSO client: ${client.clientId}`);
+      }
+
+      // Ensure mcom-central's inbound Service Mesh policy permits 247gbs-affiliate
+      // alongside any existing callers (e.g. mcom-rewards) so staff M2M calls succeed.
+      const centralClient = await this.ssoClient.findUnique({
+        where: { clientId: 'mcom-central' },
+        select: { id: true, allowedCallers: true },
+      });
+      if (centralClient) {
+        const mergedCentralCallers = Array.from(
+          new Set([...(centralClient.allowedCallers || []), '247gbs-affiliate']),
+        );
+        if (mergedCentralCallers.length !== (centralClient.allowedCallers || []).length) {
+          await this.ssoClient.update({
+            where: { id: centralClient.id },
+            data: { allowedCallers: mergedCentralCallers },
+          });
+        }
       }
     } catch (err) {
       console.error('[Seed] Error seeding default SSO clients:', err);

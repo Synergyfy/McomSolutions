@@ -25,6 +25,7 @@ import {
 } from '../lib/validation';
 import ReferralLinkCard from './ReferralLinkCard';
 import ImageCropModal, { dataUrlToFile } from './ImageCropModal';
+import GoogleBusinessVerifyModal from './business/GoogleBusinessVerifyModal';
 import BusinessHoursEditor from './BusinessHoursEditor';
 import FieldTooltip from './common/FieldTooltip';
 
@@ -131,7 +132,8 @@ function FormLabel({
 }
 
 export default function DashboardBusinessProfile() {
-  const { data: profile, isLoading: loading } = useProfile();
+  const { data: profile, isLoading: loading, refetch: refetchProfile } = useProfile();
+  const [showGoogleVerify, setShowGoogleVerify] = useState(false);
   const profileData = profile as BusinessProfileData | undefined;
   const { data: referralInfo, isLoading: referralLoading } = useReferralInfo();
   const { mutateAsync: updateProfile } = useUpdateProfile();
@@ -786,10 +788,18 @@ export default function DashboardBusinessProfile() {
               <div className="flex items-center gap-2 bg-green-50 border border-green-200 text-green-700 px-4 py-2 rounded-full text-sm font-bold">
                 <ShieldCheck className="w-4 h-4" /> Verified Business
               </div>
-              {formData.isOnGoogle && (
+              {formData.isOnGoogle ? (
                 <div className="flex items-center gap-2 bg-blue-50 border border-blue-200 text-blue-600 px-4 py-2 rounded-full text-sm font-bold">
                   <Globe className="w-4 h-4" /> Google Business Linked
                 </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowGoogleVerify(true)}
+                  className="flex items-center gap-2 bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 px-4 py-2 rounded-full text-sm font-bold transition-colors"
+                >
+                  <Globe className="w-4 h-4" /> Verify with Google Business Profile
+                </button>
               )}
             </div>
           </div>
@@ -1176,6 +1186,22 @@ export default function DashboardBusinessProfile() {
         referralLink={referralInfo?.referralLink}
         referralCode={referralInfo?.referralCode}
         isLoading={referralLoading}
+      />
+
+      <GoogleBusinessVerifyModal
+        open={showGoogleVerify}
+        onClose={() => setShowGoogleVerify(false)}
+        onVerified={() => {
+          void refetchProfile();
+        }}
+        defaultName={formData.businessName || ''}
+        defaultPostcode={formData.postcode || ''}
+        defaultPhone={formData.phone || ''}
+        defaultAddress={formData.address || ''}
+        businessType={formData.businessType || undefined}
+        sectorId={formData.sectorId || undefined}
+        categoryId={formData.categoryId || undefined}
+        subCategoryId={formData.subCategoryId || undefined}
       />
 
       <ImageCropModal

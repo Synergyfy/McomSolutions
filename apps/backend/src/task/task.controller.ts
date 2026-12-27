@@ -136,6 +136,15 @@ export class TaskController {
     return this.taskService.assignTask(id, dto, adminName);
   }
 
+  @Get('admin/programme/tasks/:id/breakdown')
+  @Roles(Role.ADMIN)
+  @ApiOperation({ summary: 'Get per-group completion breakdown for a task' })
+  @ApiOkResponse({ description: 'Completion metrics grouped by target or legacy scope' })
+  @ApiNotFoundResponse({ description: 'Task not found' })
+  getTaskBreakdown(@Param('id') id: string) {
+    return this.taskService.getTaskBreakdown(id);
+  }
+
   @Get('admin/programme/tasks/:id/assignments')
   @Roles(Role.ADMIN)
   @ApiOperation({ summary: 'Get user assignments and progress for a task' })

@@ -1,13 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import CHSLogo from './CHSLogo';
 import {
   LayoutDashboard, Users, Building2, Gem, RefreshCw,
-  Shield, KeyRound, UserPlus, Store, Rocket, DollarSign, Receipt,
+  Shield, KeyRound, Store, Rocket, DollarSign, Receipt,
   BarChart3, FileText, Bell, LifeBuoy, ClipboardList, Settings,
   Terminal, Crown, LogOut, Menu, X, ChevronDown, Search,
   ChevronRight, ShoppingBag, AppWindow, Wallet, Layers, BookOpen, Ticket, UserCog, Gift,
-  Handshake, Tag, Coins, AlertTriangle
+  Handshake, Tag, Coins, AlertTriangle, GraduationCap
 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useAdminAuth } from '../context/AdminAuthContext';
@@ -18,7 +18,6 @@ export type AdminTab =
   | 'memberships' | 'access' | 'subscriptions' | 'coupons' | 'dashboard-access'
   | 'platform-access'
   | 'external-products'
-  | 'registration-flow' | 'business-profile'
   | 'payments' | 'billing'
   | 'analytics' | 'reports'
   | 'notifications' | 'support'
@@ -27,6 +26,8 @@ export type AdminTab =
   | 'wallet'
   | 'mcom-pay'
   | 'programme' | 'programme-progress'
+  | 'foundational-programme'
+  | 'business-nominations'
   | 'affiliate-tasks'
   | 'system-settings' | 'developer-center' | 'super-admin'
   | 'high-streets' | 'boroughs' | 'local-malls'
@@ -42,6 +43,16 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Overview',
     items: [{ tab: 'dashboard', icon: LayoutDashboard, label: 'Ecosystem Dashboard' }],
+  },
+  {
+    label: 'Programme',
+    items: [
+      { tab: 'programme', icon: Rocket, label: 'Activity Programme' },
+      { tab: 'programme-progress', icon: ClipboardList, label: 'Programme Progress' },
+      { tab: 'foundational-programme', icon: GraduationCap, label: 'Foundational Access' },
+      { tab: 'business-nominations', icon: Store, label: 'Business Nominations' },
+      { tab: 'affiliate-tasks', icon: UserCog, label: 'Affiliate Tasks' },
+    ],
   },
   {
     label: 'Ecosystem',
@@ -87,13 +98,6 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: 'Registration',
-    items: [
-      { tab: 'registration-flow', icon: UserPlus, label: 'Registration Flow' },
-      { tab: 'business-profile', icon: Store, label: 'Business Profile' },
-    ],
-  },
-  {
     label: 'Finance',
     items: [
       { tab: 'payments', icon: DollarSign, label: 'Payments' },
@@ -113,14 +117,6 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { tab: 'analytics', icon: BarChart3, label: 'Analytics Center' },
       { tab: 'reports', icon: FileText, label: 'Reporting' },
-    ],
-  },
-  {
-    label: 'Programme',
-    items: [
-      { tab: 'programme', icon: Rocket, label: 'Activity Programme' },
-      { tab: 'programme-progress', icon: ClipboardList, label: 'Programme Progress' },
-      { tab: 'affiliate-tasks', icon: UserCog, label: 'Affiliate Tasks' },
     ],
   },
   {
@@ -154,7 +150,18 @@ export default function AdminLayout({ activeTab, onTabChange, title, subtitle, c
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const sidebarNavRef = useRef<HTMLElement | null>(null);
   const { admin, logout } = useAdminAuth();
+
+  // Keep the active admin section visible when the sidebar list is taller than
+  // the viewport (e.g. Foundational Access is selected via a deep link or
+  // navigation from another panel).
+  useEffect(() => {
+    const nav = sidebarNavRef.current;
+    if (!nav) return;
+    const active = nav.querySelector<HTMLElement>('[data-admin-active="true"]');
+    active?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [activeTab]);
   const navigate = useNavigate();
   // Real broadcast notifications feed the header bell (no fake indicator).
   const { data: notifsRes } = useAdminNotifications({ page: 1, limit: 5 });
@@ -191,7 +198,11 @@ export default function AdminLayout({ activeTab, onTabChange, title, subtitle, c
           </button>
         </div>
 
-        <nav className="flex-1 px-3 py-4 overflow-y-auto scrollbar-hide space-y-1">
+        <nav
+          ref={sidebarNavRef}
+          className="flex-1 px-3 py-4 overflow-y-auto space-y-1"
+          style={{ scrollbarWidth: 'thin', scrollbarColor: '#cbd5e1 transparent' }}
+        >
           {NAV_GROUPS.map((group) => (
             <div key={group.label}>
               <div className="px-3 py-2 mt-4 mb-1">
@@ -200,6 +211,7 @@ export default function AdminLayout({ activeTab, onTabChange, title, subtitle, c
               {group.items.map((item) => (
                 <button
                   key={item.tab}
+                  data-admin-active={activeTab === item.tab ? 'true' : 'false'}
                   onClick={() => { onTabChange(item.tab); setSidebarOpen(false); }}
                   className={cn(
                     "w-full flex items-center gap-3 p-3 rounded-xl transition-all group text-left",

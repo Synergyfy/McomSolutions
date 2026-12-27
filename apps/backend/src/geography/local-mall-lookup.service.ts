@@ -490,7 +490,7 @@ export class LocalMallLookupService {
     mallId: string,
   ): Promise<LocalMallBusinessSummary[]> {
     const businesses = await this.prisma.businessProfile.findMany({
-      where: { localMallId: mallId, deletedAt: null },
+      where: { localMallId: mallId, deletedAt: null, profileSetupCompletedAt: { not: null } },
       orderBy: { businessName: 'asc' },
       select: {
         id: true,
@@ -556,7 +556,11 @@ export class LocalMallLookupService {
   ) {
     const [businesses, customers, affiliates, campaigns] = await Promise.all([
       this.prisma.businessProfile.count({
-        where: { localMallId: mallId, deletedAt: null },
+        where: {
+          localMallId: mallId,
+          deletedAt: null,
+          profileSetupCompletedAt: { not: null },
+        },
       }),
       this.prisma.customerProfile.count({
         where: { localMallId: mallId, deletedAt: null },

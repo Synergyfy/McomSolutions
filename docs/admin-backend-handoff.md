@@ -35,24 +35,22 @@ per-mall live stats are not yet sourced — only the core mall config + aggregat
 
 ---
 
-## 2. Admin Settings — `ConfigPanel`
+## 2. Admin Settings — `SystemPanel` (System Settings tab)
 
-The three "coming soon" tabs are backed by a single settings resource.
+Global settings are backed by a single settings resource.
 
 | Method | Path | Notes |
 |--------|------|-------|
 | GET | `/admin/system/settings` | Get global settings (creates defaults on first call) |
 | PUT | `/admin/system/settings` | Update global settings |
 
-The `SystemSettings` record contains three JSON sub-configs (already default-seeded):
-- `authConfig` — login/registration/SSO/password rules/session
-- `registrationFlow` — business/customer fields, verification & auto-approve toggles
-- `businessProfileConfig` — storefront, google fields, location/media fields
+The `SystemSettings` record holds scalar settings (brand, security, toggles) plus the
+`authConfig` JSON sub-config (login/registration/SSO/password rules/session).
 
 DTO: `UpdateSystemSettingsDto` in `src/admin/dto/admin.dto.ts`.
 
-**Frontend wiring:** the `useAdminSettings` hook (`getSettings`) already exists in
-`services/admin/index.ts`; wire the three tabs to read/write the relevant JSON sub-config.
+**Frontend wiring:** `useAdminSettings` / `useUpdateSettings` in `services/admin/hooks.ts`
+read/write these settings from the System Settings tab in `SystemPanel.tsx`.
 
 ---
 

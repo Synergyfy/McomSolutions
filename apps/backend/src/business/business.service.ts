@@ -12,6 +12,8 @@ import { BusinessAcquisitionService } from '../affiliate/business-acquisition.se
 import { ProfileSyncService } from '../profile-sync/profile-sync.service';
 import { generateUniqueReferralCode } from '../common/referral/referral.util';
 import { AffiliateReferralService } from '../local-affiliate/affiliate-referral.service';
+import { FeatureFlagsService } from '../common/feature-flags/feature-flags.service';
+import { FeatureFlag } from '../common/feature-flags/feature-flag.constants';
 import { MembershipLevel, MembershipTier, Role, Prisma } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
@@ -188,6 +190,7 @@ export class BusinessService {
     private profileSync: ProfileSyncService,
     @Optional() @InjectQueue(TASK_EVENT_QUEUE) private taskEventQueue?: Queue<TaskEventJobData>,
     @Optional() private readonly affiliateReferrals?: AffiliateReferralService,
+    @Optional() private readonly featureFlags?: FeatureFlagsService,
   ) { }
 
   private async emitTaskEvent(
@@ -610,13 +613,71 @@ export class BusinessService {
       });
 
       let isNewUser = false;
+      const isRegisterBusiness =
+        payload.mode === 'register-business' || payload.mode === 'register_business';
       if (!user) {
         const isCustomerRegister =
-          payload.role?.toUpperCase() === 'CUSTOMER' ||
-          payload.mode === 'register' ||
-          payload.type === 'register';
+          !isRegisterBusiness &&
+          (payload.role?.toUpperCase() === 'CUSTOMER' ||
+            payload.mode === 'register' ||
+            payload.type === 'register');
 
-        if (isCustomerRegister) {
+        if (isRegisterBusiness) {
+          if (
+            this.featureFlags &&
+            !this.featureFlags.isEnabled(FeatureFlag.ACCOUNT_FIRST_ONBOARDING)
+          ) {
+            return this.loginFailureScript(
+              'Account-first business registration is not enabled.',
+              targetOrigin,
+            );
+          }
+          // Account-first business registration: authentication only, creates
+          // a shell BusinessProfile and resumes the chosen onboarding route.
+          try {
+            const firstName =
+              googleProfile?.firstName || payload.firstName || email.split('@')[0];
+            const lastName = googleProfile?.lastName || payload.lastName || '';
+            await this.authService.registerBusinessAccountWithGoogle({
+              email,
+              firstName,
+              lastName,
+              referredByCode: payload.ref,
+              localAffiliateTrackingCode: payload.laf,
+              affiliateInvite: payload.affiliateInvite,
+              intent: {
+                route: payload.route,
+                programmeId: payload.programmeId,
+                optionId: payload.optionId,
+                accessPlanId: payload.accessPlanId,
+                membershipPlanId: payload.membershipPlanId,
+                membershipTier: payload.membershipTier,
+                billing: payload.billing,
+                paymentPlan: payload.paymentPlan,
+              },
+            });
+          } catch (err) {
+            if (err instanceof ConflictException) {
+              // Race: account was created between lookup and registration.
+            } else {
+              this.logger.error(
+                `Google account-first registration failed: ${
+                  err instanceof Error ? err.message : String(err)
+                }`,
+              );
+              return this.loginFailureScript('Google authentication failed', targetOrigin);
+            }
+          }
+
+          user = await this.prisma.user.findUnique({
+            where: { email },
+            include: { businessProfile: true, customerProfile: true },
+          });
+          if (!user) {
+            return this.loginFailureScript('Google authentication failed', targetOrigin);
+          }
+          isNewUser = true;
+        } else if (isCustomerRegister) {
           const firstName = googleProfile?.firstName || payload.firstName || email.split('@')[0];
           const lastName = googleProfile?.lastName || payload.lastName || '';
           const randomPassword = crypto.randomBytes(16).toString('hex');
@@ -664,7 +725,15 @@ export class BusinessService {
       const safeAuth = JSON.stringify(auth).replace(/</g, '\\u003c');
       const safeUser = JSON.stringify(auth.user).replace(/</g, '\\u003c');
       const safeTarget = JSON.stringify(targetOrigin);
-      const dashboardUrl = JSON.stringify(`${targetOrigin}/dashboard`);
+      const authStage = auth.user?.onboardingStage;
+      const nextPath =
+        authStage === 'ACCOUNT_ONLY' || authStage === 'ROUTE_PAYMENT_PENDING'
+          ? '/onboarding/route'
+          : authStage === 'ROUTE_ACTIVE_SETUP'
+            ? '/onboarding/setup'
+            : '/dashboard';
+      const nextPathJson = JSON.stringify(nextPath);
+      const dashboardUrl = JSON.stringify(`${targetOrigin}${nextPath}`);
 
       // Full HTML doc (a bare <script> leaves document.body null) with a
       // hasOpener check: cross-origin navigation via Google can drop
@@ -696,6 +765,7 @@ export class BusinessService {
                 type: 'GOOGLE_LOGIN_SUCCESS',
                 auth: ${safeAuth},
                 user: ${safeUser},
+                nextPath: ${nextPathJson},
                 isNewUser: ${isNewUser ? 'true' : 'false'}
               };
               var target = ${safeTarget};
@@ -1002,6 +1072,118 @@ export class BusinessService {
     };
   }
 
+  /**
+   * Link a Google-verified listing to the caller's *existing* business profile.
+   * Used by the post-signup verification modal so a business that signed up
+   * with one email can verify its listing with a different Google account
+   * without creating a duplicate user or swapping the browser session.
+   */
+  async linkGoogleBusiness(
+    userId: string,
+    businessId: string,
+    data: {
+      grant: string;
+      googlePlaceId: string;
+      businessName?: string;
+      businessPhone?: string;
+      address?: string;
+      postcode?: string;
+      businessType?: string;
+      sectorId?: string;
+      categoryId?: string;
+      subCategoryId?: string;
+    },
+  ) {
+    const grant = this.googleOAuth.verifyEmailGrant(data.grant);
+    if (!grant || !grant.email) {
+      throw new UnauthorizedException('Google verification is required to link this business.');
+    }
+    const grantPlaceId = String(grant.placeId || '').trim();
+    if (!grantPlaceId) {
+      throw new UnauthorizedException(
+        'Google verification is missing a listing reference. Please restart verification.',
+      );
+    }
+    const placeId = String(data.googlePlaceId || grantPlaceId).trim();
+    if (!placeId) {
+      throw new BadRequestException('googlePlaceId is required.');
+    }
+    if (placeId !== grantPlaceId) {
+      throw new UnauthorizedException('Google verification does not match this business listing.');
+    }
+
+    const profile = await this.prisma.businessProfile.findFirst({
+      where: { id: businessId, userId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!profile) {
+      throw new NotFoundException('Business profile not found');
+    }
+
+    const duplicate = await this.prisma.businessProfile.findFirst({
+      where: { googlePlaceId: placeId, id: { not: profile.id }, deletedAt: null },
+      select: { id: true },
+    });
+    if (duplicate) {
+      throw new ConflictException('This Google Business Profile is already linked to another business.');
+    }
+
+    const rawPostcode = typeof data.postcode === 'string' ? data.postcode.trim().toUpperCase() : '';
+    let postcode: string | undefined;
+    let resolvedPostcode: ResolvedPostcode | undefined;
+    if (rawPostcode) {
+      if (!/^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/.test(rawPostcode)) {
+        throw new BadRequestException('Please enter a valid UK postcode (e.g. SW1A 1AA).');
+      }
+      try {
+        resolvedPostcode = await this.locationAssignment.resolvePostcode(rawPostcode);
+        postcode = resolvedPostcode.postcode;
+      } catch (err) {
+        if (err instanceof BadRequestException) throw err;
+        this.logger.warn(
+          `Postcode geocoding unavailable while linking Google listing for ${rawPostcode}: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+        postcode = rawPostcode;
+      }
+    }
+
+    const updated = await this.prisma.businessProfile.update({
+      where: { id: businessId },
+      data: {
+        isOnGoogle: true,
+        googlePlaceId: placeId,
+        ...(data.businessName?.trim() ? { businessName: data.businessName.trim() } : {}),
+        ...(data.businessPhone?.trim() ? { phone: data.businessPhone.trim() } : {}),
+        ...(data.address?.trim() ? { address: data.address.trim() } : {}),
+        ...(postcode ? { postcode } : {}),
+        ...(data.businessType?.trim() ? { businessType: data.businessType.trim() } : {}),
+      },
+      select: businessDetailSelect,
+    });
+
+    if (postcode) {
+      await this.assignBusinessLocation(businessId, {
+        postcode,
+        resolvedPostcode,
+        sectorId: data.sectorId,
+        categoryId: data.categoryId,
+        subCategoryId: data.subCategoryId,
+      });
+    }
+
+    this.emitTaskEvent(userId, 'BUSINESS', 'business.google_verified');
+    void this.profileSync.emitProfileUpdated({
+      userId,
+      role: Role.BUSINESS,
+      profileId: businessId,
+      changedFields: ['googlePlaceId', 'isOnGoogle'],
+    });
+
+    return { listing: updated };
+  }
+
   async completeGoogleOnboarding(data: CompleteOnboardingInput) {
     const emailFromBody = data.email ? data.email.toLowerCase().trim() : '';
     // The verified email always comes from the signed grant (if present) — the
@@ -1072,6 +1254,8 @@ export class BusinessService {
                 openingHours: data.openingHours || '',
                 membershipLevel: defaultMembership.membershipLevel,
                 membershipTier: defaultMembership.membershipTier,
+                profileSetupCompletedAt: new Date(),
+                onboardingState: 'DASHBOARD',
               },
               update: {
                 businessName: data.businessName,
@@ -1183,6 +1367,8 @@ export class BusinessService {
             openingHours: data.openingHours || '',
             membershipLevel: defaultMembership.membershipLevel,
             membershipTier: defaultMembership.membershipTier,
+            profileSetupCompletedAt: new Date(),
+            onboardingState: 'DASHBOARD',
           },
         },
         wallet: {
@@ -1600,6 +1786,10 @@ export class BusinessService {
     const isAdmin = caller?.role === Role.ADMIN;
     const where = {
       deletedAt: null,
+      // Shell account-first profiles are draft businesses: never listed in the
+      // public directory until business setup completes. Old rows were
+      // backfilled so existing directories are unchanged.
+      ...(isAdmin ? {} : { profileSetupCompletedAt: { not: null } }),
       ...(searchQuery
         ? {
             OR: [

@@ -14,6 +14,7 @@ import { GeographyModule } from '../geography/geography.module';
 import { BusinessAcquisitionModule } from '../affiliate/business-acquisition.module';
 import { ProfileSyncModule } from '../profile-sync/profile-sync.module';
 import { LocalAffiliateReferralModule } from '../local-affiliate/local-affiliate-referral.module';
+import { OnboardingModule } from '../onboarding/onboarding.module';
 
 @Module({
   imports: [
@@ -21,6 +22,7 @@ import { LocalAffiliateReferralModule } from '../local-affiliate/local-affiliate
     BusinessAcquisitionModule,
     ProfileSyncModule,
     LocalAffiliateReferralModule,
+    OnboardingModule,
     PassportModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],

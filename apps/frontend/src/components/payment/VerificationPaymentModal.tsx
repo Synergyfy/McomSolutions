@@ -179,8 +179,8 @@ export default function VerificationPaymentModal({
     setPaypalLoading(true);
     setInitError(null);
     try {
-      const returnUrl = `${window.location.origin}/payment/paypal/return?type=verification&onboarding=true`;
-      const cancelUrl = `${window.location.origin}/getstarted/business`;
+      const returnUrl = `${window.location.origin}/checkout/paypal-return?type=verification&onboarding=true`;
+      const cancelUrl = `${window.location.origin}/checkout/paypal-cancel?type=verification&onboarding=true`;
       const res = await paymentApi.verificationPaypalInitiate(returnUrl, cancelUrl);
       if (res?.approvalUrl) {
         window.location.href = res.approvalUrl;

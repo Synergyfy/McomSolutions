@@ -9,6 +9,10 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 
 import { RegisterDto } from './dto/register.dto';
+import { RegisterAccountDto } from '../onboarding/dto/onboarding.dto';
+import { FeatureFlagGuard } from '../common/feature-flags/feature-flag.guard';
+import { RequireFeatureFlag } from '../common/feature-flags/require-feature-flag.decorator';
+import { FeatureFlag } from '../common/feature-flags/feature-flag.constants';
 import { EmailDto } from './dto/email.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
 import { CheckEmailQueryDto } from './dto/check-email-query.dto';
@@ -81,6 +85,22 @@ export class AuthController {
 
     this.setAuthCookies(res, result);
 
+    return result;
+  }
+
+  @Throttle({ default: { limit: 5, ttl: 60000 } })
+  @Post('register/account')
+  @RequireFeatureFlag(FeatureFlag.ACCOUNT_FIRST_ONBOARDING)
+  @UseGuards(FeatureFlagGuard)
+  @ApiOperation({ summary: 'Account-first business registration (email OTP proof + password)' })
+  @ApiBody({ type: RegisterAccountDto })
+  @ApiCreatedResponse({ description: 'Account created and tokens issued' })
+  async registerAccount(
+    @Body() dto: RegisterAccountDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.registerBusinessAccount(dto);
+    this.setAuthCookies(res, result);
     return result;
   }
 
@@ -166,12 +186,18 @@ export class AuthController {
       user.businessProfile?.businessName ||
       `${user.firstName || ''} ${user.lastName || ''}`.trim() ||
       user.email.split('@')[0];
+    const onboarding = await this.authService.getMeOnboardingSummary({
+      id: user.id,
+      role: user.role,
+      businessProfile: user.businessProfile,
+    });
     return {
       ...user,
       referralCode,
       name,
       businessId,
       isOnboarded: !!businessId,
+      ...onboarding,
     };
   }
 
@@ -227,7 +253,11 @@ export class AuthController {
   @ApiOkResponse({ description: 'OTP validity flag' })
   async verifyOtp(@Body() dto: VerifyOtpDto) {
     const isValid = await this.authService.verifyOtp(dto.email, dto.code);
-    return { valid: isValid };
+    if (!isValid) return { valid: false };
+    return {
+      valid: true,
+      emailVerificationToken: this.authService.createEmailVerificationToken(dto.email),
+    };
   }
 
   @Throttle({ default: { limit: 5, ttl: 60000 } })
@@ -262,7 +292,27 @@ export class AuthController {
     @Query('role') role?: string,
     @Query('mode') mode?: string,
     @Query('ref') ref?: string,
+    @Query('laf') laf?: string,
+    @Query('affiliateInvite') affiliateInvite?: string,
+    @Query('route') route?: string,
+    @Query('programmeId') programmeId?: string,
+    @Query('optionId') optionId?: string,
+    @Query('accessPlanId') accessPlanId?: string,
+    @Query('membershipPlanId') membershipPlanId?: string,
+    @Query('membershipTier') membershipTier?: string,
+    @Query('billing') billing?: string,
+    @Query('paymentPlan') paymentPlan?: string,
   ) {
+    const intent = this.compactIntent({
+      route,
+      programmeId,
+      optionId,
+      accessPlanId,
+      membershipPlanId,
+      membershipTier,
+      billing,
+      paymentPlan,
+    });
     if (!this.googleOAuth.isConfigured()) {
       if (this.googleOAuth.isSimulatorEnabled()) {
         const baseUrl = this.configService.get('APP_URL') || 'http://localhost:3010';
@@ -271,6 +321,9 @@ export class AuthController {
         if (role) params.set('role', role);
         if (mode) params.set('mode', mode);
         if (ref) params.set('ref', ref);
+        if (laf) params.set('laf', laf);
+        if (affiliateInvite) params.set('affiliateInvite', affiliateInvite);
+        for (const [key, value] of Object.entries(intent)) params.set(key, String(value));
         return res.redirect(`${baseUrl}/api/v1/auth/google/simulator?${params.toString()}`);
       }
       throw new ServiceUnavailableException('Google Sign-In is not configured');
@@ -283,10 +336,21 @@ export class AuthController {
         role: role || undefined,
         mode: mode || undefined,
         ref: ref || undefined,
+        laf: laf || undefined,
+        affiliateInvite: affiliateInvite || undefined,
+        ...intent,
       }),
       { prompt: 'select_account' }
     );
     return res.redirect(authUrl);
+  }
+
+  private compactIntent(input: Record<string, string | undefined>): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const [key, value] of Object.entries(input)) {
+      if (typeof value === 'string' && value.trim() !== '') out[key] = value.trim();
+    }
+    return out;
   }
 
   @Get('google/simulator')
@@ -296,10 +360,30 @@ export class AuthController {
     @Query('role') role?: string,
     @Query('mode') mode?: string,
     @Query('ref') ref?: string,
+    @Query('laf') laf?: string,
+    @Query('affiliateInvite') affiliateInvite?: string,
+    @Query('route') route?: string,
+    @Query('programmeId') programmeId?: string,
+    @Query('optionId') optionId?: string,
+    @Query('accessPlanId') accessPlanId?: string,
+    @Query('membershipPlanId') membershipPlanId?: string,
+    @Query('membershipTier') membershipTier?: string,
+    @Query('billing') billing?: string,
+    @Query('paymentPlan') paymentPlan?: string,
   ) {
     if (!this.googleOAuth.isSimulatorEnabled()) {
       throw new ForbiddenException('Google login simulator is disabled');
     }
+    const intent = this.compactIntent({
+      route,
+      programmeId,
+      optionId,
+      accessPlanId,
+      membershipPlanId,
+      membershipTier,
+      billing,
+      paymentPlan,
+    });
     const users = await this.prisma.user.findMany({ take: 5 });
     const options = users
       .map((u) => {
@@ -310,6 +394,8 @@ export class AuthController {
           role,
           mode,
           ref,
+          laf,
+          affiliateInvite,
         });
         return `<option value="${state}">${u.email} (${u.role})</option>`;
       })
@@ -327,6 +413,22 @@ export class AuthController {
       ref,
     });
     const newCustomerOption = `<option value="${newSimState}">Create New Customer Account (${newSimEmail})</option>`;
+
+    const newBusinessEmail = `business.google.${Date.now().toString().slice(-4)}@example.com`;
+    const newBusinessState = this.googleOAuth.signState({
+      type: 'sim-login',
+      email: newBusinessEmail,
+      firstName: 'Google',
+      lastName: 'Business',
+      returnUrl,
+      role: 'BUSINESS',
+      mode: 'register-business',
+      ref,
+      laf,
+      affiliateInvite,
+      ...intent,
+    });
+    const newBusinessOption = `<option value="${newBusinessState}">Create New Business Account (${newBusinessEmail})</option>`;
 
     res.setHeader('Content-Type', 'text/html');
     res.send(`
@@ -352,6 +454,7 @@ export class AuthController {
             <div>
               <label class="block text-sm font-bold text-gray-700 mb-2">Select Google Account</label>
               <select name="state" class="w-full p-4 bg-gray-50 border border-gray-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 text-sm font-semibold">
+                ${role === 'BUSINESS' || mode === 'register-business' ? newBusinessOption : ''}
                 ${mode === 'register' || role === 'CUSTOMER' ? newCustomerOption : ''}
                 ${options}
               </select>
