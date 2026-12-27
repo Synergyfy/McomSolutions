@@ -1,3 +1,4 @@
+import { Copy } from 'lucide-react';
 import { cn } from '../lib/utils';
 import type {
   BusinessHoursDay,
@@ -36,9 +37,21 @@ export default function BusinessHoursEditor({
     });
   };
 
+  const copyDayToAll = (source: BusinessHoursDay) => {
+    onChange({
+      ...value,
+      days: value.days.map((day) => ({
+        ...day,
+        isOpen: true,
+        openTime: source.openTime,
+        closeTime: source.closeTime,
+      })),
+    });
+  };
+
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
         {MODE_OPTIONS.map((option) => {
           const selected = value.mode === option.mode;
           return (
@@ -48,14 +61,18 @@ export default function BusinessHoursEditor({
               aria-pressed={selected}
               onClick={() => onChange({ ...value, mode: option.mode })}
               className={cn(
-                'rounded-xl border-2 px-4 py-3 text-center transition-all outline-none focus-visible:ring-2 focus-visible:ring-orange-300',
+                'rounded-xl border-2 px-2 py-2.5 text-center transition-all outline-none focus-visible:ring-2 focus-visible:ring-orange-300 sm:px-4 sm:py-3',
                 selected
                   ? 'border-orange-500 bg-orange-50 shadow-sm'
                   : 'border-gray-200 bg-white hover:border-orange-300',
               )}
             >
-              <span className="block text-sm font-bold text-gray-900">{option.title}</span>
-              <span className="mt-0.5 block text-xs text-gray-500">{option.description}</span>
+              <span className="block text-[11px] font-bold leading-tight text-gray-900 sm:text-sm">
+                {option.title}
+              </span>
+              <span className="mt-0.5 hidden text-[11px] text-gray-500 sm:block">
+                {option.description}
+              </span>
             </button>
           );
         })}
@@ -69,65 +86,102 @@ export default function BusinessHoursEditor({
       )}
 
       {value.mode === 'custom' && (
-        <div className="flex flex-col gap-2.5 rounded-xl border border-gray-200 bg-gray-50 p-4">
+        <div className="space-y-2.5 rounded-xl border border-gray-200 bg-gray-50 p-4">
+          <p className="text-[11px] leading-relaxed text-gray-500">
+            Toggle a day off to mark it closed, or use <strong>Copy to all</strong> to apply one
+            day’s hours to every day and adjust the exceptions after.
+          </p>
           {value.days.map((day) => (
             <div
               key={day.dayOfWeek}
-              className="flex flex-col justify-between gap-3 rounded-lg border border-gray-100 bg-white p-3 shadow-sm sm:flex-row sm:items-center"
+              className="rounded-xl border border-gray-100 bg-white p-3 shadow-sm sm:flex sm:items-center sm:justify-between sm:gap-3"
             >
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={day.isOpen}
-                  aria-label={`${day.name}: ${day.isOpen ? 'open' : 'closed'}`}
-                  onClick={() => updateDay(day.dayOfWeek, { isOpen: !day.isOpen })}
-                  className={cn(
-                    'relative h-6 w-11 shrink-0 rounded-full p-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-300',
-                    day.isOpen ? 'bg-orange-500' : 'bg-gray-300',
-                  )}
-                >
+              <div className="flex items-center justify-between gap-3 sm:justify-start">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={day.isOpen}
+                    aria-label={`${day.name}: ${day.isOpen ? 'open' : 'closed'}`}
+                    onClick={() => updateDay(day.dayOfWeek, { isOpen: !day.isOpen })}
+                    className={cn(
+                      'relative h-7 w-12 shrink-0 rounded-full p-1 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-orange-300 sm:h-6 sm:w-11',
+                      day.isOpen ? 'bg-orange-500' : 'bg-gray-300',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'block h-5 w-5 rounded-full bg-white transition-transform sm:h-4 sm:w-4',
+                        day.isOpen ? 'translate-x-5' : 'translate-x-0',
+                      )}
+                    />
+                  </button>
                   <span
                     className={cn(
-                      'block h-4 w-4 rounded-full bg-white transition-transform',
-                      day.isOpen ? 'translate-x-5' : 'translate-x-0',
+                      'text-sm font-bold sm:font-semibold',
+                      day.isOpen ? 'text-gray-900' : 'text-gray-400',
                     )}
-                  />
-                </button>
+                  >
+                    {day.name}
+                  </span>
+                </div>
                 <span
                   className={cn(
-                    'text-sm font-semibold',
-                    day.isOpen ? 'text-gray-900' : 'text-gray-400',
+                    'rounded-full px-2 py-0.5 text-[10px] font-bold sm:hidden',
+                    day.isOpen
+                      ? 'bg-orange-50 text-orange-700'
+                      : 'bg-gray-100 text-gray-500',
                   )}
                 >
-                  {day.name}
+                  {day.isOpen ? 'Open' : 'Closed'}
                 </span>
               </div>
 
               {day.isOpen ? (
-                <div className="flex items-center gap-2 pl-14 sm:pl-0">
-                  <input
-                    type="time"
-                    aria-label={`${day.name} opening time`}
-                    value={day.openTime}
-                    onChange={(event) =>
-                      updateDay(day.dayOfWeek, { openTime: event.target.value })
-                    }
-                    className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-orange-300"
-                  />
-                  <span className="text-sm text-gray-400">to</span>
-                  <input
-                    type="time"
-                    aria-label={`${day.name} closing time`}
-                    value={day.closeTime}
-                    onChange={(event) =>
-                      updateDay(day.dayOfWeek, { closeTime: event.target.value })
-                    }
-                    className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-orange-300"
-                  />
+                <div className="mt-3 space-y-2 sm:mt-0 sm:flex sm:items-center sm:gap-2 sm:space-y-0">
+                  <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-2">
+                    <label className="block sm:flex sm:items-center sm:gap-2">
+                      <span className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-gray-400 sm:hidden">
+                        Opens
+                      </span>
+                      <input
+                        type="time"
+                        aria-label={`${day.name} opening time`}
+                        value={day.openTime}
+                        onChange={(event) =>
+                          updateDay(day.dayOfWeek, { openTime: event.target.value })
+                        }
+                        className="h-11 w-full rounded-lg border border-gray-200 px-2.5 text-base text-gray-800 focus:outline-none focus:ring-2 focus:ring-orange-300 sm:h-9 sm:w-auto sm:text-sm"
+                      />
+                    </label>
+                    <label className="block sm:flex sm:items-center sm:gap-2">
+                      <span className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-gray-400 sm:hidden">
+                        Closes
+                      </span>
+                      <input
+                        type="time"
+                        aria-label={`${day.name} closing time`}
+                        value={day.closeTime}
+                        onChange={(event) =>
+                          updateDay(day.dayOfWeek, { closeTime: event.target.value })
+                        }
+                        className="h-11 w-full rounded-lg border border-gray-200 px-2.5 text-base text-gray-800 focus:outline-none focus:ring-2 focus:ring-orange-300 sm:h-9 sm:w-auto sm:text-sm"
+                      />
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copyDayToAll(day)}
+                    title={`Copy ${day.name} hours to all days`}
+                    aria-label={`Copy ${day.name} hours to all days`}
+                    className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 text-[11px] font-bold text-gray-600 hover:border-orange-300 hover:text-orange-700 active:scale-[0.98] sm:h-9 sm:w-auto"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    Copy to all
+                  </button>
                 </div>
               ) : (
-                <span className="pl-14 text-sm italic text-gray-400 sm:pl-0">Closed</span>
+                <span className="hidden text-sm italic text-gray-400 sm:inline">Closed</span>
               )}
             </div>
           ))}

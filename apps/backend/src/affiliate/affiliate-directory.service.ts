@@ -246,7 +246,7 @@ export class AffiliateDirectoryService {
       }),
       this.prisma.programmeSetting.findMany({
         where: {
-          key: { in: ['trial_access_days', 'verification_required'] },
+          key: { in: ['trial_access_days', 'trial_free'] },
         },
         select: { key: true, value: true, updatedAt: true },
       }),
@@ -282,28 +282,30 @@ export class AffiliateDirectoryService {
 
     const settingsMap = new Map(settings.map((setting) => [setting.key, setting]));
     const trialDaysSetting = settingsMap.get('trial_access_days');
-    const verificationSetting = settingsMap.get('verification_required');
+    const trialFreeSetting = settingsMap.get('trial_free');
     const trialAccessDays = trialDaysSetting
       ? parseInt(trialDaysSetting.value, 10) || 14
       : 14;
-    const verificationRequired = verificationSetting
-      ? verificationSetting.value === 'true'
-      : true;
-    const verificationOptionalSince =
-      !verificationRequired && verificationSetting?.updatedAt
-        ? verificationSetting.updatedAt
+    const trialFree = trialFreeSetting
+      ? trialFreeSetting.value === 'true'
+      : false;
+    const trialFreeSince =
+      trialFree && trialFreeSetting?.updatedAt
+        ? trialFreeSetting.updatedAt
         : null;
     const trialStartedAt = Math.max(
       business.createdAt.getTime(),
-      verificationOptionalSince?.getTime() ?? 0,
+      trialFreeSince?.getTime() ?? 0,
     );
-    const freeTrialExpiresAt = !verificationRequired
+    const freeTrialExpiresAt = trialFree
       ? new Date(trialStartedAt + trialAccessDays * 24 * 60 * 60 * 1000)
       : null;
     const trialExpiresAt = business.trialAccessExpiresAt ?? freeTrialExpiresAt;
     const trialActive =
       !membershipActive &&
-      (Boolean(business.hasPaidVerificationFee) || !verificationRequired) &&
+      (Boolean(business.hasPaidVerificationFee) ||
+        Boolean(business.trialAccessExpiresAt) ||
+        trialFree) &&
       trialExpiresAt != null &&
       trialExpiresAt > now;
     const isTrial = business.membershipStatus === 'trial' || trialActive;

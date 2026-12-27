@@ -143,7 +143,7 @@ export class TaskService {
           : target.membershipPlanTier ?? null;
       const label =
         target.kind === TaskAssignmentTargetKind.TRIAL
-          ? 'Free Trial'
+          ? 'Trial Access'
           : target.kind === TaskAssignmentTargetKind.MEMBERSHIP_PLAN
             ? `${target.membershipPlan?.name ?? 'Membership'}${tierLabel ? ` · ${tierLabel}` : ''}`
             : target.accessPlan?.name ?? 'Access Pass';
@@ -183,12 +183,12 @@ export class TaskService {
       if (target.kind === TaskAssignmentTargetKind.TRIAL) {
         if (audience === TaskAudience.CUSTOMER) {
           throw new BadRequestException(
-            'Customers never resolve as trial users — remove the Free Trial target',
+            'Customers never resolve as trial users — remove the Trial Access target',
           );
         }
         if (target.membershipPlanId || target.accessPlanId || target.membershipPlanTier) {
           throw new BadRequestException(
-            'Free Trial targets must not include a membership or access plan',
+            'Trial Access targets must not include a membership or access plan',
           );
         }
       } else if (target.kind === TaskAssignmentTargetKind.MEMBERSHIP_PLAN) {

@@ -536,12 +536,12 @@ export default function TaskEngineSection() {
     if (formData.taskSource === 'EXTERNAL' && !formData.externalClientId) return;
     if (formData.targetMode === 'TARGETS') {
       if (formData.targets.length === 0) {
-        setFormError('Select at least one target group (Free Trial, membership plan, or access pass).');
+        setFormError('Select at least one target group (Trial Access, membership plan, or access pass).');
         return;
       }
       const hasTrial = formData.targets.some((target) => target.kind === 'TRIAL');
       if (isCustomerAudience && hasTrial) {
-        setFormError('Customers never resolve as trial users — remove the Free Trial target.');
+        setFormError('Customers never resolve as trial users — remove the Trial Access target.');
         return;
       }
       if (
@@ -807,7 +807,7 @@ export default function TaskEngineSection() {
               className="px-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
             >
               <option value="ALL">All Routes &amp; Plans</option>
-              <option value="TRIAL">Free Trial</option>
+              <option value="TRIAL">Trial Access</option>
               <option value="LEGACY_PAID">Legacy Paid Scope</option>
               {membershipPlans.length > 0 && (
                 <optgroup label="Memberships">
@@ -949,7 +949,7 @@ export default function TaskEngineSection() {
                             <Target className="w-3 h-3" />
                             {target.label ||
                               (target.kind === 'TRIAL'
-                                ? 'Free Trial'
+                                ? 'Trial Access'
                                 : target.kind === 'ACCESS_PLAN'
                                   ? target.accessPlanName || 'Access Pass'
                                   : `${target.membershipPlanName || 'Membership'}${
@@ -1682,7 +1682,7 @@ export default function TaskEngineSection() {
                             className="rounded border-gray-300"
                           />
                           <span className="inline-flex items-center gap-1">
-                            <Clock className="w-3.5 h-3.5 text-sky-600" /> Free Trial users
+                            <Clock className="w-3.5 h-3.5 text-sky-600" /> Trial Access users
                           </span>
                         </label>
                       )}

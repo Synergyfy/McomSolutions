@@ -74,7 +74,7 @@ export default function Dashboard() {
   const [showVerificationModal, setShowVerificationModal] = useState(false);
   const [trialConfigDays, setTrialConfigDays] = useState(14);
   const [verificationFeeAmount, setVerificationFeeAmount] = useState(1.00);
-  const [verificationRequired, setVerificationRequired] = useState(true);
+  const [trialFree, setTrialFree] = useState(false);
   const [accessPolicyLoaded, setAccessPolicyLoaded] = useState(false);
   const logout = useLogout();
   const [showFirstWelcome, setShowFirstWelcome] = useState(() => {
@@ -89,8 +89,8 @@ export default function Dashboard() {
         if (res?.data?.data) {
           if (res.data.data.trialAccessDays) setTrialConfigDays(res.data.data.trialAccessDays);
           if (res.data.data.verificationFeeAmount) setVerificationFeeAmount(res.data.data.verificationFeeAmount);
-          if (typeof res.data.data.verificationRequired === 'boolean') {
-            setVerificationRequired(res.data.data.verificationRequired);
+          if (typeof res.data.data.trialFree === 'boolean') {
+            setTrialFree(res.data.data.trialFree);
           }
         }
       })
@@ -161,7 +161,7 @@ export default function Dashboard() {
   const daysRemaining = trialExpiresAt ? Math.max(0, Math.ceil((trialExpiresAt.getTime() - Date.now()) / (1000 * 60 * 60 * 24))) : 0;
   const hasActiveFoundationalEnrolment = Boolean(onboardingState?.active?.foundational);
   // Businesses that joined via Foundational Access or a Product Access Pass
-  // (or have completed/expired history in either) are not unverified Free Trial
+  // (or have completed/expired history in either) are not unverified trial
   // accounts — once their programme/pass finishes, they should hit the expired
   // access flow (which keeps foundational outcomes, memberships and access
   // passes reachable) rather than the blocking £1 trial verification modal.
@@ -171,7 +171,7 @@ export default function Dashboard() {
       onboardingState?.selectedRoute === 'FOUNDATIONAL_ACCESS' ||
       onboardingState?.selectedRoute === 'PRODUCT_ACCESS_PASS',
   );
-  const isUnverifiedBase = accessPolicyLoaded && Boolean(profile) && !hasActiveMembership && verificationRequired && !hasPaidVerification;
+  const isUnverifiedBase = accessPolicyLoaded && Boolean(profile) && !hasActiveMembership && !trialFree && !hasPaidVerification;
 
   // An access pass (or any directly purchased platform package) is provisioned
   // as an active, unexpired `packages` row on the business profile.
@@ -390,8 +390,8 @@ export default function Dashboard() {
           </div>
         </header>
 
-        {/* Trial Countdown Banner */}
-        {isTrialActive && !hasActiveMembership && (
+        {/* Trial Countdown Banner — only for trial-only accounts (hide when an access pass, foundational enrolment or membership is active) */}
+        {isTrialActive && !hasActiveMembership && !hasActiveAccessPass && !hasActiveFoundationalEnrolment && (
           <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white px-4 sm:px-8 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-sm">
             <div className="flex items-center gap-2 text-xs sm:text-sm font-medium">
               <span className="text-base">✨</span>

@@ -6,6 +6,7 @@ import {
   IsEnum,
   IsInt,
   IsNotEmpty,
+  IsNumber,
   IsObject,
   IsOptional,
   IsString,
@@ -249,7 +250,7 @@ export class PhaseMissionsDto {
 }
 
 export class UpdateProgrammeSettingsDto {
-  @ApiPropertyOptional({ example: 14, description: 'Default days of dashboard access granted after verification, or the free-trial length when verification is optional' })
+  @ApiPropertyOptional({ example: 14, description: 'Default days of trial access granted' })
   @IsOptional()
   @IsInt()
   @Min(1)
@@ -257,11 +258,13 @@ export class UpdateProgrammeSettingsDto {
 
   @ApiPropertyOptional({ example: 1.0, description: 'Verification fee amount in GBP' })
   @IsOptional()
+  @IsNumber()
+  @Min(0)
   verificationFeeAmount?: number;
 
-  @ApiPropertyOptional({ example: true, description: 'Whether the verification fee is mandatory. When false, businesses receive a free trial from signup.' })
+  @ApiPropertyOptional({ example: false, description: 'When true the trial is free — no verification fee is charged' })
   @IsOptional()
   @IsBoolean()
-  verificationRequired?: boolean;
+  trialFree?: boolean;
 }
 

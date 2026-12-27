@@ -3246,10 +3246,17 @@ export class PaymentService {
     if (!this.stripe) {
       throw new ServiceUnavailableException('Stripe is not configured');
     }
-    const setting = await this.prisma.programmeSetting.findUnique({
-      where: { key: 'verification_fee_amount' },
-    });
+    const [setting, trialFreeSetting] = await Promise.all([
+      this.prisma.programmeSetting.findUnique({ where: { key: 'verification_fee_amount' } }),
+      this.prisma.programmeSetting.findUnique({ where: { key: 'trial_free' } }),
+    ]);
+    if (trialFreeSetting?.value === 'true') {
+      throw new BadRequestException('Trial access is currently free — no verification fee is required.');
+    }
     const feeGBP = setting ? parseFloat(setting.value) : 1.00;
+    if (!Number.isFinite(feeGBP) || feeGBP <= 0) {
+      throw new BadRequestException('No verification fee is currently configured.');
+    }
     const amountPence = Math.round(feeGBP * 100);
 
     const paymentIntent = await this.stripe.paymentIntents.create({
@@ -3286,10 +3293,17 @@ export class PaymentService {
 
   async verificationPaypalInitiate(businessId: string, returnUrl: string, cancelUrl: string) {
     const token = await this.getPayPalAccessToken();
-    const setting = await this.prisma.programmeSetting.findUnique({
-      where: { key: 'verification_fee_amount' },
-    });
+    const [setting, trialFreeSetting] = await Promise.all([
+      this.prisma.programmeSetting.findUnique({ where: { key: 'verification_fee_amount' } }),
+      this.prisma.programmeSetting.findUnique({ where: { key: 'trial_free' } }),
+    ]);
+    if (trialFreeSetting?.value === 'true') {
+      throw new BadRequestException('Trial access is currently free — no verification fee is required.');
+    }
     const feeGBP = setting ? parseFloat(setting.value) : 1.00;
+    if (!Number.isFinite(feeGBP) || feeGBP <= 0) {
+      throw new BadRequestException('No verification fee is currently configured.');
+    }
 
     const order = await axios.post(
       `${this.paypalBaseUrl}/v2/checkout/orders`,

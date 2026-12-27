@@ -107,6 +107,12 @@ export interface OnboardingState {
     subCategory: string | null;
     logoUrl: string | null;
     bannerUrl: string | null;
+    phone?: string | null;
+    address?: string | null;
+    website?: string | null;
+    openingHours?: string | null;
+    googlePlaceId?: string | null;
+    isOnGoogle?: boolean;
     profileSetupCompleted: boolean;
     setupCompletedAt: string | null;
     setupRequiredFields: string[];
@@ -150,7 +156,7 @@ export interface OnboardingState {
       trial: {
         enabled: boolean;
         durationDays: number;
-        verificationRequired: boolean;
+        trialFree: boolean;
         verificationFeeAmount: number;
       };
       foundationalProgrammes: FoundationalProgrammeCatalogItem[];
@@ -168,5 +174,10 @@ export interface UpdateSetupPayload {
   subCategoryId?: string;
   logoUrl?: string;
   bannerUrl?: string;
+  phone?: string;
+  address?: string;
+  website?: string;
+  openingHours?: string;
+  googlePlaceId?: string;
   finalize?: boolean;
 }

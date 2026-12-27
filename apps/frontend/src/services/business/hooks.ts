@@ -22,7 +22,7 @@ export const useProfile = (enabled = true) => {
 
 /**
  * Public programme access policy. Used by the product directory to work out
- * whether a business is still inside its free trial window.
+ * whether a business is still inside its trial window.
  */
 export const useProgrammeAccessPolicy = (enabled = true) => {
   return useQuery({

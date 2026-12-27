@@ -31,7 +31,7 @@ export class TaskAssignmentTargetDto {
   @ApiProperty({
     enum: TaskAssignmentTargetKind,
     example: TaskAssignmentTargetKind.MEMBERSHIP_PLAN,
-    description: 'TRIAL (free trial users), MEMBERSHIP_PLAN, or ACCESS_PLAN',
+    description: 'TRIAL (trial access users), MEMBERSHIP_PLAN, or ACCESS_PLAN',
   })
   @IsEnum(TaskAssignmentTargetKind)
   kind: TaskAssignmentTargetKind;
@@ -94,7 +94,7 @@ export class CreateTaskDefinitionDto {
   @ApiPropertyOptional({
     type: [TaskAssignmentTargetDto],
     description:
-      'Optional specific assignment targets (Free Trial, membership plan/tier, access pass). When empty the legacy accessScope rule applies.',
+      'Optional specific assignment targets (Trial Access, membership plan/tier, access pass). When empty the legacy accessScope rule applies.',
   })
   @IsOptional()
   @IsArray()

@@ -6,7 +6,13 @@ export type OnboardingStage =
   | 'ROUTE_ACTIVE_SETUP'
   | 'DASHBOARD';
 
-export const SETUP_REQUIRED_FIELDS = ['businessName', 'postcode', 'sectorId'] as const;
+export const SETUP_REQUIRED_FIELDS = [
+  'businessName',
+  'postcode',
+  'sectorId',
+  'categoryId',
+  'subCategoryId',
+] as const;
 export type SetupRequiredField = (typeof SETUP_REQUIRED_FIELDS)[number];
 
 /**
@@ -44,11 +50,15 @@ export function computeMissingSetupFields(profile: {
   businessName?: string | null;
   postcode?: string | null;
   sectorId?: string | null;
+  categoryId?: string | null;
+  subCategoryId?: string | null;
 }): SetupRequiredField[] {
   const missing: SetupRequiredField[] = [];
   if (!profile.businessName || !profile.businessName.trim()) missing.push('businessName');
   if (!profile.postcode || !profile.postcode.trim()) missing.push('postcode');
   if (!profile.sectorId) missing.push('sectorId');
+  if (!profile.categoryId) missing.push('categoryId');
+  if (!profile.subCategoryId) missing.push('subCategoryId');
   return missing;
 }
 

@@ -642,18 +642,18 @@ export class ProgrammeService {
 
     const trialSetting = map.get('trial_access_days');
     const feeSetting = map.get('verification_fee_amount');
-    const verificationSetting = map.get('verification_required');
+    const trialFreeSetting = map.get('trial_free');
 
     const trialAccessDays = trialSetting ? parseInt(trialSetting.value, 10) : 14;
     const verificationFeeAmount = feeSetting ? parseFloat(feeSetting.value) : 1.00;
-    const verificationRequired = verificationSetting ? verificationSetting.value === 'true' : true;
-    // When verification is optional the free trial starts from signup, or from
-    // the moment verification was switched off for businesses that already
-    // existed. The setting's updatedAt is preserved while the value is
-    // unchanged (see updateSettings) so unrelated saves do not reset trials.
-    const verificationOptionalSince =
-      !verificationRequired && verificationSetting?.updatedAt
-        ? verificationSetting.updatedAt.toISOString()
+    const trialFree = trialFreeSetting ? trialFreeSetting.value === 'true' : false;
+    // When the trial is free it starts from signup, or from the moment the
+    // trial was made free for businesses that already existed. The setting's
+    // updatedAt is preserved while the value is unchanged (see updateSettings)
+    // so unrelated saves do not reset trials.
+    const trialFreeSince =
+      trialFree && trialFreeSetting?.updatedAt
+        ? trialFreeSetting.updatedAt.toISOString()
         : null;
 
     return {
@@ -661,8 +661,8 @@ export class ProgrammeService {
       data: {
         trialAccessDays: isNaN(trialAccessDays) ? 14 : trialAccessDays,
         verificationFeeAmount: isNaN(verificationFeeAmount) ? 1.00 : verificationFeeAmount,
-        verificationRequired,
-        verificationOptionalSince,
+        trialFree,
+        trialFreeSince,
       },
     };
   }
@@ -679,6 +679,30 @@ export class ProgrammeService {
   async updateSettings(dto: UpdateProgrammeSettingsDto, adminName = 'Admin') {
     const updates: Promise<any>[] = [];
 
+    // A paid trial needs a positive verification fee; otherwise the admin must
+    // tick "Make it free" so trial access costs nothing.
+    if (dto.trialFree !== undefined || dto.verificationFeeAmount !== undefined) {
+      const current = await this.prisma.programmeSetting.findMany({
+        where: { key: { in: ['trial_free', 'verification_fee_amount'] } },
+      });
+      const currentMap = new Map(current.map((row) => [row.key, row.value]));
+      const effectiveFree =
+        dto.trialFree !== undefined
+          ? dto.trialFree
+          : currentMap.get('trial_free') === 'true';
+      const effectiveFee =
+        dto.verificationFeeAmount !== undefined
+          ? dto.verificationFeeAmount
+          : currentMap.has('verification_fee_amount')
+            ? parseFloat(currentMap.get('verification_fee_amount') as string)
+            : 1;
+      if (!effectiveFree && !(Number.isFinite(effectiveFee) && effectiveFee > 0)) {
+        throw new BadRequestException(
+          'Set a verification fee above 0 or enable "Make it free" for the trial.',
+        );
+      }
+    }
+
     if (dto.trialAccessDays !== undefined) {
       updates.push(
         this.prisma.programmeSetting.upsert({
@@ -686,7 +710,7 @@ export class ProgrammeService {
           create: {
             key: 'trial_access_days',
             value: String(dto.trialAccessDays),
-            description: 'Default days of dashboard access granted upon £1 verification',
+            description: 'Default days of trial access granted',
             updatedBy: adminName,
           },
           update: {
@@ -715,24 +739,24 @@ export class ProgrammeService {
       );
     }
 
-    if (dto.verificationRequired !== undefined) {
+    if (dto.trialFree !== undefined) {
       // Only touch the row when the value actually changes so updatedAt keeps
-      // marking the moment verification became optional (the free-trial start).
-      const existingVerificationSetting = await this.prisma.programmeSetting.findUnique({
-        where: { key: 'verification_required' },
+      // marking the moment the trial was made free (the free-trial start).
+      const existingTrialFreeSetting = await this.prisma.programmeSetting.findUnique({
+        where: { key: 'trial_free' },
       });
-      if (!existingVerificationSetting || existingVerificationSetting.value !== String(dto.verificationRequired)) {
+      if (!existingTrialFreeSetting || existingTrialFreeSetting.value !== String(dto.trialFree)) {
         updates.push(
           this.prisma.programmeSetting.upsert({
-            where: { key: 'verification_required' },
+            where: { key: 'trial_free' },
             create: {
-              key: 'verification_required',
-              value: String(dto.verificationRequired),
-              description: 'Whether verification fee is required for platform access',
+              key: 'trial_free',
+              value: String(dto.trialFree),
+              description: 'Whether trial access is free (no verification fee required)',
               updatedBy: adminName,
             },
             update: {
-              value: String(dto.verificationRequired),
+              value: String(dto.trialFree),
               updatedBy: adminName,
             },
           }),
@@ -745,7 +769,7 @@ export class ProgrammeService {
       'Programme Settings Updated',
       'ProgrammeSetting',
       'trial_access_days',
-      `Updated programme settings: trialDays=${dto.trialAccessDays ?? 'unchanged'}, fee=${dto.verificationFeeAmount ?? 'unchanged'}`,
+      `Updated programme settings: trialDays=${dto.trialAccessDays ?? 'unchanged'}, fee=${dto.verificationFeeAmount ?? 'unchanged'}, trialFree=${dto.trialFree ?? 'unchanged'}`,
       adminName,
     );
 

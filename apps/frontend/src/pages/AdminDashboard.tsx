@@ -139,7 +139,7 @@ export default function AdminDashboard() {
       access: { title: 'Access Passes', subtitle: 'Create fixed-duration, one-time access passes and bundle platform plans' },
       subscriptions: { title: 'Subscription Management', subtitle: 'Control all ecosystem subscriptions' },
       coupons: { title: 'Coupon Management', subtitle: 'Create codes, control redemption limits, and audit every discount' },
-      'dashboard-access': { title: 'Dashboard Access & Verification', subtitle: 'Configure trial access duration, verification fee, and verification enforcement' },
+      'dashboard-access': { title: 'Dashboard Access', subtitle: 'Configure trial access duration, verification fee, and whether the trial is free' },
       'platform-access': { title: 'Platform Access Control', subtitle: 'Control platform availability and status' },
       payments: { title: 'Payment Management', subtitle: 'Central payment control and reconciliation' },
       billing: { title: 'Billing Management', subtitle: 'Subscription billing and recurring payments' },

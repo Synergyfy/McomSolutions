@@ -62,10 +62,24 @@ describe('onboarding stage helpers', () => {
 
   it('computes missing setup fields', () => {
     expect(
-      computeMissingSetupFields({ businessName: 'Acme', postcode: 'SE15 3TR', sectorId: 's1' }),
+      computeMissingSetupFields({
+        businessName: 'Acme',
+        postcode: 'SE15 3TR',
+        sectorId: 's1',
+        categoryId: 'c1',
+        subCategoryId: 'sc1',
+      }),
     ).toEqual([]);
     expect(
       computeMissingSetupFields({ businessName: '', postcode: null, sectorId: null }),
-    ).toEqual(['businessName', 'postcode', 'sectorId']);
+    ).toEqual(['businessName', 'postcode', 'sectorId', 'categoryId', 'subCategoryId']);
+    expect(
+      computeMissingSetupFields({
+        businessName: 'Acme',
+        postcode: 'SE15 3TR',
+        sectorId: 's1',
+        categoryId: 'c1',
+      }),
+    ).toEqual(['subCategoryId']);
   });
 });

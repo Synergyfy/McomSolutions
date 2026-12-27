@@ -176,7 +176,7 @@ export default function RouteSelection() {
       }
 
       if (selectedRoute === 'FREE_TRIAL') {
-        if (trial?.verificationRequired && trial.verificationFeeAmount > 0) {
+        if (!trial?.trialFree) {
           setShowTrialModal(true)
           return
         }
@@ -244,10 +244,10 @@ export default function RouteSelection() {
   }> = [
     {
       id: 'FREE_TRIAL',
-      title: 'Free Trial',
-      blurb: trial?.verificationRequired
-        ? `${trial.durationDays}-day trial with a £${Number(trial.verificationFeeAmount).toFixed(2)} verification fee.`
-        : `${trial?.durationDays ?? 14}-day free trial — no verification fee required.`,
+      title: 'Trial Access',
+      blurb: trial?.trialFree
+        ? `${trial.durationDays}-day trial access — no payment required.`
+        : `${trial?.durationDays ?? 14}-day trial access with a £${Number(trial?.verificationFeeAmount ?? 1).toFixed(2)} verification fee.`,
       icon: Clock,
       accent: 'from-emerald-500 to-teal-600',
     },
@@ -520,8 +520,14 @@ export default function RouteSelection() {
           onClose={() => setFoundationalPayment(null)}
           onSuccess={() => {
             setFoundationalPayment(null)
-            refetch()
-            navigate('/onboarding/setup')
+            void (async () => {
+              try {
+                await refetch()
+              } catch {
+                // Still navigate — the setup page refetches its own state.
+              }
+              navigate('/onboarding/setup')
+            })()
           }}
         />
       )}

@@ -198,7 +198,7 @@ export default function LandingPage() {
           <h2 className="text-3xl sm:text-4xl md:text-6xl font-bold text-gray-900 mb-3 md:mb-4">Ready to build the future?</h2>
           <p className="text-base sm:text-lg md:text-xl text-gray-600 mb-5 md:mb-6 leading-relaxed">
             Join thousands of enterprises already scaling with 24/7 GBS.
-            Start your 14-day free trial today. No credit card required.
+            Start your trial access today.
           </p>
           <div className="flex flex-col items-center justify-center gap-3">
             <Link to="/register" className="w-full sm:w-auto bg-brand-blue text-white px-10 py-4 rounded-full font-semibold text-lg hover:bg-blue-600 transition-all text-center shadow-glow-lg active:scale-95">

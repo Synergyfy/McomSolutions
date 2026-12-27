@@ -1136,7 +1136,7 @@ export default function DashboardAllProducts({
     }
 
     // Programme trial mirrors the rules used by the dashboard access gate.
-    const verificationRequired = (accessPolicy as any)?.verificationRequired !== false;
+    const trialFree = (accessPolicy as any)?.trialFree === true;
     const trialDays =
       Number((accessPolicy as any)?.trialAccessDays) ||
       Number(profileData.trialAccessDays) ||
@@ -1145,21 +1145,23 @@ export default function DashboardAllProducts({
       ? new Date(profileData.trialAccessExpiresAt).getTime()
       : null;
     const profileCreatedAt = profileData.createdAt ? new Date(profileData.createdAt) : null;
-    const optionalSince = (accessPolicy as any)?.verificationOptionalSince
-      ? new Date((accessPolicy as any).verificationOptionalSince)
+    const trialFreeSince = (accessPolicy as any)?.trialFreeSince
+      ? new Date((accessPolicy as any).trialFreeSince)
       : null;
     const freeTrialStartedAt = !profileCreatedAt
-      ? optionalSince
-      : optionalSince && optionalSince.getTime() > profileCreatedAt.getTime()
-        ? optionalSince
+      ? trialFreeSince
+      : trialFreeSince && trialFreeSince.getTime() > profileCreatedAt.getTime()
+        ? trialFreeSince
         : profileCreatedAt;
     const freeTrialExpiresMs =
-      !verificationRequired && freeTrialStartedAt && !Number.isNaN(freeTrialStartedAt.getTime())
+      trialFree && freeTrialStartedAt && !Number.isNaN(freeTrialStartedAt.getTime())
         ? freeTrialStartedAt.getTime() + trialDays * DAY_MS
         : null;
     const trialExpiresMs = paidTrialExpiresMs ?? freeTrialExpiresMs;
     const hasTrialEntitlement =
-      Boolean(profileData.hasPaidVerificationFee) || !verificationRequired;
+      Boolean(profileData.hasPaidVerificationFee) ||
+      Boolean(profileData.trialAccessExpiresAt) ||
+      trialFree;
     const trialActive =
       !membershipActive &&
       hasTrialEntitlement &&

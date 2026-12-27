@@ -186,7 +186,7 @@ NEXT_PUBLIC_CENTRAL_HUB_URL=http://localhost:3000</code></pre>
 <ul>
 <li>Visit <code>http://localhost:3000/foundational-access</code>.</li>
 <li>The page lists the published programme and its live duration/price options.</li>
-<li>Click <strong>Start programme</strong> on an option. This stores the route/programme/option intent and takes the visitor to account-first registration.</li>
+<li>Click <strong>Get started</strong> on an option. This stores the route/programme/option intent and takes the visitor to account-first registration. On mobile the duration options scroll horizontally.</li>
 </ul>
 <figure><img src="walkthrough-screenshots/07-foundational-access-options.png" alt="Step 7 — Start from the public Foundational Access page" loading="lazy"><figcaption>Step 7 — Start from the public Foundational Access page · <code>walkthrough-screenshots/07-foundational-access-options.png</code></figcaption></figure>
 </article>
@@ -231,7 +231,7 @@ NEXT_PUBLIC_CENTRAL_HUB_URL=http://localhost:3000</code></pre>
 <h3>Step 11 — Choose how to join</h3>
 </div>
 <ul>
-<li>The <code>/onboarding/route</code> screen offers four routes: <strong>Free Trial</strong>, <strong>Foundational Access Programme</strong>, <strong>Product Access Pass</strong>, and <strong>Membership</strong>.</li>
+<li>The <code>/onboarding/route</code> screen offers four routes: <strong>Trial Access</strong>, <strong>Foundational Access Programme</strong>, <strong>Product Access Pass</strong>, and <strong>Membership</strong>.</li>
 <li>The intent from the public page preselects Foundational Access and the chosen duration option.</li>
 <li>Choosing a route persists the pending selection; continuing moves to the route's payment/activation step.</li>
 </ul>
@@ -286,7 +286,7 @@ NEXT_PUBLIC_CENTRAL_HUB_URL=http://localhost:3000</code></pre>
 <ul>
 <li>In the business dashboard, open <strong>Foundational Access</strong>.</li>
 <li>The overview shows programme status, duration option, dates, progress ring, completed/required counts, next recommended activity, filters and the activity list grouped by section.</li>
-<li>The trial banner in the screenshot is the user's separate Free Trial route: trial dates and programme dates are independent. A product pass/membership expiry never expires the programme and vice versa.</li>
+<li>The trial banner in the screenshot is the user's separate Trial Access route: trial dates and programme dates are independent. A product pass/membership expiry never expires the programme and vice versa.</li>
 </ul>
 <figure><img src="walkthrough-screenshots/15-participant-programme-overview.png" alt="Step 15 — Open Foundational Access overview" loading="lazy"><figcaption>Step 15 — Open Foundational Access overview · <code>walkthrough-screenshots/15-participant-programme-overview.png</code></figcaption></figure>
 </article>
@@ -511,7 +511,7 @@ NEXT_PUBLIC_CENTRAL_HUB_URL=http://localhost:3000</code></pre>
 <ul>
 <li>In admin go to <strong>Activity Programme → Task Engine &amp; Rewards</strong>.</li>
 <li><strong>Create New Task</strong> → choose audience <strong>Businesses</strong>, then under <strong>WHO GETS THIS TASK?</strong> switch from <strong>Legacy scope</strong> to <strong>Specific targets</strong>.</li>
-<li>Select one or more targets: <strong>Free Trial users</strong>, membership plans (+ optional Standard/Pro/Pro+ tiers), and/or specific Access Passes.</li>
+<li>Select one or more targets: <strong>Trial Access users</strong>, membership plans (+ optional Standard/Pro/Pro+ tiers), and/or specific Access Passes.</li>
 <li>The task card shows the target chips. Use the <strong>Filter by target group</strong> bar to focus a group; it shows assigned/completed/pending/expired counts and completion rate. <strong>View Progress</strong> shows the per-target breakdown panel.</li>
 <li>These standard tasks are separate from Foundational Access activities.</li>
 </ul>
@@ -549,7 +549,7 @@ NEXT_PUBLIC_CENTRAL_HUB_URL=http://localhost:3000</code></pre>
     <li><strong>Google Business search / Google OAuth</strong> — the local Google Places key may return 403; the UI reports the error and nominations fall back to manual entry. Google verification needs a configured Google OAuth app / simulator.</li>
     <li><strong>Nomination email not delivered</strong> — Resend rejects example domains and SMTP may not be configured; copy the <strong>Claim link</strong> manually from 247GBS or Central admin.</li>
     <li><strong>Claim blocked for a different email</strong> — the invited contact email must match the signed-in business account, or use Google verification; this is intentional ownership protection.</li>
-    <li><strong>Trial banner on a foundational account</strong> — if the account also chose/held a Free Trial, the 14-day banner is shown independently of the programme dates.</li>
+    <li><strong>Trial banner on a foundational account</strong> — if the account also chose/held Trial Access, the 14-day banner is shown independently of the programme dates.</li>
     <li><strong>Draft won’t publish / “Add at least one active participation option”</strong> — open <strong>Step 1 Details &amp; Options</strong> for that programme, click <strong>Add option</strong> and make sure at least one option is <strong>Active</strong>. The validation checklist’s <strong>Add participation option</strong> button jumps straight there. Other validation issues have matching <strong>Fix this option / Edit this section / Edit this activity / Edit this question / Edit this rule</strong> buttons.</li>
   </ul>
   <p class="muted">Screenshots captured from the local running apps on 27 Dec 2026.</p>

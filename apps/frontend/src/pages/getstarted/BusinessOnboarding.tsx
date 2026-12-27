@@ -582,7 +582,7 @@ function BusinessOnboardingInner() {
   const [showVerificationModal, setShowVerificationModal] = useState(false);
   const [trialConfigDays, setTrialConfigDays] = useState(14);
   const [verificationFeeAmount, setVerificationFeeAmount] = useState(1.00);
-  const [verificationRequired, setVerificationRequired] = useState(true);
+  const [trialFree, setTrialFree] = useState(false);
   const [accessPolicyLoaded, setAccessPolicyLoaded] = useState(false);
 
   useEffect(() => {
@@ -592,8 +592,8 @@ function BusinessOnboardingInner() {
         if (res?.data?.data) {
           if (res.data.data.trialAccessDays) setTrialConfigDays(res.data.data.trialAccessDays);
           if (res.data.data.verificationFeeAmount) setVerificationFeeAmount(res.data.data.verificationFeeAmount);
-          if (typeof res.data.data.verificationRequired === 'boolean') {
-            setVerificationRequired(res.data.data.verificationRequired);
+          if (typeof res.data.data.trialFree === 'boolean') {
+            setTrialFree(res.data.data.trialFree);
           }
         }
       })
@@ -1683,7 +1683,7 @@ function BusinessOnboardingInner() {
     const hasPaidVerif = Boolean((currentUser as any)?.hasPaidVerificationFee || (currentUser as any)?.businessProfile?.hasPaidVerificationFee);
     const hasMembership = Boolean((currentUser as any)?.businessProfile?.membershipStatus === 'active' && (currentUser as any)?.businessProfile?.membershipLevel !== 'Bronze');
 
-    if (currentUser?.role === 'BUSINESS' && businessId && (hasPaidVerif || hasMembership || (accessPolicyLoaded && !verificationRequired))) {
+    if (currentUser?.role === 'BUSINESS' && businessId && (hasPaidVerif || hasMembership || (accessPolicyLoaded && trialFree))) {
       if (redirectParam && !isAuthOrOnboardingRedirect(redirectParam)) {
         router.replace(redirectParam);
         return;
@@ -1696,7 +1696,7 @@ function BusinessOnboardingInner() {
     if (isClaimReturn || isGoogleOnboarding || hasExternalIntent) return;
     if (searchParams.get('resume') === 'plan') return;
     if (showProgrammeIntro || showChoosePlan || showVerificationModal) return;
-  }, [currentUser, isClaimReturn, isGoogleOnboarding, searchParams, showProgrammeIntro, showChoosePlan, showVerificationModal, accessPolicyLoaded, verificationRequired]);
+  }, [currentUser, isClaimReturn, isGoogleOnboarding, searchParams, showProgrammeIntro, showChoosePlan, showVerificationModal, accessPolicyLoaded, trialFree]);
 
   // ─── Platform Plans (from external services) ──────────
   const sourceParam = searchParams.get('source');
@@ -5383,13 +5383,19 @@ function BusinessOnboardingInner() {
               </button>
               <div id="access-option-trial-content" className={`bo-option-content${expandedAccessOption === 'trial' ? ' bo-option-content--expanded' : ''}`}>
                     <p className="bo-option-description">
-                      {`Complete the one-time £${verificationFeeAmount.toFixed(2)} business verification payment to start your ${trialConfigDays}-day trial.`}
+                      {trialFree
+                        ? `Start your ${trialConfigDays}-day trial access — no payment required.`
+                        : `Complete the one-time £${verificationFeeAmount.toFixed(2)} business verification payment to start your ${trialConfigDays}-day trial.`}
                     </p>
                     <div className="bo-option-actions">
                       <button
                         type="button"
                         onClick={() => {
                           setShowProgrammeIntro(false);
+                          if (trialFree) {
+                            void completeOnboardingAndEnterDashboard();
+                            return;
+                          }
                           setShowVerificationModal(true);
                         }}
                         className="bo-button bo-button--orange"
@@ -5397,7 +5403,11 @@ function BusinessOnboardingInner() {
                         {`Start ${trialConfigDays}-day trial`}
                         <ArrowRight />
                       </button>
-                      <p className="bo-option-hint">One-time £{verificationFeeAmount.toFixed(2)} verification payment</p>
+                      <p className="bo-option-hint">
+                        {trialFree
+                          ? 'No payment required'
+                          : `One-time £${verificationFeeAmount.toFixed(2)} verification payment`}
+                      </p>
                     </div>
               </div>
             </motion.section>
@@ -5811,7 +5821,7 @@ function BusinessOnboardingInner() {
                                   <RefreshCw className="w-4 h-4 animate-spin" /> Processing...
                                 </span>
                               ) : (
-                                'Start Free Trial'
+                                'Start Trial Access'
                               )}
                             </button>
                           ) : (

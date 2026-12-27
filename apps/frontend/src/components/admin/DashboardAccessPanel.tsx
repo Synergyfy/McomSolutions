@@ -11,31 +11,40 @@ export default function DashboardAccessPanel() {
   const updateSettingsMutation = useUpdateProgrammeSettings();
   const [trialDays, setTrialDays] = useState(14);
   const [feeAmount, setFeeAmount] = useState(1.00);
-  const [verificationReq, setVerificationReq] = useState(true);
+  const [trialFree, setTrialFree] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsSaved, setSettingsSaved] = useState(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const [showSkillModal, setShowSkillModal] = useState(false);
 
   useEffect(() => {
     if (settingsRes?.data) {
       setTrialDays(settingsRes.data.trialAccessDays ?? 14);
       setFeeAmount(settingsRes.data.verificationFeeAmount ?? 1.00);
-      setVerificationReq(settingsRes.data.verificationRequired ?? true);
+      setTrialFree(settingsRes.data.trialFree ?? false);
     }
   }, [settingsRes]);
 
   const handleSaveSettings = async () => {
     setSavingSettings(true);
     setSettingsSaved(false);
+    setSettingsError(null);
+    if (!trialFree && feeAmount <= 0) {
+      setSettingsError('Set a verification fee above 0 or tick "Make it free".');
+      setSavingSettings(false);
+      return;
+    }
     try {
       await updateSettingsMutation.mutateAsync({
         trialAccessDays: trialDays,
         verificationFeeAmount: feeAmount,
-        verificationRequired: verificationReq,
+        trialFree,
       });
       setSettingsSaved(true);
       setTimeout(() => setSettingsSaved(false), 5000);
-    } catch (err) {
+    } catch (err: any) {
+      const raw = err?.response?.data?.message;
+      setSettingsError(Array.isArray(raw) ? raw.join(', ') : raw || 'Failed to update dashboard access settings.');
       console.error('Failed to update dashboard access settings:', err);
     } finally {
       setSavingSettings(false);
@@ -44,7 +53,7 @@ export default function DashboardAccessPanel() {
 
   return (
     <div className="space-y-8">
-      {/* ─── Dashboard Access & Verification Settings Card ─── */}
+      {/* ─── Dashboard Access Settings Card ─── */}
       <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-gray-100">
           <div className="flex items-center gap-3">
@@ -52,9 +61,9 @@ export default function DashboardAccessPanel() {
               <Shield className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-bold text-gray-900 text-base">Dashboard Access & Verification Settings</h3>
+              <h3 className="font-bold text-gray-900 text-base">Dashboard Access Settings</h3>
               <p className="text-xs text-gray-500 mt-0.5">
-                Configure verification requirements, the one-time fee, and how many days of platform access businesses receive before needing a full membership.
+                Configure the trial duration, the one-time fee, and whether trial access is free.
               </p>
             </div>
           </div>
@@ -98,7 +107,7 @@ export default function DashboardAccessPanel() {
               </span>
             </div>
             <p className="text-[11px] text-gray-500">
-              Days of platform access after paying the verification fee. When verification is not mandatory, this is the free trial length from signup.
+              Days of trial access granted on signup. Trial access ends automatically after this period.
             </p>
           </div>
 
@@ -112,46 +121,53 @@ export default function DashboardAccessPanel() {
                 step="0.01"
                 min="0.00"
                 value={feeAmount}
+                disabled={trialFree}
                 onChange={e => setFeeAmount(parseFloat(e.target.value) || 0)}
-                className="w-full h-11 px-4 rounded-xl border border-gray-200 bg-gray-50/50 text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:bg-white transition-all"
+                className="w-full h-11 px-4 rounded-xl border border-gray-200 bg-gray-50/50 text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:bg-white transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               />
               <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-gray-400 pointer-events-none">
                 GBP
               </span>
             </div>
             <p className="text-[11px] text-gray-500">
-              One-time charge for identity & anti-fraud validation during onboarding. Only charged when verification is mandatory.
+              One-time charge for identity &amp; anti-fraud validation during onboarding. Only charged when the trial is not free.
             </p>
           </div>
 
           <div className="space-y-1.5">
             <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">
-              Status & Enforcement
+              Trial Cost
             </label>
             <div className="flex items-center gap-3 h-11 px-4 rounded-xl border border-gray-200 bg-gray-50/50">
               <input
                 type="checkbox"
-                id="reqCheck"
-                checked={verificationReq}
-                onChange={e => setVerificationReq(e.target.checked)}
+                id="trialFreeCheck"
+                checked={trialFree}
+                onChange={e => setTrialFree(e.target.checked)}
                 className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 border-gray-300"
               />
-              <label htmlFor="reqCheck" className="text-xs font-bold text-gray-800 cursor-pointer">
-                Mandatory Verification Required
+              <label htmlFor="trialFreeCheck" className="text-xs font-bold text-gray-800 cursor-pointer">
+                Make it free
               </label>
             </div>
             <p className="text-[11px] text-gray-500">
-              When checked, businesses must pay the verification fee before accessing the dashboard. When unchecked, they get a free trial of the configured days from signup.
+              When checked, the trial costs nothing — no payment is required. When unchecked, businesses pay the verification fee before accessing the dashboard.
             </p>
           </div>
         </div>
 
+        {settingsError && (
+          <div className="mt-4 p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl font-semibold">
+            {settingsError}
+          </div>
+        )}
+
         {settingsSaved && (
           <div className="mt-4 p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs rounded-xl flex items-center gap-2 font-semibold">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            {verificationReq
-              ? `Access settings successfully updated! New businesses will receive ${trialDays} days of trial access after paying the £${feeAmount.toFixed(2)} verification fee.`
-              : `Access settings successfully updated! Verification is optional — new businesses get a ${trialDays}-day free trial, and existing unverified businesses start theirs now.`}
+            {trialFree
+              ? `Access settings successfully updated! New businesses will receive ${trialDays} days of trial access at no cost — no payment required.`
+              : `Access settings successfully updated! New businesses will receive ${trialDays} days of trial access after paying the £${feeAmount.toFixed(2)} verification fee.`}
           </div>
         )}
       </div>

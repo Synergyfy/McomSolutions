@@ -976,7 +976,7 @@ function ExternalPlanFormModal({
                   className={cn(fieldClass, "bg-white")}
                 >
                   <option value="STANDARD">Standard Matrix</option>
-                  <option value="TRIAL">Free Trial</option>
+                  <option value="TRIAL">Trial Access</option>
                   <option value="SEASONAL">Seasonal</option>
                 </select>
               </Field>

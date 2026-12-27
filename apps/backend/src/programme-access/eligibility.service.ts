@@ -9,9 +9,9 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface ProgrammeAccessSettings {
-  verificationRequired: boolean;
+  trialFree: boolean;
   trialDays: number;
-  verificationOptionalSince: Date | null;
+  trialFreeSince: Date | null;
 }
 
 export interface BusinessProfileAccessShape {
@@ -87,10 +87,10 @@ function parseMandateTier(raw: string | null | undefined): PlanTier | null {
  * Shared programme eligibility + task-target resolver.
  *
  * `resolveUserAccess` is a pure function carrying the exact legacy paid/trial
- * semantics used by the task engine, plus one account-first guard: when admin
- * verification is disabled, automatic free trials only apply to legacy
- * backfilled profiles or account-first profiles that explicitly chose the free
- * trial route (never to abandoned shell accounts).
+ * semantics used by the task engine, plus one account-first guard: when the
+ * trial is made free, automatic trials only apply to legacy backfilled
+ * profiles or account-first profiles that explicitly chose the trial route
+ * (never to abandoned shell accounts).
  */
 @Injectable()
 export class ProgrammeAccessEligibilityService {
@@ -98,18 +98,19 @@ export class ProgrammeAccessEligibilityService {
 
   async getProgrammeAccessSettings(): Promise<ProgrammeAccessSettings> {
     const rows = await this.prisma.programmeSetting.findMany({
-      where: { key: { in: ['verification_required', 'trial_access_days'] } },
+      where: { key: { in: ['trial_free', 'trial_access_days'] } },
       select: { key: true, value: true, updatedAt: true },
     });
     const map = new Map(rows.map((row) => [row.key, row]));
-    const verificationSetting = map.get('verification_required');
+    const trialFreeSetting = map.get('trial_free');
     const trialSetting = map.get('trial_access_days');
     const configuredTrialDays = trialSetting ? parseInt(trialSetting.value, 10) : 14;
+    const trialFree = trialFreeSetting ? trialFreeSetting.value === 'true' : false;
 
     return {
-      verificationRequired: verificationSetting ? verificationSetting.value === 'true' : true,
+      trialFree,
       trialDays: Number.isNaN(configuredTrialDays) ? 14 : configuredTrialDays,
-      verificationOptionalSince: verificationSetting?.updatedAt ?? null,
+      trialFreeSince: trialFree ? trialFreeSetting?.updatedAt ?? null : null,
     };
   }
 
@@ -146,7 +147,9 @@ export class ProgrammeAccessEligibilityService {
     }
 
     const hasTrialEntitlement =
-      Boolean(businessProfile.hasPaidVerificationFee) || !settings.verificationRequired;
+      Boolean(businessProfile.hasPaidVerificationFee) ||
+      Boolean(businessProfile.trialAccessExpiresAt) ||
+      settings.trialFree;
 
     let trialExpiresAt = businessProfile.trialAccessExpiresAt
       ? new Date(businessProfile.trialAccessExpiresAt)
@@ -162,10 +165,10 @@ export class ProgrammeAccessEligibilityService {
       trialExpiresAt = new Date(paidAt.getTime() + days * 24 * 60 * 60 * 1000);
     }
 
-    if (!trialExpiresAt && !settings.verificationRequired) {
+    if (!trialExpiresAt && settings.trialFree) {
       // Account-first guard: a shell profile is created before route selection.
-      // Never grant an automatic no-verification trial unless the profile is a
-      // legacy backfilled account or explicitly selected FREE_TRIAL.
+      // Never grant an automatic trial unless the profile is a legacy
+      // backfilled account or explicitly selected FREE_TRIAL.
       const selectedRoute = businessProfile.selectedRoute ?? null;
       // Strict `!== null` is intentional so older fixtures/selects that omit
       // `profileSetupCompletedAt` (`undefined`) retain legacy trial parity,
@@ -177,11 +180,11 @@ export class ProgrammeAccessEligibilityService {
         const profileCreatedAt = businessProfile.createdAt
           ? new Date(businessProfile.createdAt)
           : null;
-        const optionalSince = settings.verificationOptionalSince;
+        const trialFreeSince = settings.trialFreeSince;
         const trialStartedAt = !profileCreatedAt
-          ? optionalSince
-          : optionalSince && optionalSince.getTime() > profileCreatedAt.getTime()
-            ? optionalSince
+          ? trialFreeSince
+          : trialFreeSince && trialFreeSince.getTime() > profileCreatedAt.getTime()
+            ? trialFreeSince
             : profileCreatedAt;
         if (trialStartedAt && !Number.isNaN(trialStartedAt.getTime())) {
           trialExpiresAt = new Date(

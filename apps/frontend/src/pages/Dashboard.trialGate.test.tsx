@@ -220,7 +220,7 @@ describe('Dashboard trial-expired gating', () => {
         data: {
           trialAccessDays: 14,
           verificationFeeAmount: 1,
-          verificationRequired: false,
+          trialFree: false,
         },
       },
     });
@@ -270,5 +270,125 @@ describe('Dashboard trial-expired gating', () => {
     expect(
       screen.queryByText(/remaining of your full platform access/i),
     ).not.toBeInTheDocument();
+  });
+
+  it('hides the trial countdown banner when a trial overlaps an active foundational enrolment', () => {
+    profileMock.mockReturnValue({
+      data: {
+        ...expiredProfile,
+        trialAccessExpiresAt: new Date(Date.now() + 14 * dayMs).toISOString(),
+        packages: [],
+      },
+      refetch: vi.fn(),
+    });
+    onboardingMock.mockReturnValue({
+      data: {
+        data: {
+          stage: 'DASHBOARD',
+          selectedRoute: 'FOUNDATIONAL_ACCESS',
+          history: { hasFoundational: true, hasAccessPass: false },
+          active: {
+            trial: { active: true, expiresAt: new Date(Date.now() + 14 * dayMs).toISOString() },
+            foundational: {
+              enrolmentId: 'enr-1',
+              status: 'ACTIVE',
+              programmeName: 'Foundational Access Programme',
+              startsAt: null,
+              endsAt: null,
+              progressPercent: 0,
+            },
+            accessPasses: [],
+            membership: null,
+          },
+          profile: { profileSetupCompleted: true },
+          flags: { accountFirstOnboarding: true, foundationalProgramme: true },
+        },
+      },
+      refetch: vi.fn(),
+    });
+
+    renderAt('/dashboard');
+    expect(
+      screen.queryByText(/remaining of your full platform access/i),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Choose a Membership Plan/i)).not.toBeInTheDocument();
+  });
+
+  it('hides the trial countdown banner when a trial overlaps an active access pass', () => {
+    profileMock.mockReturnValue({
+      data: {
+        ...expiredProfile,
+        trialAccessExpiresAt: new Date(Date.now() + 14 * dayMs).toISOString(),
+        packages: [
+          {
+            id: 'pkg-1',
+            platform: 'MCOM Mall',
+            planType: 'ACCESS',
+            status: 'active',
+            expiresAt: new Date(Date.now() + 30 * dayMs).toISOString(),
+          },
+        ],
+      },
+      refetch: vi.fn(),
+    });
+    onboardingMock.mockReturnValue({
+      data: {
+        data: {
+          stage: 'DASHBOARD',
+          selectedRoute: 'PRODUCT_ACCESS_PASS',
+          history: { hasFoundational: false, hasAccessPass: true },
+          active: {
+            trial: { active: true, expiresAt: new Date(Date.now() + 14 * dayMs).toISOString() },
+            foundational: null,
+            accessPasses: [{ status: 'ACTIVE' }],
+            membership: null,
+          },
+          profile: { profileSetupCompleted: true },
+          flags: { accountFirstOnboarding: true, foundationalProgramme: true },
+        },
+      },
+      refetch: vi.fn(),
+    });
+
+    renderAt('/dashboard');
+    expect(
+      screen.queryByText(/remaining of your full platform access/i),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/Choose a Membership Plan/i)).not.toBeInTheDocument();
+  });
+
+  it('shows the trial countdown banner for trial-only accounts', () => {
+    profileMock.mockReturnValue({
+      data: {
+        ...expiredProfile,
+        trialAccessExpiresAt: new Date(Date.now() + 14 * dayMs).toISOString(),
+        packages: [],
+      },
+      refetch: vi.fn(),
+    });
+    onboardingMock.mockReturnValue({
+      data: {
+        data: {
+          stage: 'DASHBOARD',
+          selectedRoute: 'FREE_TRIAL',
+          history: { hasFoundational: false, hasAccessPass: false },
+          active: {
+            trial: { active: true, expiresAt: new Date(Date.now() + 14 * dayMs).toISOString() },
+            foundational: null,
+            accessPasses: [],
+            membership: null,
+          },
+          profile: { profileSetupCompleted: true },
+          flags: { accountFirstOnboarding: true, foundationalProgramme: true },
+        },
+      },
+      refetch: vi.fn(),
+    });
+
+    renderAt('/dashboard');
+    expect(
+      screen.getByText(/remaining of your full platform access/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Choose a Membership Plan/i)).toBeInTheDocument();
   });
 });

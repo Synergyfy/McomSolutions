@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { Loader2, Check, XCircle } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { usePaypalCapture } from '../services/payment/hooks';
 import { apiClient } from '../services/api';
 
@@ -11,6 +12,7 @@ export default function PayPalReturnPage() {
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('Your MCOM membership has been activated across the ecosystem.');
   const { mutateAsync: capturePaypal } = usePaypalCapture();
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     // PayPal sends `token` for one-time orders and `subscription_id` for
@@ -45,9 +47,17 @@ export default function PayPalReturnPage() {
           setSuccessMessage('Your Foundational Access Programme payment is confirmed. Redirecting…');
           setStatus('success');
           const onboarding = searchParams.get('onboarding') === 'true';
+          // Refresh the cached onboarding state before navigating so the setup
+          // page never sees the stale "payment pending" snapshot.
+          await queryClient.invalidateQueries({ queryKey: ['onboarding'] });
+          try {
+            await queryClient.refetchQueries({ queryKey: ['onboarding', 'state'] });
+          } catch {
+            // Setup page refetches on mount as a fallback.
+          }
           setTimeout(
             () => navigate(onboarding ? '/onboarding/setup' : '/dashboard/foundational'),
-            1800,
+            1200,
           );
           return;
         }

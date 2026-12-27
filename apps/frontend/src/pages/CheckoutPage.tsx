@@ -152,7 +152,7 @@ function StripeCardForm({
               <Loader2 className="w-5 h-5 animate-spin" /> Processing Payment...
             </>
           ) : isTrial ? (
-            'Start 14-Day Free Trial'
+            'Start 14-Day Trial Access'
           ) : (
             `Pay £${subtotal.toLocaleString()} Now`
           )}
@@ -449,7 +449,7 @@ export default function CheckoutPage() {
               )}
               {isTrial && (
                 <div className="flex justify-between items-center text-brand-blue font-bold">
-                  <span>14-Day Free Trial</span>
+                  <span>14-Day Trial Access</span>
                   <span>100% OFF</span>
                 </div>
               )}

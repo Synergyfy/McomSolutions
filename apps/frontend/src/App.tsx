@@ -462,8 +462,8 @@ function AnimatedRoutes() {
         </Routes>
       </AnimatePresence>
       {!hideNavFooter && <Footer />}
-      <ChatToastNotifications />
-      <ChatWidget />
+      {!isOnboarding && <ChatToastNotifications />}
+      {!isOnboarding && <ChatWidget />}
     </>
   );
 }

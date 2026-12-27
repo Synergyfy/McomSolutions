@@ -171,14 +171,14 @@ describe('TaskEngineSection audience-first task creation', () => {
         data: [
           sampleTask({
             id: 'single-target',
-            targets: [{ kind: 'TRIAL', label: 'Free Trial' }],
+            targets: [{ kind: 'TRIAL', label: 'Trial Access' }],
             stats: { totalAssigned: 10, completed: 5, pending: 3, expired: 2 },
           }),
           sampleTask({
             id: 'multi-target',
             title: 'Multi-target task',
             targets: [
-              { kind: 'TRIAL', label: 'Free Trial' },
+              { kind: 'TRIAL', label: 'Trial Access' },
               { kind: 'ACCESS_PLAN', accessPlanId: 'plan-1', label: 'Starter Pass' },
             ],
             stats: { totalAssigned: 99, completed: 50, pending: 40, expired: 9 },
@@ -208,7 +208,7 @@ describe('TaskEngineSection audience-first task creation', () => {
         data: [
           sampleTask({
             id: 'task-1',
-            targets: [{ kind: 'TRIAL', label: 'Free Trial' }],
+            targets: [{ kind: 'TRIAL', label: 'Trial Access' }],
           }),
         ],
       },
@@ -224,7 +224,7 @@ describe('TaskEngineSection audience-first task creation', () => {
           groups: [
             {
               key: 'TRIAL',
-              label: 'Free Trial',
+              label: 'Trial Access',
               assigned: 12,
               completed: 6,
               pending: 2,
@@ -241,7 +241,7 @@ describe('TaskEngineSection audience-first task creation', () => {
     fireEvent.click(screen.getByRole('button', { name: /View Progress/i }));
 
     expect(screen.getByText(/Completion by target group/i)).toBeInTheDocument();
-    expect(screen.getAllByText('Free Trial').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Trial Access').length).toBeGreaterThan(0);
     expect(screen.getByText('50%')).toBeInTheDocument();
     expect(screen.getByText('Assigned 12')).toBeInTheDocument();
     expect(screen.getByText('Done 6')).toBeInTheDocument();

@@ -65,9 +65,9 @@ describe('TaskService', () => {
 
   const mockEligibility = {
     getProgrammeAccessSettings: jest.fn().mockResolvedValue({
-      verificationRequired: true,
+      trialFree: false,
       trialDays: 14,
-      verificationOptionalSince: null,
+      trialFreeSince: null,
     }),
     resolveUserAccess: jest.fn().mockReturnValue({ isPaid: false, isTrial: false }),
     resolveTargetSnapshot: jest.fn().mockResolvedValue(null),
