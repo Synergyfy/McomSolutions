@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, Loader2, Mail, ShieldCheck } from 'lucide-react'
 import CHSLogo from '../../components/CHSLogo'
+import LegalConsentDialog from '../../components/onboarding/LegalConsentDialog'
 import {
   getAffiliateInviteFromSearchParams,
   persistAffiliateInvite,
@@ -32,7 +33,9 @@ export default function AccountFirstRegister() {
   const [lastName, setLastName] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [agreedToTerms, setAgreedToTerms] = useState(false)
+  const [termsAccepted, setTermsAccepted] = useState(false)
+  const [privacyAccepted, setPrivacyAccepted] = useState(false)
+  const [legalDocumentOpen, setLegalDocumentOpen] = useState<'terms' | 'privacy' | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [info, setInfo] = useState<string | null>(null)
@@ -285,8 +288,12 @@ export default function AccountFirstRegister() {
       setError('Passwords do not match.')
       return
     }
-    if (!agreedToTerms) {
-      setError('Please agree to the Terms of Service and Privacy Policy to continue.')
+    if (!termsAccepted) {
+      setError('Please read and accept the Terms of Service to continue.')
+      return
+    }
+    if (!privacyAccepted) {
+      setError('Please read and accept the Privacy Policy to continue.')
       return
     }
     setLoading(true)
@@ -317,12 +324,12 @@ export default function AccountFirstRegister() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-orange-50/70 via-white to-white flex items-center justify-center p-4">
+    <div className="min-h-screen bg-gradient-to-b from-orange-50/70 via-white to-white flex items-center justify-center p-3 sm:p-4">
       <div className="w-full max-w-md">
-        <Link to="/" className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 mb-6">
+        <Link to="/" className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 mb-4 sm:mb-6 px-1">
           <ArrowLeft className="w-4 h-4" /> Back to home
         </Link>
-        <div className="bg-white rounded-3xl border border-gray-100 shadow-xl p-7">
+        <div className="bg-white rounded-2xl sm:rounded-3xl border border-gray-100 shadow-xl p-5 sm:p-7">
           <CHSLogo variant="full" size="md" imageClassName="h-9" />
           <p className="mt-5 text-[11px] font-bold uppercase tracking-[0.2em] text-orange-600">
             Create your business account
@@ -330,9 +337,6 @@ export default function AccountFirstRegister() {
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-950">
             Start with just your email
           </h1>
-          <p className="mt-1.5 text-sm text-gray-500">
-            No business details yet — you’ll choose how to join and set up your business after creating your account.
-          </p>
 
           {error && (
             <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
@@ -351,7 +355,7 @@ export default function AccountFirstRegister() {
                 type="button"
                 onClick={handleGoogleRegister}
                 disabled={loading}
-                className="w-full flex items-center justify-center gap-2 py-3 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-sm font-bold text-gray-800 transition-all disabled:opacity-60"
+                className="w-full min-h-12 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 active:bg-gray-100 text-sm font-bold text-gray-800 transition-all disabled:opacity-60"
               >
                 <svg className="w-4 h-4" viewBox="0 0 24 24">
                   <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.27-4.74 3.27-8.1z" />
@@ -370,10 +374,15 @@ export default function AccountFirstRegister() {
                   <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="email"
+                    inputMode="email"
+                    autoComplete="email"
+                    autoCapitalize="none"
+                    autoCorrect="off"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && sendOtp()}
                     placeholder="you@business.co.uk"
-                    className="w-full pl-10 pr-3.5 py-3 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
+                    className="w-full min-h-12 pl-10 pr-3.5 py-3 rounded-xl border border-gray-200 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
                   />
                 </div>
               </div>
@@ -381,7 +390,7 @@ export default function AccountFirstRegister() {
                 type="button"
                 onClick={sendOtp}
                 disabled={loading}
-                className="w-full py-3 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm disabled:opacity-60 inline-flex items-center justify-center gap-2"
+                className="w-full min-h-12 py-3 px-4 rounded-xl bg-orange-600 hover:bg-orange-700 active:bg-orange-800 text-white font-bold text-sm disabled:opacity-60 inline-flex items-center justify-center gap-2"
               >
                 {loading && <Loader2 className="w-4 h-4 animate-spin" />}
                 Send verification code
@@ -397,17 +406,19 @@ export default function AccountFirstRegister() {
               <input
                 type="text"
                 inputMode="numeric"
+                autoComplete="one-time-code"
                 maxLength={6}
                 value={code}
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                onKeyDown={(e) => e.key === 'Enter' && verifyOtp()}
                 placeholder="6-digit code"
-                className="w-full px-3.5 py-3 rounded-xl border border-gray-200 text-center text-lg font-bold tracking-[0.35em] focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
+                className="w-full min-h-12 px-3.5 py-3 rounded-xl border border-gray-200 text-center text-lg font-bold tracking-[0.35em] focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
               />
               <button
                 type="button"
                 onClick={verifyOtp}
                 disabled={loading}
-                className="w-full py-3 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm disabled:opacity-60 inline-flex items-center justify-center gap-2"
+                className="w-full min-h-12 py-3 px-4 rounded-xl bg-orange-600 hover:bg-orange-700 active:bg-orange-800 text-white font-bold text-sm disabled:opacity-60 inline-flex items-center justify-center gap-2"
               >
                 {loading && <Loader2 className="w-4 h-4 animate-spin" />}
                 Verify email
@@ -416,14 +427,14 @@ export default function AccountFirstRegister() {
                 type="button"
                 onClick={resendOtp}
                 disabled={loading}
-                className="w-full py-2 text-xs font-bold text-orange-600 hover:text-orange-700 disabled:opacity-60"
+                className="w-full min-h-11 py-2.5 px-3 rounded-lg text-xs font-bold text-orange-600 hover:text-orange-700 active:bg-orange-50 disabled:opacity-60"
               >
                 Resend verification code
               </button>
               <button
                 type="button"
                 onClick={() => setStep('email')}
-                className="w-full py-2 text-xs font-semibold text-gray-500 hover:text-gray-800"
+                className="w-full min-h-11 py-2.5 px-3 rounded-lg text-xs font-semibold text-gray-500 hover:text-gray-800 active:bg-gray-50"
               >
                 Use a different email
               </button>
@@ -435,66 +446,107 @@ export default function AccountFirstRegister() {
               <div className="flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-700">
                 <CheckCircle2 className="w-4 h-4" /> {email} verified
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">First name</label>
+                  <label htmlFor="register-first-name" className="block text-xs font-bold text-gray-700 mb-1">First name</label>
                   <input
+                    id="register-first-name"
+                    autoComplete="given-name"
+                    autoCapitalize="words"
                     value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
+                    className="w-full min-h-12 px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">Last name</label>
+                  <label htmlFor="register-last-name" className="block text-xs font-bold text-gray-700 mb-1">Last name</label>
                   <input
+                    id="register-last-name"
+                    autoComplete="family-name"
+                    autoCapitalize="words"
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
+                    className="w-full min-h-12 px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Password</label>
+                <label htmlFor="register-password" className="block text-xs font-bold text-gray-700 mb-1">Password</label>
                 <input
+                  id="register-password"
                   type="password"
+                  autoComplete="new-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Min 8 chars, uppercase, number, symbol"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
+                  className="w-full min-h-12 px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Confirm password</label>
+                <label htmlFor="register-confirm-password" className="block text-xs font-bold text-gray-700 mb-1">Confirm password</label>
                 <input
+                  id="register-confirm-password"
                   type="password"
+                  autoComplete="new-password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
+                  className="w-full min-h-12 px-3.5 py-2.5 rounded-xl border border-gray-200 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500"
                 />
               </div>
-              <label className="flex items-start gap-2 text-xs text-gray-600">
-                <input
-                  type="checkbox"
-                  checked={agreedToTerms}
-                  onChange={(e) => setAgreedToTerms(e.target.checked)}
-                  className="mt-0.5 rounded border-gray-300"
-                />
-                <span>
-                  I agree to the{' '}
-                  <Link to="/terms" target="_blank" className="font-bold text-orange-600 hover:underline">
-                    Terms of Service
-                  </Link>{' '}
-                  and{' '}
-                  <Link to="/privacy" target="_blank" className="font-bold text-orange-600 hover:underline">
-                    Privacy Policy
-                  </Link>
-                  .
-                </span>
-              </label>
+              <div className="space-y-2 pt-1">
+                <label className="flex min-h-11 items-start gap-3 cursor-pointer rounded-xl border border-gray-100 bg-gray-50/70 px-3 py-2.5 active:bg-gray-100">
+                  <input
+                    type="checkbox"
+                    checked={termsAccepted}
+                    onChange={(e) => {
+                      if (e.target.checked && !termsAccepted) setLegalDocumentOpen('terms')
+                      else if (!e.target.checked) setTermsAccepted(false)
+                    }}
+                    className="mt-0.5 h-5 w-5 shrink-0 rounded border-gray-300 accent-orange-600 text-orange-600 focus:ring-orange-500"
+                  />
+                  <span className="text-xs leading-5 text-gray-600">
+                    I agree to the{' '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault()
+                        setLegalDocumentOpen('terms')
+                      }}
+                      className="font-bold text-orange-600 hover:underline"
+                    >
+                      Terms of Service
+                    </button>
+                  </span>
+                </label>
+                <label className="flex min-h-11 items-start gap-3 cursor-pointer rounded-xl border border-gray-100 bg-gray-50/70 px-3 py-2.5 active:bg-gray-100">
+                  <input
+                    type="checkbox"
+                    checked={privacyAccepted}
+                    onChange={(e) => {
+                      if (e.target.checked && !privacyAccepted) setLegalDocumentOpen('privacy')
+                      else if (!e.target.checked) setPrivacyAccepted(false)
+                    }}
+                    className="mt-0.5 h-5 w-5 shrink-0 rounded border-gray-300 accent-orange-600 text-orange-600 focus:ring-orange-500"
+                  />
+                  <span className="text-xs leading-5 text-gray-600">
+                    I have read and accept the{' '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault()
+                        setLegalDocumentOpen('privacy')
+                      }}
+                      className="font-bold text-orange-600 hover:underline"
+                    >
+                      Privacy Policy
+                    </button>
+                  </span>
+                </label>
+              </div>
               <button
                 type="submit"
-                disabled={loading || !agreedToTerms}
-                className="w-full py-3 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm disabled:opacity-60 inline-flex items-center justify-center gap-2"
+                disabled={loading || !termsAccepted || !privacyAccepted}
+                className="w-full min-h-12 py-3 px-4 rounded-xl bg-orange-600 hover:bg-orange-700 active:bg-orange-800 text-white font-bold text-sm disabled:opacity-60 inline-flex items-center justify-center gap-2"
               >
                 {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
                 Create account
@@ -507,6 +559,17 @@ export default function AccountFirstRegister() {
           </p>
         </div>
       </div>
+      {legalDocumentOpen && (
+        <LegalConsentDialog
+          kind={legalDocumentOpen}
+          onClose={() => setLegalDocumentOpen(null)}
+          onAccept={() => {
+            if (legalDocumentOpen === 'terms') setTermsAccepted(true)
+            else setPrivacyAccepted(true)
+            setLegalDocumentOpen(null)
+          }}
+        />
+      )}
     </div>
   )
 }
