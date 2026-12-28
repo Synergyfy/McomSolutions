@@ -30,6 +30,7 @@ import { useLogout } from '../../services/auth/hooks'
 import GoogleBusinessImportPanel, {
   type GoogleBusinessImportResult,
 } from './GoogleBusinessImportPanel'
+import GoogleLogo from './GoogleLogo'
 import BusinessHoursEditor from '../BusinessHoursEditor'
 import {
   parseBusinessHours,
@@ -566,7 +567,7 @@ export default function BusinessSetupGate({ fullPage = false, onComplete }: Prop
                   <span>
                     Step {mobileStep} of 4 · {MOBILE_STEP_LABELS[mobileStep - 1]}
                   </span>
-                  <span>{showForm ? 'In progress' : 'Choose method'}</span>
+                  <span>{showForm ? 'In progress' : setupMode === 'google' ? 'Google search' : 'Choose method'}</span>
                 </div>
                 <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-200">
                   <div
@@ -608,83 +609,90 @@ export default function BusinessSetupGate({ fullPage = false, onComplete }: Prop
               )}
 
               {/* Step 1 — Choose method */}
-              <section className={cn(isMobile && mobileStep !== 1 && 'hidden')}>
-                <div className="flex items-center gap-2">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-orange-100 text-[11px] font-black text-orange-700">
-                    1
-                  </span>
-                  <h2 className="text-sm font-bold text-slate-950">How would you like to add your business?</h2>
-                </div>
+              {setupMode !== 'google' && (
+                <section className={cn(isMobile && mobileStep !== 1 && 'hidden')}>
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-orange-100 text-[11px] font-black text-orange-700">
+                      1
+                    </span>
+                    <h2 className="text-sm font-bold text-slate-950">How would you like to add your business?</h2>
+                  </div>
 
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <button
-                    type="button"
-                    onClick={() => setSetupMode('google')}
-                    className={cn(
-                      'relative flex items-start gap-3 rounded-2xl border p-4 text-left transition-all',
-                      setupMode === 'google'
-                        ? 'border-orange-500 bg-orange-50/60 ring-2 ring-orange-500/15'
-                        : 'border-slate-200 bg-white hover:border-orange-300 hover:bg-orange-50/30',
-                    )}
-                  >
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white">
-                      <Globe className="h-5 w-5" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold text-slate-950">
-                          Verify with Google Business Profile
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={() => setSetupMode('google')}
+                      className={cn(
+                        'relative flex items-start gap-3 rounded-2xl border p-4 text-left transition-all',
+                        setupMode === 'google'
+                          ? 'border-orange-500 bg-orange-50/60 ring-2 ring-orange-500/15'
+                          : 'border-slate-200 bg-white hover:border-orange-300 hover:bg-orange-50/30',
+                      )}
+                    >
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white shadow-sm">
+                        <GoogleLogo className="h-5 w-5" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-bold text-slate-950">
+                            Is your business on Google?
+                          </span>
+                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                            Fastest
+                          </span>
                         </span>
-                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                          Fastest
+                        <span className="mt-1 block text-xs leading-relaxed text-slate-500">
+                          Search Google, select your listing and we’ll import and normalize its
+                          details for you.
                         </span>
                       </span>
-                      <span className="mt-1 block text-xs leading-relaxed text-slate-500">
-                        Search Google, select your listing and we’ll import and normalize its
-                        details for you.
-                      </span>
-                    </span>
-                    {setupMode === 'google' && (
-                      <Check className="absolute right-3 top-3 h-4 w-4 text-orange-600" />
-                    )}
-                  </button>
+                      {setupMode === 'google' && (
+                        <Check className="absolute right-3 top-3 h-4 w-4 text-orange-600" />
+                      )}
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSetupMode('manual')
-                      setMobileStep(2)
-                    }}
-                    className={cn(
-                      'relative flex items-start gap-3 rounded-2xl border p-4 text-left transition-all',
-                      setupMode === 'manual'
-                        ? 'border-orange-500 bg-orange-50/60 ring-2 ring-orange-500/15'
-                        : 'border-slate-200 bg-white hover:border-orange-300 hover:bg-orange-50/30',
-                    )}
-                  >
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white">
-                      <PenLine className="h-5 w-5" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-sm font-bold text-slate-950">
-                        Enter business info manually
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSetupMode('manual')
+                        setMobileStep(2)
+                      }}
+                      className={cn(
+                        'relative flex items-start gap-3 rounded-2xl border p-4 text-left transition-all',
+                        setupMode === 'manual'
+                          ? 'border-orange-500 bg-orange-50/60 ring-2 ring-orange-500/15'
+                          : 'border-slate-200 bg-white hover:border-orange-300 hover:bg-orange-50/30',
+                      )}
+                    >
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white">
+                        <PenLine className="h-5 w-5" />
                       </span>
-                      <span className="mt-1 block text-xs leading-relaxed text-slate-500">
-                        Type your business details, location and category yourself.
+                      <span className="min-w-0">
+                        <span className="block text-sm font-bold text-slate-950">
+                          Enter business info manually
+                        </span>
+                        <span className="mt-1 block text-xs leading-relaxed text-slate-500">
+                          Type your business details, location and category yourself.
+                        </span>
                       </span>
-                    </span>
-                    {setupMode === 'manual' && (
-                      <Check className="absolute right-3 top-3 h-4 w-4 text-orange-600" />
-                    )}
-                  </button>
-                </div>
-              </section>
+                      {setupMode === 'manual' && (
+                        <Check className="absolute right-3 top-3 h-4 w-4 text-orange-600" />
+                      )}
+                    </button>
+                  </div>
+                </section>
+              )}
 
               {setupMode === 'google' && (
                 <div className={cn(isMobile && mobileStep !== 1 && 'hidden')}>
                   <GoogleBusinessImportPanel
                     defaultQuery={[businessName, postcode].filter(Boolean).join(' ').trim()}
                     onImported={applyGoogleImport}
+                    onBack={() => {
+                      setSetupMode('choose')
+                      setMobileStep(1)
+                      setError(null)
+                    }}
                     onSwitchManual={() => {
                       setSetupMode('manual')
                       setMobileStep(2)
@@ -1191,7 +1199,9 @@ export default function BusinessSetupGate({ fullPage = false, onComplete }: Prop
             <div className="hidden flex-1 text-xs text-slate-500 lg:block">
               {showForm
                 ? 'Your progress saves automatically as you go.'
-                : 'Choose how you want to add your business to continue.'}
+                : setupMode === 'google'
+                  ? 'Search Google to find your business, or go back.'
+                  : 'Choose how you want to add your business to continue.'}
             </div>
             {isMobile && showForm && mobileStep >= 2 && (
               <button
@@ -1224,7 +1234,9 @@ export default function BusinessSetupGate({ fullPage = false, onComplete }: Prop
               )
             ) : (
               <span className="flex-1 text-center text-xs text-slate-400 lg:text-right">
-                Pick an option above to get started
+                {setupMode === 'google'
+                  ? 'Search Google to find your business.'
+                  : 'Pick an option above to get started'}
               </span>
             )}
           </div>
