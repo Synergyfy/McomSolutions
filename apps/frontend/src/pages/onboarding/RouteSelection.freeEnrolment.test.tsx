@@ -64,19 +64,14 @@ vi.mock('../../services/onboarding/hooks', () => ({
                 description: 'Grow your business',
                 imageUrl: null,
                 objectives: null,
+                price: 90,
+                currency: 'GBP',
+                durationDays: 30,
+                features: ['Guided 30-day roadmap'],
                 deliveryMode: 'HYBRID',
                 availableFrom: null,
                 availableUntil: null,
                 requiresPayment: false,
-                options: [
-                  {
-                    id: 'opt-1',
-                    name: '30 days',
-                    durationDays: 30,
-                    price: 90,
-                    currency: 'GBP',
-                  },
-                ],
               },
             ],
             accessPlans: [],
@@ -136,18 +131,16 @@ describe('RouteSelection free Foundational enrolment', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: /Foundational Access Programme/i }));
-    fireEvent.click(screen.getByRole('button', { name: /30 days.*Free/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Enrol$/i }));
 
     await waitFor(() => {
       expect(mocks.selectRoute).toHaveBeenCalledWith({
         route: 'FOUNDATIONAL_ACCESS',
         programmeId: 'prog-1',
-        optionId: 'opt-1',
       });
     });
     await waitFor(() => {
-      expect(mocks.enrolFree).toHaveBeenCalledWith('prog-1', 'opt-1');
+      expect(mocks.enrolFree).toHaveBeenCalledWith('prog-1');
     });
     expect(mocks.navigate).toHaveBeenCalledWith('/dashboard');
     expect(screen.queryByTestId('foundational-payment-modal')).not.toBeInTheDocument();

@@ -131,38 +131,35 @@ export default function PricingPage() {
                 <p className="text-sm text-gray-500">Programme options are being configured. Check back soon.</p>
               ) : (
                 <div className="space-y-2">
-                  {programmes.flatMap((programme) =>
-                    programme.options.map((option) => (
-                      <button
-                        key={`${programme.id}-${option.id}`}
-                        type="button"
-                        onClick={() =>
-                          go({
-                            route: 'FOUNDATIONAL_ACCESS',
-                            programmeId: programme.id,
-                            optionId: option.id,
-                          })
-                        }
-                        className="w-full flex items-center justify-between gap-3 rounded-2xl border border-gray-200 hover:border-orange-400 px-4 py-3 text-left transition-all"
-                      >
-                        <div>
-                          <p className="text-sm font-bold text-gray-900">{programme.name}</p>
-                          <p className="text-[11px] text-gray-500">
-                            {option.name} · {option.durationDays} days
-                            {programme.requiresPayment === false ? ' · no payment required' : ''}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-lg font-black text-gray-900">
-                            {programme.requiresPayment === false
-                              ? 'Free'
-                              : `£${Number(option.price).toFixed(2)}`}
-                          </span>
-                          <ArrowRight className="w-4 h-4 text-orange-600" />
-                        </div>
-                      </button>
-                    )),
-                  )}
+                  {programmes.map((programme) => (
+                    <button
+                      key={programme.id}
+                      type="button"
+                      onClick={() =>
+                        go({
+                          route: 'FOUNDATIONAL_ACCESS',
+                          programmeId: programme.id,
+                        })
+                      }
+                      className="w-full flex items-center justify-between gap-3 rounded-2xl border border-gray-200 hover:border-orange-400 px-4 py-3 text-left transition-all"
+                    >
+                      <div>
+                        <p className="text-sm font-bold text-gray-900">{programme.name}</p>
+                        <p className="text-[11px] text-gray-500">
+                          {programme.durationDays} days
+                          {programme.requiresPayment === false ? ' · no payment required' : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-lg font-black text-gray-900">
+                          {programme.requiresPayment === false || !(Number(programme.price) > 0)
+                            ? 'Free'
+                            : `£${Number(programme.price).toFixed(2)}`}
+                        </span>
+                        <ArrowRight className="w-4 h-4 text-orange-600" />
+                      </div>
+                    </button>
+                  ))}
                 </div>
               )}
             </div>

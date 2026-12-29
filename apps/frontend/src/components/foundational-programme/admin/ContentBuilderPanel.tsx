@@ -523,7 +523,6 @@ export default function ContentBuilderPanel({
   const [editEstimatedMinutes, setEditEstimatedMinutes] = useState('')
   const [editAllowLateSubmission, setEditAllowLateSubmission] = useState(false)
   const [editPoints, setEditPoints] = useState('')
-  const [editOptionIds, setEditOptionIds] = useState<string[]>([])
   const [editEvidenceRequired, setEditEvidenceRequired] = useState(false)
   const [editMandatory, setEditMandatory] = useState(true)
   const [editRequiresReview, setEditRequiresReview] = useState(false)
@@ -563,13 +562,6 @@ export default function ContentBuilderPanel({
     )
     setEditAllowLateSubmission(Boolean(selectedActivity.allowLateSubmission))
     setEditPoints(selectedActivity.points != null ? String(selectedActivity.points) : '')
-    setEditOptionIds(
-      Array.isArray(selectedActivity.options)
-        ? selectedActivity.options
-            .map((link: any) => String(link?.optionId ?? link?.id ?? ''))
-            .filter(Boolean)
-        : [],
-    )
     setEditEvidenceRequired(cfg.evidenceRequired === true)
     setEditMandatory(Boolean(selectedActivity.isMandatory))
     setEditRequiresReview(Boolean(selectedActivity.requiresReview))
@@ -818,7 +810,6 @@ export default function ContentBuilderPanel({
             editPoints.trim() !== '' && Number.isFinite(Number(editPoints))
               ? Number(editPoints)
               : undefined,
-          optionIds: editOptionIds,
           config: nextConfig,
         },
       })
@@ -932,11 +923,7 @@ export default function ContentBuilderPanel({
     const action = issue.action
     if (!action) return
 
-    if (
-      action.kind === 'add-option' ||
-      action.kind === 'edit-option' ||
-      action.kind === 'open-programmes'
-    ) {
+    if (action.kind === 'open-programmes') {
       onGoToStep?.('programmes', action)
       return
     }
@@ -1330,9 +1317,7 @@ export default function ContentBuilderPanel({
               const action = issue.action
               const needsParentTab =
                 action &&
-                (action.kind === 'add-option' ||
-                  action.kind === 'edit-option' ||
-                  action.kind === 'open-programmes' ||
+                (action.kind === 'open-programmes' ||
                   action.kind === 'edit-rule' ||
                   action.kind === 'open-rules')
               const canJump = Boolean(action) && (!needsParentTab || Boolean(onGoToStep))
@@ -2100,39 +2085,6 @@ export default function ContentBuilderPanel({
                       />
                     </div>
                   </div>
-
-                  {(programme?.options ?? []).length > 0 && (
-                    <FormField
-                      label="Available to programme options"
-                      tooltip="Choose which participation options (durations/prices) include this activity. Leave them all unticked if it applies to every option."
-                    >
-                      <div className="flex flex-wrap gap-2">
-                        {(programme?.options ?? []).map((option: any) => {
-                          const checked = editOptionIds.includes(option.id)
-                          return (
-                            <span
-                              key={option.id}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 py-1.5"
-                            >
-                              <CheckboxField
-                                disabled={!isDraft}
-                                checked={checked}
-                                onChange={(isChecked) =>
-                                  setEditOptionIds((prev) =>
-                                    isChecked
-                                      ? [...new Set([...prev, option.id])]
-                                      : prev.filter((id) => id !== option.id),
-                                  )
-                                }
-                                label={option.name}
-                                tooltip={`Tick to make this activity available to participants on the "${option.name}" option. Untick to hide it from that option.`}
-                              />
-                            </span>
-                          )
-                        })}
-                      </div>
-                    </FormField>
-                  )}
 
                   <FormField
                     label="Activity resources"

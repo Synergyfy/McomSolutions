@@ -32,7 +32,6 @@ const pendingEnrolment = {
   businessId: 'biz-1',
   programmeVersionId: 'ver-1',
   programmeName: 'Foundational Access Programme',
-  optionName: '60 days',
   durationDays: 60,
   price: 180,
   currency: 'GBP',
@@ -48,7 +47,6 @@ describe('FoundationalProgrammeVersion requiresPayment setting', () => {
 
     const res = await service.enrolWithoutPayment('user-1', {
       programmeId: 'prog-1',
-      optionId: 'opt-1',
     });
 
     expect(res.data.paymentStatus).toBe('WAIVED');
@@ -67,7 +65,6 @@ describe('FoundationalProgrammeVersion requiresPayment setting', () => {
     await expect(
       service.enrolWithoutPayment('user-1', {
         programmeId: 'prog-1',
-        optionId: 'opt-1',
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(enrolments.activateEnrolment).not.toHaveBeenCalled();
@@ -111,7 +108,6 @@ describe('FoundationalProgrammeVersion requiresPayment setting', () => {
 
     const res = await service.enrolWithoutPayment('user-1', {
       programmeId: 'prog-1',
-      optionId: 'opt-1',
     });
 
     expect(res.data.paymentStatus).toBe('WAIVED');

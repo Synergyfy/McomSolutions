@@ -29,6 +29,8 @@ export default function LoginPage() {
   const [forgotCode, setForgotCode] = useState('');
   const [forgotPassword, setForgotPassword] = useState('');
   const [forgotConfirm, setForgotConfirm] = useState('');
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [showForgotConfirm, setShowForgotConfirm] = useState(false);
   const [forgotError, setForgotError] = useState<string | null>(null);
   const [forgotInfo, setForgotInfo] = useState<string | null>(null);
   const [forgotLoading, setForgotLoading] = useState(false);
@@ -565,6 +567,8 @@ export default function LoginPage() {
     setForgotCode('');
     setForgotPassword('');
     setForgotConfirm('');
+    setShowForgotPassword(false);
+    setShowForgotConfirm(false);
     setForgotError(null);
     setForgotInfo(null);
     setShowForgotModal(true);
@@ -1122,30 +1126,50 @@ export default function LoginPage() {
                   <label htmlFor="forgot-new-password" className="mb-2 mt-4 block text-sm font-bold text-gray-700">
                     New Password
                   </label>
-                  <input
-                    id="forgot-new-password"
-                    type="password"
-                    autoComplete="new-password"
-                    required
-                    value={forgotPassword}
-                    onChange={(e) => setForgotPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="min-h-12 w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-base transition-all focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/20"
-                  />
+                  <div className="relative">
+                    <input
+                      id="forgot-new-password"
+                      type={showForgotPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      required
+                      value={forgotPassword}
+                      onChange={(e) => setForgotPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="min-h-12 w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 pr-12 text-base transition-all focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/20"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowForgotPassword((prev) => !prev)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600 focus:outline-none"
+                      aria-label={showForgotPassword ? 'Hide new password' : 'Show new password'}
+                    >
+                      {showForgotPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                    </button>
+                  </div>
 
                   <label htmlFor="forgot-confirm-password" className="mb-2 mt-4 block text-sm font-bold text-gray-700">
                     Confirm New Password
                   </label>
-                  <input
-                    id="forgot-confirm-password"
-                    type="password"
-                    autoComplete="new-password"
-                    required
-                    value={forgotConfirm}
-                    onChange={(e) => setForgotConfirm(e.target.value)}
-                    placeholder="••••••••"
-                    className="min-h-12 w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-base transition-all focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/20"
-                  />
+                  <div className="relative">
+                    <input
+                      id="forgot-confirm-password"
+                      type={showForgotConfirm ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      required
+                      value={forgotConfirm}
+                      onChange={(e) => setForgotConfirm(e.target.value)}
+                      placeholder="••••••••"
+                      className="min-h-12 w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 pr-12 text-base transition-all focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/20"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowForgotConfirm((prev) => !prev)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600 focus:outline-none"
+                      aria-label={showForgotConfirm ? 'Hide confirm new password' : 'Show confirm new password'}
+                    >
+                      {showForgotConfirm ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                    </button>
+                  </div>
                   <p className="mt-2 text-xs text-gray-500">
                     At least 8 characters with 1 uppercase letter, 1 number, and 1 special character.
                   </p>

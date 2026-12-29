@@ -66,36 +66,23 @@ export function ParticipantsPanel({ onFeedback, programmeId }: ParticipantsProps
 
   // List filters + manual grant form.
   const [programmeFilter, setProgrammeFilter] = useState('')
-  const [optionFilter, setOptionFilter] = useState('')
   const [awaitingOnly, setAwaitingOnly] = useState(false)
   const [showGrantForm, setShowGrantForm] = useState(false)
   const [grantBusinessSearch, setGrantBusinessSearch] = useState('')
   const [grantBusinessId, setGrantBusinessId] = useState('')
   const [grantProgrammeId, setGrantProgrammeId] = useState('')
-  const [grantOptionId, setGrantOptionId] = useState('')
   const [grantReason, setGrantReason] = useState('')
 
   const programmesRes = useAdminProgrammes()
   const programmes: any[] = (programmesRes.data as any)?.data ?? []
   const effectiveProgrammeId = programmeId ?? programmeFilter
   const effectiveGrantProgrammeId = programmeId ?? grantProgrammeId
-  const filterProgramme = programmes.find((p) => p.id === effectiveProgrammeId)
-  const filterOptions: any[] = filterProgramme?.options ?? []
-  const grantProgramme = programmes.find((p) => p.id === effectiveGrantProgrammeId)
-  const grantOptions: any[] = grantProgramme?.options ?? []
 
   useEffect(() => {
     if (!programmeId) return
     setSelectedId(null)
-    setOptionFilter('')
     setGrantProgrammeId(programmeId)
   }, [programmeId])
-
-  useEffect(() => {
-    if (!programmeId) return
-    if (grantOptionId && grantOptions.some((o) => o.id === grantOptionId)) return
-    if (grantOptions[0]?.id) setGrantOptionId(grantOptions[0].id)
-  }, [programmeId, grantOptions, grantOptionId])
   const businessesRes = useAdminBusinesses(
     {
       page: 1,
@@ -145,7 +132,6 @@ export function ParticipantsPanel({ onFeedback, programmeId }: ParticipantsProps
     ...(search.trim() ? { search: search.trim() } : {}),
     ...(status ? { status } : {}),
     ...(effectiveProgrammeId ? { programmeId: effectiveProgrammeId } : {}),
-    ...(optionFilter ? { optionId: optionFilter } : {}),
     ...(awaitingOnly ? { awaitingVerification: true } : {}),
   })
   const detailQuery = useAdminEnrolment(selectedId ?? undefined)
@@ -263,16 +249,11 @@ export function ParticipantsPanel({ onFeedback, programmeId }: ParticipantsProps
             {!programmeId && (
               <FormField
                 label="Programme"
-                tooltip="Choose which programme the business joins. The option on the right belongs to this programme."
+                tooltip="Choose which programme the business joins. The fee is waived because you are granting it."
               >
                 <select
                   value={grantProgrammeId}
-                  onChange={(e) => {
-                    const nextId = e.target.value
-                    setGrantProgrammeId(nextId)
-                    const prog = programmes.find((p) => p.id === nextId)
-                    setGrantOptionId(prog?.options?.[0]?.id ?? '')
-                  }}
+                  onChange={(e) => setGrantProgrammeId(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white"
                 >
                   <option value="">Select programme…</option>
@@ -284,23 +265,6 @@ export function ParticipantsPanel({ onFeedback, programmeId }: ParticipantsProps
                 </select>
               </FormField>
             )}
-            <FormField
-              label="Participation option"
-              tooltip="Choose the duration and price package. The business gets access for that many days, but the fee is waived because you are granting it."
-            >
-              <select
-                value={grantOptionId}
-                onChange={(e) => setGrantOptionId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white"
-              >
-                <option value="">Select option…</option>
-                {grantOptions.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.name} · £{Number(option.price).toFixed(2)}
-                  </option>
-                ))}
-              </select>
-            </FormField>
           </div>
           <FormField
             label="Reason (optional)"
@@ -323,8 +287,7 @@ export function ParticipantsPanel({ onFeedback, programmeId }: ParticipantsProps
               disabled={
                 grantMut.isPending ||
                 !grantBusinessId ||
-                !effectiveGrantProgrammeId ||
-                !grantOptionId
+                !effectiveGrantProgrammeId
               }
               title="Enrols the selected business now without charging them."
               onClick={() =>
@@ -332,7 +295,6 @@ export function ParticipantsPanel({ onFeedback, programmeId }: ParticipantsProps
                   await grantMut.mutateAsync({
                     businessId: grantBusinessId,
                     programmeId: effectiveGrantProgrammeId,
-                    optionId: grantOptionId,
                     reason: grantReason.trim() || undefined,
                   })
                   setGrantBusinessId('')
@@ -376,32 +338,13 @@ export function ParticipantsPanel({ onFeedback, programmeId }: ParticipantsProps
                 <WithTooltip text="Shows only enrolments on this programme. Choose 'All programmes' to see everything.">
                   <select
                     value={programmeFilter}
-                    onChange={(e) => {
-                      setProgrammeFilter(e.target.value)
-                      setOptionFilter('')
-                    }}
+                    onChange={(e) => setProgrammeFilter(e.target.value)}
                     className="px-2.5 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-semibold"
                   >
                     <option value="">All programmes</option>
                     {programmes.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </WithTooltip>
-              )}
-              {filterOptions.length > 0 && (
-                <WithTooltip text="Shows only enrolments on this duration/price option of the selected programme.">
-                  <select
-                    value={optionFilter}
-                    onChange={(e) => setOptionFilter(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-semibold"
-                  >
-                    <option value="">All options</option>
-                    {filterOptions.map((option) => (
-                      <option key={option.id} value={option.id}>
-                        {option.name}
                       </option>
                     ))}
                   </select>
@@ -459,7 +402,7 @@ export function ParticipantsPanel({ onFeedback, programmeId }: ParticipantsProps
               >
                 <div>
                   <p className="text-sm font-bold text-gray-900">
-                    {row.business?.businessName || 'Business'} · {row.optionName}
+                    {row.business?.businessName || 'Business'} · {row.durationDays}d
                   </p>
                   <p className="text-[11px] text-gray-500">
                     {row.status.replace(/_/g, ' ')} · {row.progressPercent}% · {row.programmeName} v{row.programmeVersionNumber} · {row.awaitingVerificationCount} awaiting review

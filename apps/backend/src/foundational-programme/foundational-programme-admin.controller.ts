@@ -23,7 +23,6 @@ import {
   CreateActivityDto,
   CreateFoundationalProgrammeDto,
   CreateFoundationalSectionDto,
-  CreateProgrammeOptionDto,
   CreateProgressionRuleDto,
   CreateQuestionDto,
   DuplicateSectionDto,
@@ -31,7 +30,6 @@ import {
   UpdateFoundationalProgrammeDto,
   UpdateFoundationalSectionDto,
   UpdateFoundationalVersionDto,
-  UpdateProgrammeOptionDto,
   UpdateProgressionRuleDto,
   UpdateQuestionDto,
 } from './dto/foundational-programme.dto';
@@ -71,7 +69,7 @@ export class FoundationalProgrammeAdminController {
   }
 
   @Get('foundational-programmes/:id')
-  @ApiOperation({ summary: 'Get a programme with versions and options' })
+  @ApiOperation({ summary: 'Get a programme with versions' })
   getProgramme(@Param('id') id: string) {
     return this.programmes.getProgramme(id);
   }
@@ -134,39 +132,6 @@ export class FoundationalProgrammeAdminController {
   publishVersion(@Req() req: any, @Param('versionId') versionId: string) {
     const actor = this.actor(req);
     return this.programmes.publishVersion(versionId, actor.userId, actor.name);
-  }
-
-  // ─── Options ──────────────────────────────────────────────────────────────
-
-  @Get('foundational-programmes/:programmeId/options')
-  @ApiOperation({ summary: 'List participation options for a programme' })
-  listOptions(@Param('programmeId') programmeId: string) {
-    return this.programmes.listOptions(programmeId);
-  }
-
-  @Post('foundational-programmes/:programmeId/options')
-  @ApiOperation({ summary: 'Create a dynamic duration/price option' })
-  @ApiBody({ type: CreateProgrammeOptionDto })
-  createOption(
-    @Param('programmeId') programmeId: string,
-    @Body() dto: CreateProgrammeOptionDto,
-  ) {
-    return this.programmes.createOption(programmeId, dto);
-  }
-
-  @Patch('foundational-programme-options/:optionId')
-  @ApiOperation({ summary: 'Update a participation option' })
-  updateOption(
-    @Param('optionId') optionId: string,
-    @Body() dto: UpdateProgrammeOptionDto,
-  ) {
-    return this.programmes.updateOption(optionId, dto);
-  }
-
-  @Delete('foundational-programme-options/:optionId')
-  @ApiOperation({ summary: 'Delete an unused participation option' })
-  deleteOption(@Param('optionId') optionId: string) {
-    return this.programmes.deleteOption(optionId);
   }
 
   // ─── Sections ─────────────────────────────────────────────────────────────

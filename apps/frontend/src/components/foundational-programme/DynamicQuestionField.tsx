@@ -1,7 +1,8 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Loader2, Upload, X } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { apiClient } from '../../services/api'
+import ImageCropModal, { dataUrlToFile } from '../ImageCropModal'
 import type { FoundationalQuestion } from '../../services/foundational-programme/types'
 
 interface Props {
@@ -19,12 +20,25 @@ const inputClass =
 export default function DynamicQuestionField({ question, value, onChange, disabled, error }: Props) {
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
+  const [cropSrc, setCropSrc] = useState<string | null>(null)
+  const [cropFiles, setCropFiles] = useState<File[]>([])
+  const [cropIndex, setCropIndex] = useState(0)
+  const [cropResults, setCropResults] = useState<File[]>([])
   const fileInputRef = useRef<HTMLInputElement>(null)
   const validation = (question.validation ?? {}) as Record<string, unknown>
   const options = question.options ?? []
 
-  const uploadFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0) return
+  useEffect(() => {
+    return () => {
+      if (cropSrc) URL.revokeObjectURL(cropSrc)
+    }
+  }, [cropSrc])
+
+  const isCroppableImage = (file: File) =>
+    file.type.startsWith('image/') && !['image/gif', 'image/svg+xml'].includes(file.type)
+
+  const uploadResolvedFiles = async (files: File[]) => {
+    if (files.length === 0) return
     setUploading(true)
     setUploadError(null)
     try {
@@ -34,7 +48,7 @@ export default function DynamicQuestionField({ question, value, onChange, disabl
           ? [value]
           : []
       const uploaded: string[] = []
-      for (const file of Array.from(files)) {
+      for (const file of files) {
         const form = new FormData()
         form.append('file', file)
         const res = await apiClient.post('/upload/document', form, {
@@ -56,6 +70,52 @@ export default function DynamicQuestionField({ question, value, onChange, disabl
       if (fileInputRef.current) fileInputRef.current.value = ''
     }
   }
+
+  const openCropAt = (files: File[], index: number, results: File[]) => {
+    if (cropSrc) URL.revokeObjectURL(cropSrc)
+    let cursor = index
+    const nextResults = [...results]
+    while (cursor < files.length && !isCroppableImage(files[cursor])) {
+      nextResults.push(files[cursor])
+      cursor += 1
+    }
+    if (cursor >= files.length) {
+      setCropSrc(null)
+      setCropFiles([])
+      setCropIndex(0)
+      setCropResults([])
+      void uploadResolvedFiles(nextResults)
+      return
+    }
+    setCropFiles(files)
+    setCropIndex(cursor)
+    setCropResults(nextResults)
+    setCropSrc(URL.createObjectURL(files[cursor]))
+  }
+
+  const uploadFiles = (files: FileList | null) => {
+    if (!files || files.length === 0) return
+    const list = Array.from(files)
+    if (fileInputRef.current) fileInputRef.current.value = ''
+    if (!list.some(isCroppableImage)) {
+      void uploadResolvedFiles(list)
+      return
+    }
+    openCropAt(list, 0, [])
+  }
+
+  const cancelCropQueue = () => {
+    if (cropSrc) URL.revokeObjectURL(cropSrc)
+    setCropSrc(null)
+    setCropFiles([])
+    setCropIndex(0)
+    setCropResults([])
+    if (fileInputRef.current) fileInputRef.current.value = ''
+  }
+
+  const croppableCount = cropFiles.filter(isCroppableImage).length
+  const currentCroppableNumber =
+    cropFiles.slice(0, cropIndex + 1).filter(isCroppableImage).length
 
   const ratingMin = typeof validation.min === 'number' ? validation.min : 1
   const ratingMax = typeof validation.max === 'number' ? validation.max : 5
@@ -292,6 +352,25 @@ export default function DynamicQuestionField({ question, value, onChange, disabl
       )}
 
       {error && <p className="text-xs font-semibold text-red-600">{error}</p>}
+
+      <ImageCropModal
+        open={Boolean(cropSrc)}
+        imageSrc={cropSrc ?? ''}
+        title={
+          croppableCount > 1
+            ? `Crop image (${currentCroppableNumber} of ${croppableCount})`
+            : 'Crop image'
+        }
+        onCancel={cancelCropQueue}
+        onSkip={() => {
+          const original = cropFiles[cropIndex]
+          if (original) openCropAt(cropFiles, cropIndex + 1, [...cropResults, original])
+        }}
+        onApply={(dataUrl) => {
+          const cropped = dataUrlToFile(dataUrl)
+          openCropAt(cropFiles, cropIndex + 1, [...cropResults, cropped])
+        }}
+      />
     </div>
   )
 }

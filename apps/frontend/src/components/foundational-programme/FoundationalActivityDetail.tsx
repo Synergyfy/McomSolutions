@@ -21,6 +21,7 @@ import {
   useSubmitEvidence,
 } from '../../services/foundational-programme/hooks'
 import { apiClient } from '../../services/api'
+import ImageCropModal, { dataUrlToFile } from '../ImageCropModal'
 import ActivityRenderer from './ActivityRenderer'
 import type { FoundationalActivityStatus } from '../../services/foundational-programme/types'
 
@@ -64,6 +65,10 @@ export default function FoundationalActivityDetail({ activityId }: Props) {
   const [textResponse, setTextResponse] = useState('')
   const [externalReference, setExternalReference] = useState('')
   const [uploading, setUploading] = useState(false)
+  const [cropSrc, setCropSrc] = useState<string | null>(null)
+  const [cropFiles, setCropFiles] = useState<File[]>([])
+  const [cropIndex, setCropIndex] = useState(0)
+  const [cropResults, setCropResults] = useState<File[]>([])
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -121,12 +126,23 @@ export default function FoundationalActivityDetail({ activityId }: Props) {
   const hasFileUploadQuestion = (detail?.questions ?? []).some(
     (question) => question.questionType === 'FILE_UPLOAD',
   )
+  const isDocumentSubmission = detail?.activity.activityType === 'DOCUMENT_SUBMISSION'
   const showEvidenceSection = Boolean(
     detail &&
       (detail.activity.deliveryLocation !== 'CHS' ||
+        isDocumentSubmission ||
         evidenceRequired ||
         hasFileUploadQuestion ||
         evidenceUrls.length > 0),
+  )
+  const isLateSubmissionBlocked = Boolean(
+    detail &&
+      detail.progress.dueAt &&
+      new Date(detail.progress.dueAt).getTime() < Date.now() &&
+      detail.activity.allowLateSubmission === false &&
+      !['COMPLETED', 'EXEMPTED', 'CANCELLED', 'AWAITING_VERIFICATION', 'SUBMITTED'].includes(
+        detail.progress.status,
+      ),
   )
 
   const parseServerError = (err: any, fallback: string) => {
@@ -180,13 +196,22 @@ export default function FoundationalActivityDetail({ activityId }: Props) {
     }
   }
 
-  const uploadEvidenceFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0) return
+  useEffect(() => {
+    return () => {
+      if (cropSrc) URL.revokeObjectURL(cropSrc)
+    }
+  }, [cropSrc])
+
+  const isCroppableImage = (file: File) =>
+    file.type.startsWith('image/') && !['image/gif', 'image/svg+xml'].includes(file.type)
+
+  const uploadResolvedEvidenceFiles = async (files: File[]) => {
+    if (files.length === 0) return
     setUploading(true)
     setErrorMessage(null)
     try {
       const uploaded: string[] = []
-      for (const file of Array.from(files)) {
+      for (const file of files) {
         const form = new FormData()
         form.append('file', file)
         const uploadRes = await apiClient.post('/upload/document', form, {
@@ -205,6 +230,52 @@ export default function FoundationalActivityDetail({ activityId }: Props) {
       if (fileRef.current) fileRef.current.value = ''
     }
   }
+
+  const openCropAt = (files: File[], index: number, results: File[]) => {
+    if (cropSrc) URL.revokeObjectURL(cropSrc)
+    let cursor = index
+    const nextResults = [...results]
+    while (cursor < files.length && !isCroppableImage(files[cursor])) {
+      nextResults.push(files[cursor])
+      cursor += 1
+    }
+    if (cursor >= files.length) {
+      setCropSrc(null)
+      setCropFiles([])
+      setCropIndex(0)
+      setCropResults([])
+      void uploadResolvedEvidenceFiles(nextResults)
+      return
+    }
+    setCropFiles(files)
+    setCropIndex(cursor)
+    setCropResults(nextResults)
+    setCropSrc(URL.createObjectURL(files[cursor]))
+  }
+
+  const uploadEvidenceFiles = (files: FileList | null) => {
+    if (!files || files.length === 0) return
+    const list = Array.from(files)
+    if (fileRef.current) fileRef.current.value = ''
+    if (!list.some(isCroppableImage)) {
+      void uploadResolvedEvidenceFiles(list)
+      return
+    }
+    openCropAt(list, 0, [])
+  }
+
+  const cancelCropQueue = () => {
+    if (cropSrc) URL.revokeObjectURL(cropSrc)
+    setCropSrc(null)
+    setCropFiles([])
+    setCropIndex(0)
+    setCropResults([])
+    if (fileRef.current) fileRef.current.value = ''
+  }
+
+  const croppableCount = cropFiles.filter(isCroppableImage).length
+  const currentCroppableNumber =
+    cropFiles.slice(0, cropIndex + 1).filter(isCroppableImage).length
 
   const handleSubmit = async () => {
     setErrorMessage(null)
@@ -358,6 +429,13 @@ export default function FoundationalActivityDetail({ activityId }: Props) {
           <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-sm text-slate-700 flex items-start gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             This activity is locked. Complete the prerequisite activities to unlock it.
+          </div>
+        )}
+
+        {isLateSubmissionBlocked && !detail.isLocked && (
+          <div className="rounded-xl bg-red-50 border border-red-200 p-4 text-sm text-red-700 flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            The deadline for this activity has passed and late submissions are not allowed.
           </div>
         )}
 
@@ -539,6 +617,25 @@ export default function FoundationalActivityDetail({ activityId }: Props) {
           You can start working now — draft answers save automatically.
         </div>
       )}
+
+      <ImageCropModal
+        open={Boolean(cropSrc)}
+        imageSrc={cropSrc ?? ''}
+        title={
+          croppableCount > 1
+            ? `Crop evidence image (${currentCroppableNumber} of ${croppableCount})`
+            : 'Crop evidence image'
+        }
+        onCancel={cancelCropQueue}
+        onSkip={() => {
+          const original = cropFiles[cropIndex]
+          if (original) openCropAt(cropFiles, cropIndex + 1, [...cropResults, original])
+        }}
+        onApply={(dataUrl) => {
+          const cropped = dataUrlToFile(dataUrl)
+          openCropAt(cropFiles, cropIndex + 1, [...cropResults, cropped])
+        }}
+      />
     </div>
   )
 }

@@ -92,7 +92,6 @@ export class FoundationalProgrammeAdminEnrolmentsController {
     return this.enrolments.adminGrantEnrolment({
       businessId: dto.businessId,
       programmeId: dto.programmeId,
-      optionId: dto.optionId,
       actor: this.actor(req),
       reason: dto.reason,
     });

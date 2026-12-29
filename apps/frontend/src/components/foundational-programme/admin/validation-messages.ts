@@ -1,8 +1,6 @@
 export type ValidationStep = 'programmes' | 'content' | 'rules'
 
 export type ValidationActionKind =
-  | 'add-option'
-  | 'edit-option'
   | 'open-programmes'
   | 'add-section'
   | 'add-activity'
@@ -34,15 +32,13 @@ export interface FriendlyValidationIssue {
 }
 
 const STEP_LABELS: Record<ValidationStep, string> = {
-  programmes: 'Programmes & Options',
+  programmes: 'Details & Pricing',
   content: 'Content Builder',
   rules: 'Progression Rules',
 }
 
 const ACTION_LABELS: Record<ValidationActionKind, string> = {
-  'add-option': 'Add participation option',
-  'edit-option': 'Fix this option',
-  'open-programmes': 'Open Programmes & Options',
+  'open-programmes': 'Open Details & Pricing',
   'add-section': 'Add a section',
   'add-activity': 'Add an activity',
   'edit-section': 'Edit this section',
@@ -59,13 +55,23 @@ interface Rule {
 
 const RULES: Rule[] = [
   {
-    test: 'Programme must have at least one active participation option',
+    test: 'Programme must have a duration greater than zero',
     build: () => ({
-      title: 'Add at least one active participation option',
+      title: 'Set a valid programme duration',
       description:
-        'A participation option is the duration and price a business chooses when they join — for example “30 days — £90”. This programme has no active option right now, so businesses would have nothing to pick at checkout and the draft cannot go live. Go to Step 1: Programmes & Options, find your programme, click “Add option” and make sure at least one option is switched to Active.',
+        'The duration is how many days a business gets to finish the programme. Set it to at least 1 day in Details & Pricing.',
       step: 'programmes',
-      actionLabel: 'Go to Programmes & Options',
+      actionLabel: 'Go to Details & Pricing',
+    }),
+  },
+  {
+    test: 'Programme must have a non-negative price',
+    build: () => ({
+      title: 'Set a valid programme price',
+      description:
+        'A price cannot be negative. Enter £0 or more (use 0 to make the programme free) in Details & Pricing.',
+      step: 'programmes',
+      actionLabel: 'Go to Details & Pricing',
     }),
   },
   {
@@ -75,47 +81,7 @@ const RULES: Rule[] = [
       description:
         'Archived programmes are kept for history and cannot go live again. Create a new programme or restore this one before publishing.',
       step: 'programmes',
-      actionLabel: 'Go to Programmes & Options',
-    }),
-  },
-  {
-    test: /^Option "(.+)" must have a duration greater than zero$/,
-    build: (m) => ({
-      title: `Option “${m?.[1]}” needs a longer duration`,
-      description:
-        'The duration is how many days a business gets to finish the programme. Set it to at least 1 day in Programmes & Options.',
-      step: 'programmes',
-      actionLabel: 'Fix option in Programmes & Options',
-    }),
-  },
-  {
-    test: /^Option "(.+)" must have a non-negative price$/,
-    build: (m) => ({
-      title: `Option “${m?.[1]}” has an invalid price`,
-      description:
-        'A price cannot be negative. Enter £0 or more (use 0 to make the option free) in Programmes & Options.',
-      step: 'programmes',
-      actionLabel: 'Fix option in Programmes & Options',
-    }),
-  },
-  {
-    test: 'Every active option must have a name',
-    build: () => ({
-      title: 'Give every active option a name',
-      description:
-        'Each option shown to businesses needs a short label like “30 days” or “Retail Sprint”. Open Programmes & Options, edit the option and add a name — or switch it to Inactive.',
-      step: 'programmes',
-      actionLabel: 'Fix options in Programmes & Options',
-    }),
-  },
-  {
-    test: /^Option "(.+)" availability window is invalid$/,
-    build: (m) => ({
-      title: `Option “${m?.[1]}” has wrong availability dates`,
-      description:
-        'The option’s start date must come before its end date. Open Programmes & Options and correct the dates.',
-      step: 'programmes',
-      actionLabel: 'Fix option in Programmes & Options',
+      actionLabel: 'Go to Details & Pricing',
     }),
   },
   {
@@ -278,20 +244,13 @@ const RULES: Rule[] = [
 
 function inferStep(raw: string): ValidationStep | undefined {
   if (/^Progression rule/i.test(raw) || /condition/i.test(raw)) return 'rules'
-  if (/^Option |^Programme /i.test(raw) || /participation option/i.test(raw)) return 'programmes'
+  if (/^Programme /i.test(raw)) return 'programmes'
   if (/^(Section|Activity) /i.test(raw)) return 'content'
   return undefined
 }
 
 function inferAction(raw: string, step?: ValidationStep): ValidationAction | undefined {
-  if (/at least one active participation option/i.test(raw)) {
-    return { kind: 'add-option' }
-  }
-  const optionMatch = raw.match(/^Option "(.+)"/)
-  if (optionMatch) {
-    return { kind: 'edit-option', name: optionMatch[1] }
-  }
-  if (/^Programme is archived/i.test(raw)) {
+  if (/^Programme /i.test(raw)) {
     return { kind: 'open-programmes' }
   }
   if (/at least one active section/i.test(raw)) {

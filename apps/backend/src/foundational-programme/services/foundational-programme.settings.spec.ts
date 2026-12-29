@@ -11,22 +11,13 @@ function programmeFixture(id: string, settings: Record<string, unknown>) {
     description: 'Description',
     imageUrl: null,
     objectives: null,
+    price: 90,
+    currency: 'GBP',
+    durationDays: 30,
+    features: [],
     deliveryMode: 'HYBRID',
     availableFrom: null,
     availableUntil: null,
-    options: [
-      {
-        id: `${id}-opt`,
-        name: '30 days',
-        durationDays: 30,
-        price: 90,
-        currency: 'GBP',
-        availableFrom: null,
-        availableUntil: null,
-        sortOrder: 0,
-        optionsConfig: null,
-      },
-    ],
     currentVersion: { settings },
   };
 }
@@ -44,7 +35,11 @@ function enrolmentServiceWithEnrolmentSettings(settings: Record<string, unknown>
     foundationalProgramme: {
       findUnique: jest.fn().mockResolvedValue({
         id: 'prog-1',
+        name: 'Programme 1',
         status: 'PUBLISHED',
+        price: 90,
+        currency: 'GBP',
+        durationDays: 30,
         availableFrom: null,
         availableUntil: null,
         currentVersion: {
@@ -53,14 +48,6 @@ function enrolmentServiceWithEnrolmentSettings(settings: Record<string, unknown>
           status: 'PUBLISHED',
           settings,
         },
-      }),
-    },
-    foundationalProgrammeOption: {
-      findFirst: jest.fn().mockResolvedValue({
-        id: 'opt-1',
-        durationDays: 30,
-        availableFrom: null,
-        availableUntil: null,
       }),
     },
   };
@@ -87,7 +74,6 @@ describe('Foundational programme enrolment gate settings', () => {
       service.prepareEnrolmentForPayment({
         businessId: 'biz-1',
         programmeId: 'prog-1',
-        optionId: 'opt-1',
         entrySource: 'direct',
       }),
     ).rejects.toBeInstanceOf(ForbiddenException);
@@ -102,7 +88,6 @@ describe('Foundational programme enrolment gate settings', () => {
       service.prepareEnrolmentForPayment({
         businessId: 'biz-1',
         programmeId: 'prog-1',
-        optionId: 'opt-1',
         entrySource: 'direct',
       }),
     ).rejects.toBeInstanceOf(ForbiddenException);
@@ -117,7 +102,6 @@ describe('Foundational programme enrolment gate settings', () => {
       businessId: 'biz-1',
       userId: 'admin-1',
       programmeId: 'prog-1',
-      optionId: 'opt-1',
       entrySource: 'admin_grant',
     });
 

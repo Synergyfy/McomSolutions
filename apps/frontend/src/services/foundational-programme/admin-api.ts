@@ -9,21 +9,15 @@ export interface AdminFoundationalProgramme {
   description: string
   imageUrl: string | null
   objectives: string[] | null
+  price: number
+  currency: string
+  durationDays: number
+  features?: string[]
   status: 'DRAFT' | 'PUBLISHED' | 'PAUSED' | 'ARCHIVED'
   deliveryMode: 'CHS' | 'EXTERNAL' | 'HYBRID'
   availableFrom: string | null
   availableUntil: string | null
   currentVersion?: { id: string; versionNumber: number; status: string; publishedAt: string | null } | null
-  options?: Array<{
-    id: string
-    name: string
-    durationDays: number
-    price: number
-    currency: string
-    isActive: boolean
-    sortOrder: number
-    _count?: { enrolments?: number; activities?: number }
-  }>
   versions?: Array<{
     id: string
     versionNumber: number
@@ -86,19 +80,6 @@ export const foundationalAdminApi = {
   publishVersion: async (versionId: string) => {
     const res = await apiClient.post(`/admin/foundational-programme-versions/${versionId}/publish`, {})
     return res.data as Envelope<any>
-  },
-  // Options
-  createOption: async (programmeId: string, data: Record<string, unknown>) => {
-    const res = await apiClient.post(`/admin/foundational-programmes/${programmeId}/options`, data)
-    return res.data
-  },
-  updateOption: async (optionId: string, data: Record<string, unknown>) => {
-    const res = await apiClient.patch(`/admin/foundational-programme-options/${optionId}`, data)
-    return res.data
-  },
-  deleteOption: async (optionId: string) => {
-    const res = await apiClient.delete(`/admin/foundational-programme-options/${optionId}`)
-    return res.data
   },
   // Content
   createSection: async (versionId: string, data: Record<string, unknown>) => {

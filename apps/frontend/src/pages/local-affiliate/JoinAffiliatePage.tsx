@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Sparkles } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Eye, EyeOff, Sparkles } from 'lucide-react';
 import CHSLogo from '../../components/CHSLogo';
 import { ErrorNote } from '../../components/local-affiliate/ui';
 import { localAffiliateApi } from '../../services/local-affiliate';
@@ -25,6 +25,7 @@ export default function JoinAffiliatePage() {
   const [pendingVerification, setPendingVerification] = useState(false);
   const [otp, setOtp] = useState('');
   const [otpError, setOtpError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
 
   const [form, setForm] = useState({
     email: '',
@@ -255,18 +256,31 @@ export default function JoinAffiliatePage() {
                 />
               </label>
 
-              <label className="block text-xs font-medium text-slate-600">
-                Password
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
-                  className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
+              <div>
+                <label htmlFor="join-affiliate-password" className="block text-xs font-medium text-slate-600">
+                  Password
+                </label>
+                <div className="relative mt-1">
+                  <input
+                    id="join-affiliate-password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    value={form.password}
+                    onChange={(e) => setForm({ ...form, password: e.target.value })}
+                    className="block w-full rounded-lg border border-slate-300 px-3 py-2 pr-10 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 focus:outline-none"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
                 <span className="mt-1 block text-[11px] text-slate-500">At least 8 characters.</span>
-              </label>
+              </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <label className="text-xs font-medium text-slate-600">

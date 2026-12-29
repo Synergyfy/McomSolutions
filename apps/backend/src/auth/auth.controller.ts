@@ -296,7 +296,6 @@ export class AuthController {
     @Query('affiliateInvite') affiliateInvite?: string,
     @Query('route') route?: string,
     @Query('programmeId') programmeId?: string,
-    @Query('optionId') optionId?: string,
     @Query('accessPlanId') accessPlanId?: string,
     @Query('membershipPlanId') membershipPlanId?: string,
     @Query('membershipTier') membershipTier?: string,
@@ -306,7 +305,6 @@ export class AuthController {
     const intent = this.compactIntent({
       route,
       programmeId,
-      optionId,
       accessPlanId,
       membershipPlanId,
       membershipTier,
@@ -364,7 +362,6 @@ export class AuthController {
     @Query('affiliateInvite') affiliateInvite?: string,
     @Query('route') route?: string,
     @Query('programmeId') programmeId?: string,
-    @Query('optionId') optionId?: string,
     @Query('accessPlanId') accessPlanId?: string,
     @Query('membershipPlanId') membershipPlanId?: string,
     @Query('membershipTier') membershipTier?: string,
@@ -377,7 +374,6 @@ export class AuthController {
     const intent = this.compactIntent({
       route,
       programmeId,
-      optionId,
       accessPlanId,
       membershipPlanId,
       membershipTier,

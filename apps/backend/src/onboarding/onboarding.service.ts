@@ -163,9 +163,8 @@ export class OnboardingService {
           throw new BadRequestException('Foundational Access Programme is not currently available');
         }
         const programmeId = input.programmeId?.trim();
-        const optionId = input.optionId?.trim();
-        if (!programmeId || !optionId) {
-          throw new BadRequestException('Choose a programme and duration option');
+        if (!programmeId) {
+          throw new BadRequestException('Choose a programme');
         }
         const now = new Date();
         const programme = await this.prisma.foundationalProgramme.findFirst({
@@ -173,6 +172,7 @@ export class OnboardingService {
           select: {
             id: true,
             status: true,
+            durationDays: true,
             currentVersionId: true,
             availableFrom: true,
             availableUntil: true,
@@ -183,6 +183,7 @@ export class OnboardingService {
           !programme ||
           programme.status !== 'PUBLISHED' ||
           !programme.currentVersionId ||
+          programme.durationDays <= 0 ||
           (programme.availableFrom && programme.availableFrom > now) ||
           (programme.availableUntil && programme.availableUntil < now)
         ) {
@@ -194,25 +195,9 @@ export class OnboardingService {
             'This programme is not open for self-enrolment — contact your Account Manager',
           );
         }
-        const option = await this.prisma.foundationalProgrammeOption.findFirst({
-          where: {
-            id: optionId,
-            programmeId: programme.id,
-            isActive: true,
-          },
-          select: { id: true, availableFrom: true, availableUntil: true },
-        });
-        if (
-          !option ||
-          (option.availableFrom && option.availableFrom > now) ||
-          (option.availableUntil && option.availableUntil < now)
-        ) {
-          throw new BadRequestException('Selected programme option is not currently available');
-        }
         return {
           route: OnboardingRoute.FOUNDATIONAL_ACCESS,
           programmeId: programme.id,
-          optionId: option.id,
         };
       }
 
@@ -335,7 +320,6 @@ export class OnboardingService {
               endsAt: true,
               startsAt: true,
               programmeName: true,
-              optionName: true,
               progressPercent: true,
             },
           })
@@ -431,7 +415,6 @@ export class OnboardingService {
                 enrolmentId: foundational.id,
                 status: foundational.status,
                 programmeName: foundational.programmeName,
-                optionName: foundational.optionName,
                 startsAt: foundational.startsAt,
                 endsAt: foundational.endsAt,
                 progressPercent: foundational.progressPercent,
@@ -524,31 +507,14 @@ export class OnboardingService {
               description: true,
               imageUrl: true,
               objectives: true,
+              price: true,
+              currency: true,
+              durationDays: true,
+              features: true,
               deliveryMode: true,
               availableFrom: true,
               availableUntil: true,
               currentVersion: { select: { settings: true } },
-              options: {
-                where: {
-                  isActive: true,
-                  AND: [
-                    { OR: [{ availableFrom: null }, { availableFrom: { lte: now } }] },
-                    { OR: [{ availableUntil: null }, { availableUntil: { gte: now } }] },
-                  ],
-                },
-                orderBy: { sortOrder: 'asc' },
-                select: {
-                  id: true,
-                  name: true,
-                  durationDays: true,
-                  price: true,
-                  currency: true,
-                  availableFrom: true,
-                  availableUntil: true,
-                  sortOrder: true,
-                  optionsConfig: true,
-                },
-              },
             },
           })
         : Promise.resolve([]),
@@ -591,6 +557,10 @@ export class OnboardingService {
               tier: true,
               durationDays: true,
               fullPrice: true,
+              features: {
+                orderBy: { sortOrder: 'asc' },
+                select: { feature: true },
+              },
               paymentOptions: {
                 where: { isActive: true },
                 orderBy: { sortOrder: 'asc' },
@@ -613,17 +583,23 @@ export class OnboardingService {
     for (const programme of programmes as Array<any>) {
       const programmeSettings = mergeVersionSettings(programme.currentVersion?.settings);
       if (programmeSettings.invitationOnly || programmeSettings.externalEnrolment) continue;
-      if (!programme.options || programme.options.length === 0) continue;
       const { currentVersion: _currentVersion, ...rest } = programme;
       publicProgrammes.push({
         ...rest,
         requiresPayment: programmeSettings.requiresPayment !== false,
       });
     }
+    const normalizedMembershipPlans = (membershipPlans as Array<any>).map((plan) => ({
+      ...plan,
+      tiers: (plan.tiers ?? []).map((tier: any) => ({
+        ...tier,
+        features: (tier.features ?? []).map((f: any) => f.feature),
+      })),
+    }));
     return {
       foundationalProgrammes: publicProgrammes,
       accessPlans,
-      membershipPlans,
+      membershipPlans: normalizedMembershipPlans,
     };
   }
 

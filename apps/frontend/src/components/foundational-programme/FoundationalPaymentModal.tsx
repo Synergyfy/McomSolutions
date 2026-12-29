@@ -73,9 +73,8 @@ function StripeForm({ paymentIntentId, onSuccess, onError }: StripeFormProps) {
 
 interface Props {
   programmeId: string
-  optionId: string
   programmeName: string
-  optionName: string
+  durationDays?: number
   amount: number
   currency: string
   onboarding?: boolean
@@ -85,9 +84,8 @@ interface Props {
 
 export default function FoundationalPaymentModal({
   programmeId,
-  optionId,
   programmeName,
-  optionName,
+  durationDays,
   amount,
   currency,
   onboarding = false,
@@ -117,7 +115,7 @@ export default function FoundationalPaymentModal({
     setLoading(true)
     setError('')
     try {
-      const res: any = await foundationalApi.stripeInitiate(programmeId, optionId)
+      const res: any = await foundationalApi.stripeInitiate(programmeId)
       const data = res?.data ?? res
       if (data?.alreadyPaid) {
         refresh()
@@ -147,7 +145,6 @@ export default function FoundationalPaymentModal({
         : undefined
       const res: any = await foundationalApi.paypalInitiate(
         programmeId,
-        optionId,
         returnUrl,
         cancelUrl,
       )
@@ -172,7 +169,7 @@ export default function FoundationalPaymentModal({
     setLoading(true)
     setError('')
     try {
-      await foundationalApi.walletPay(programmeId, optionId, idempotencyKey.current)
+      await foundationalApi.walletPay(programmeId, idempotencyKey.current)
       refresh()
     } catch (err) {
       setError(errorMessage(err))
@@ -191,7 +188,7 @@ export default function FoundationalPaymentModal({
             </p>
             <h3 className="text-xl font-bold text-gray-900 mt-0.5">{programmeName}</h3>
             <p className="text-sm text-gray-500">
-              {optionName} · £{Number(amount).toFixed(2)} {currency}
+              {durationDays ? `${durationDays} days · ` : ''}£{Number(amount).toFixed(2)} {currency}
             </p>
           </div>
           <button type="button" onClick={onClose} className="p-2 rounded-xl hover:bg-gray-100">

@@ -4933,6 +4933,10 @@ model FoundationalProgramme {
   description      String
   imageUrl         String?                        @map("image_url")
   objectives       Json?
+  price            Float                          @default(0)
+  currency         String                         @default("GBP")
+  durationDays     Int                            @default(30) @map("duration_days")
+  features         String[]                       @default([])
   status           FoundationalProgrammeStatus    @default(DRAFT)
   deliveryMode     FoundationalDeliveryMode       @default(HYBRID) @map("delivery_mode")
   availableFrom    DateTime?                      @map("available_from")
@@ -4941,7 +4945,6 @@ model FoundationalProgramme {
   currentVersionId String?                        @unique @map("current_version_id")
   currentVersion   FoundationalProgrammeVersion?  @relation("CurrentVersion", fields: [currentVersionId], references: [id], onDelete: SetNull)
   versions         FoundationalProgrammeVersion[] @relation("ProgrammeVersions")
-  options          FoundationalProgrammeOption[]
   enrolments       FoundationalEnrolment[]
   createdAt        DateTime                       @default(now()) @map("created_at")
   updatedAt        DateTime                       @updatedAt @map("updated_at")
@@ -4971,28 +4974,6 @@ model FoundationalProgrammeVersion {
   @@unique([programmeId, versionNumber])
   @@index([programmeId, status])
   @@map("foundational_programme_versions")
-}
-
-model FoundationalProgrammeOption {
-  id             String                       @id @default(cuid())
-  programmeId    String                       @map("programme_id")
-  programme      FoundationalProgramme        @relation(fields: [programmeId], references: [id], onDelete: Cascade)
-  name           String
-  durationDays   Int                          @map("duration_days")
-  price          Float
-  currency       String                       @default("GBP")
-  isActive       Boolean                      @default(true) @map("is_active")
-  availableFrom  DateTime?                    @map("available_from")
-  availableUntil DateTime?                    @map("available_until")
-  sortOrder      Int                          @default(0) @map("sort_order")
-  optionsConfig  Json?                        @map("options_config")
-  activities     FoundationalActivityOption[]
-  enrolments     FoundationalEnrolment[]
-  createdAt      DateTime                     @default(now()) @map("created_at")
-  updatedAt      DateTime                     @updatedAt @map("updated_at")
-
-  @@index([programmeId, isActive])
-  @@map("foundational_programme_options")
 }
 
 // ─── CONTENT BUILDER ────────────────────────────────────────────────────────
@@ -5048,7 +5029,6 @@ model FoundationalActivity {
   config              Json?
   availabilityRule    Json?                           @map("availability_rule")
   assessmentConfig    Json?                           @map("assessment_config")
-  options             FoundationalActivityOption[]
   questions           FoundationalActivityQuestion[]
   enrolmentActivities FoundationalEnrolmentActivity[]
   updatedAt           DateTime                        @updatedAt @map("updated_at")
@@ -5058,17 +5038,6 @@ model FoundationalActivity {
   @@index([versionId, sectionId, sortOrder])
   @@index([activityType])
   @@map("foundational_activities")
-}
-
-model FoundationalActivityOption {
-  id         String                      @id @default(cuid())
-  activityId String                      @map("activity_id")
-  activity   FoundationalActivity        @relation(fields: [activityId], references: [id], onDelete: Cascade)
-  optionId   String                      @map("option_id")
-  option     FoundationalProgrammeOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
-
-  @@unique([activityId, optionId])
-  @@map("foundational_activity_options")
 }
 
 model FoundationalActivityQuestion {
@@ -5160,11 +5129,8 @@ model FoundationalEnrolment {
   programme              FoundationalProgramme              @relation(fields: [programmeId], references: [id], onDelete: Restrict)
   programmeVersionId     String                             @map("programme_version_id")
   programmeVersion       FoundationalProgrammeVersion       @relation(fields: [programmeVersionId], references: [id], onDelete: Restrict)
-  optionId               String                             @map("option_id")
-  option                 FoundationalProgrammeOption        @relation(fields: [optionId], references: [id], onDelete: Restrict)
   programmeName          String                             @map("programme_name")
   programmeVersionNumber Int                                @map("programme_version_number")
-  optionName             String                             @map("option_name")
   durationDays           Int                                @map("duration_days")
   price                  Float
   currency               String                             @default("GBP")

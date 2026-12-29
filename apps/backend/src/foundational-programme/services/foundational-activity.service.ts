@@ -128,8 +128,6 @@ export class FoundationalActivityService {
         programmeName: enrolment.programmeName,
         programmeVersionNumber: enrolment.programmeVersionNumber,
         programmeSlug: enrolment.programme.slug,
-        optionId: enrolment.optionId,
-        optionName: enrolment.optionName,
         durationDays: enrolment.durationDays,
         price: enrolment.price,
         currency: enrolment.currency,
@@ -159,12 +157,15 @@ export class FoundationalActivityService {
         isEditable: enrolment.status === FoundationalEnrolmentStatus.ACTIVE,
         readOnly: enrolment.status !== FoundationalEnrolmentStatus.ACTIVE,
         allowParticipantPause: settings.allowParticipantPause,
+        allowSelfWithdraw: settings.allowSelfWithdraw,
         recommendationsReady: recommendationsCount > 0,
         recommendationsCount,
         canReEnrol:
-          (enrolment.status === FoundationalEnrolmentStatus.EXPIRED ||
+          ((enrolment.status === FoundationalEnrolmentStatus.EXPIRED ||
             enrolment.status === FoundationalEnrolmentStatus.WITHDRAWN) &&
-          settings.allowReEnrolment,
+            settings.allowReEnrolment) ||
+          (enrolment.status === FoundationalEnrolmentStatus.COMPLETED &&
+            settings.allowRepeatAfterCompletion),
       },
     };
   }
@@ -1210,7 +1211,6 @@ export class FoundationalActivityService {
           id: enrolment.id,
           status: enrolment.status,
           programmeName: enrolment.programmeName,
-          optionName: enrolment.optionName,
           progressPercent: enrolment.progressPercent,
           startsAt: enrolment.startsAt,
           endsAt: enrolment.endsAt,
@@ -1318,7 +1318,6 @@ export class FoundationalActivityService {
       pausedAt: true,
       endsAt: true,
       programmeVersionId: true,
-      optionId: true,
       durationDays: true,
       programmeVersion: { select: { settings: true } },
     };

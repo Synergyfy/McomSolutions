@@ -31,7 +31,9 @@ import GoogleBusinessImportPanel, {
   type GoogleBusinessImportResult,
 } from './GoogleBusinessImportPanel'
 import GoogleLogo from './GoogleLogo'
+import UkPostcodeAutocomplete, { type UkPostcodeSuggestion } from './UkPostcodeAutocomplete'
 import BusinessHoursEditor from '../BusinessHoursEditor'
+import ImageCropModal, { dataUrlToFile } from '../ImageCropModal'
 import {
   parseBusinessHours,
   serializeBusinessHours,
@@ -66,7 +68,7 @@ const FIELD_LABELS: Record<string, string> = {
 const INPUT_CLASS =
   'w-full h-12 px-4 rounded-xl border border-slate-200 bg-white text-base sm:h-11 sm:px-3.5 sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-colors'
 
-const MOBILE_STEP_LABELS = ['Method', 'Details', 'Category', 'Branding'] as const
+const MOBILE_STEP_LABELS = ['Method', 'Details', 'Category', 'Branding', 'Location'] as const
 
 function useIsMobile() {
   const [isMobile, setIsMobile] = useState(
@@ -153,6 +155,10 @@ export default function BusinessSetupGate({ fullPage = false, onComplete }: Prop
   } | null>(null)
   const [uploading, setUploading] = useState(false)
   const [uploadingBanner, setUploadingBanner] = useState(false)
+  const [cropOpen, setCropOpen] = useState(false)
+  const [cropSrc, setCropSrc] = useState('')
+  const [cropTarget, setCropTarget] = useState<'logo' | 'banner'>('logo')
+  const [pendingCropFile, setPendingCropFile] = useState<File | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [initialized, setInitialized] = useState(false)
@@ -235,6 +241,12 @@ export default function BusinessSetupGate({ fullPage = false, onComplete }: Prop
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hours, initialized, hoursTouched])
 
+  useEffect(() => {
+    return () => {
+      if (cropSrc) URL.revokeObjectURL(cropSrc)
+    }
+  }, [cropSrc])
+
   if (!state) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F6F7FB]">
@@ -290,6 +302,35 @@ export default function BusinessSetupGate({ fullPage = false, onComplete }: Prop
   const savePartial = async (payload: UpdateSetupPayload) => {
     const res = await updateSetup.mutateAsync({ finalize: false, ...payload })
     return res.data
+  }
+
+  const closeCrop = () => {
+    if (cropSrc) URL.revokeObjectURL(cropSrc)
+    setCropSrc('')
+    setPendingCropFile(null)
+    setCropOpen(false)
+  }
+
+  const handleImageSelect = (file: File, target: 'logo' | 'banner') => {
+    if (!file.type.startsWith('image/')) {
+      setError('Please select an image file (PNG, JPG, WebP, or SVG).')
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Image file size must be less than 5MB.')
+      return
+    }
+    setError(null)
+    // Animated GIFs and SVGs would lose animation/vector quality if rasterized by the cropper.
+    if (file.type === 'image/gif' || file.type === 'image/svg+xml') {
+      void uploadImage(file, target)
+      return
+    }
+    if (cropSrc) URL.revokeObjectURL(cropSrc)
+    setPendingCropFile(file)
+    setCropTarget(target)
+    setCropSrc(URL.createObjectURL(file))
+    setCropOpen(true)
   }
 
   const uploadImage = async (file: File, target: 'logo' | 'banner') => {
@@ -395,10 +436,6 @@ export default function BusinessSetupGate({ fullPage = false, onComplete }: Prop
         setError('Enter your business name.')
         return
       }
-      if (!POSTCODE_RE.test(postcode.trim().toUpperCase())) {
-        setError('Enter a valid UK postcode (e.g. SE15 3TR).')
-        return
-      }
       if (website.trim()) {
         try {
           const parsed = new URL(website.trim())
@@ -428,6 +465,10 @@ export default function BusinessSetupGate({ fullPage = false, onComplete }: Prop
       return
     }
     if (mobileStep === 4) {
+      goToMobileStep(5)
+      return
+    }
+    if (mobileStep === 5) {
       void handleFinish()
     }
   }
@@ -783,30 +824,6 @@ export default function BusinessSetupGate({ fullPage = false, onComplete }: Prop
 
                       <div>
                         <FieldLabel
-                          icon={MapPin}
-                          required
-                          imported={importedFromGoogle.has('postcode')}
-                        >
-                          UK postcode
-                        </FieldLabel>
-                        <input
-                          value={postcode}
-                          onChange={(e) => setPostcode(e.target.value.toUpperCase())}
-                          onBlur={() => {
-                            if (POSTCODE_RE.test(postcode.trim().toUpperCase())) {
-                              void savePartial({ postcode: postcode.trim().toUpperCase() }).catch(() => undefined)
-                            }
-                          }}
-                          placeholder="SE15 3TR"
-                          className={cn(INPUT_CLASS, 'uppercase')}
-                        />
-                        <p className="mt-1 text-[11px] text-slate-400">
-                          Used to place your business in its local area and Local Mall.
-                        </p>
-                      </div>
-
-                      <div>
-                        <FieldLabel
                           icon={Phone}
                           imported={importedFromGoogle.has('phone')}
                           missing={Boolean(googleImport?.missingFields.includes('phone'))}
@@ -843,27 +860,6 @@ export default function BusinessSetupGate({ fullPage = false, onComplete }: Prop
                             }
                           }}
                           placeholder="https://example.com"
-                          className={INPUT_CLASS}
-                        />
-                      </div>
-
-                      <div>
-                        <FieldLabel
-                          icon={MapPin}
-                          imported={importedFromGoogle.has('address')}
-                          missing={Boolean(googleImport?.missingFields.includes('address'))}
-                        >
-                          Business address
-                        </FieldLabel>
-                        <input
-                          value={address}
-                          onChange={(e) => setAddress(e.target.value)}
-                          onBlur={() => {
-                            if (address.trim()) {
-                              void savePartial({ address: address.trim() }).catch(() => undefined)
-                            }
-                          }}
-                          placeholder="123 Rye Lane, London"
                           className={INPUT_CLASS}
                         />
                       </div>
@@ -1033,7 +1029,8 @@ export default function BusinessSetupGate({ fullPage = false, onComplete }: Prop
                           className="hidden"
                           onChange={(e) => {
                             const file = e.target.files?.[0]
-                            if (file) void uploadImage(file, 'logo')
+                            e.target.value = ''
+                            if (file) handleImageSelect(file, 'logo')
                           }}
                         />
                         <div className="flex items-center gap-3">
@@ -1074,7 +1071,8 @@ export default function BusinessSetupGate({ fullPage = false, onComplete }: Prop
                           className="hidden"
                           onChange={(e) => {
                             const file = e.target.files?.[0]
-                            if (file) void uploadImage(file, 'banner')
+                            e.target.value = ''
+                            if (file) handleImageSelect(file, 'banner')
                           }}
                         />
                         <div className="flex items-center gap-3">
@@ -1103,6 +1101,79 @@ export default function BusinessSetupGate({ fullPage = false, onComplete }: Prop
                                 : 'Upload banner'}
                           </button>
                         </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* Step 5 — Location (Last Step, UK Postcode Autocomplete) */}
+                  <section className={cn(isMobile && mobileStep !== 5 && 'hidden')}>
+                    <div className="mb-3 flex items-center gap-2">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-orange-100 text-[11px] font-black text-orange-700">
+                        5
+                      </span>
+                      <div>
+                        <h2 className="text-sm font-bold text-slate-950">Business location</h2>
+                        <p className="text-[11px] text-slate-500">
+                          Start typing your UK postcode to get live suggestions and auto-fill your
+                          area. Only UK postcodes are accepted.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4">
+                      <div>
+                        <FieldLabel
+                          icon={MapPin}
+                          required
+                          imported={importedFromGoogle.has('postcode')}
+                        >
+                          UK postcode
+                        </FieldLabel>
+                        <UkPostcodeAutocomplete
+                          value={postcode}
+                          onChange={(next) => setPostcode(next)}
+                          onSelectSuggestion={(suggestion: UkPostcodeSuggestion) => {
+                            setPostcode(suggestion.postcode)
+                            const nextAddress = suggestion.suggestedAddress
+                            setAddress(nextAddress)
+                            void savePartial({
+                              postcode: suggestion.postcode,
+                              address: nextAddress,
+                            }).catch(() => undefined)
+                          }}
+                          onBlurValid={(validCode) => {
+                            void savePartial({ postcode: validCode }).catch(() => undefined)
+                          }}
+                        />
+                        <p className="mt-1.5 text-[11px] text-slate-400">
+                          UK postcodes only (e.g. SW1A 1AA). Used to place your business in its
+                          local area and Local Mall.
+                        </p>
+                      </div>
+
+                      <div>
+                        <FieldLabel
+                          icon={MapPin}
+                          imported={importedFromGoogle.has('address')}
+                          missing={Boolean(googleImport?.missingFields.includes('address'))}
+                        >
+                          Business address
+                        </FieldLabel>
+                        <input
+                          value={address}
+                          onChange={(e) => setAddress(e.target.value)}
+                          onBlur={() => {
+                            if (address.trim()) {
+                              void savePartial({ address: address.trim() }).catch(() => undefined)
+                            }
+                          }}
+                          placeholder="e.g. 66 Pall Mall, London, SW1A 1AB"
+                          className={INPUT_CLASS}
+                        />
+                        <p className="mt-1 text-[11px] text-slate-400">
+                          Auto-filled when you pick a postcode above — add your street or building
+                          number if needed.
+                        </p>
                       </div>
                     </div>
                   </section>
@@ -1213,7 +1284,7 @@ export default function BusinessSetupGate({ fullPage = false, onComplete }: Prop
               </button>
             )}
             {showForm ? (
-              isMobile && mobileStep < 4 ? (
+              isMobile && mobileStep < 5 ? (
                 <button
                   type="button"
                   onClick={handleMobileContinue}
@@ -1242,6 +1313,26 @@ export default function BusinessSetupGate({ fullPage = false, onComplete }: Prop
           </div>
         </div>
       </motion.div>
+
+      <ImageCropModal
+        open={cropOpen}
+        imageSrc={cropSrc}
+        aspect={cropTarget === 'logo' ? 1 : 16 / 6}
+        title={cropTarget === 'logo' ? 'Crop business logo' : 'Crop cover banner'}
+        onCancel={closeCrop}
+        onSkip={() => {
+          const file = pendingCropFile
+          const target = cropTarget
+          closeCrop()
+          if (file) void uploadImage(file, target)
+        }}
+        onApply={(dataUrl) => {
+          const file = dataUrlToFile(dataUrl)
+          const target = cropTarget
+          closeCrop()
+          void uploadImage(file, target)
+        }}
+      />
     </div>
   )
 }

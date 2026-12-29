@@ -75,6 +75,34 @@ export class CreateFoundationalProgrammeDto {
   @MaxLength(300, { each: true })
   objectives?: string[];
 
+  @ApiPropertyOptional({ example: 90, default: 0 })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(1000000)
+  price?: number;
+
+  @ApiPropertyOptional({ example: 'GBP', default: 'GBP' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(3)
+  currency?: string;
+
+  @ApiPropertyOptional({ example: 30, default: 30 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(3650)
+  durationDays?: number;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @MaxLength(300, { each: true })
+  features?: string[];
+
   @ApiPropertyOptional({ enum: FoundationalDeliveryMode })
   @IsOptional()
   @IsEnum(FoundationalDeliveryMode)
@@ -105,60 +133,6 @@ export class UpdateFoundationalProgrammeDto extends PartialType(
   @IsEnum(FoundationalProgrammeStatus)
   status?: FoundationalProgrammeStatus;
 }
-
-export class CreateProgrammeOptionDto {
-  @ApiProperty({ example: '60 days' })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(120)
-  name: string;
-
-  @ApiProperty({ example: 60 })
-  @IsInt()
-  @Min(1)
-  @Max(3650)
-  durationDays: number;
-
-  @ApiProperty({ example: 180 })
-  @IsNumber({ maxDecimalPlaces: 2 })
-  @Min(0)
-  @Max(1000000)
-  price: number;
-
-  @ApiPropertyOptional({ example: 'GBP', default: 'GBP' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(3)
-  currency?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsBoolean()
-  isActive?: boolean;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsISO8601()
-  availableFrom?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsISO8601()
-  availableUntil?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsInt()
-  @Min(0)
-  sortOrder?: number;
-
-  @ApiPropertyOptional({ description: 'Option-level rules JSON' })
-  @IsOptional()
-  @IsObject()
-  optionsConfig?: Record<string, unknown>;
-}
-
-export class UpdateProgrammeOptionDto extends PartialType(CreateProgrammeOptionDto) {}
 
 export class UpdateFoundationalVersionDto {
   @ApiPropertyOptional({ description: 'Version settings JSON' })
@@ -468,13 +442,6 @@ export class CreateActivityDto {
   @IsOptional()
   @IsObject()
   assessmentConfig?: Record<string, unknown>;
-
-  @ApiPropertyOptional({ type: [String] })
-  @IsOptional()
-  @IsArray()
-  @ArrayMaxSize(100)
-  @IsString({ each: true })
-  optionIds?: string[];
 }
 
 export class UpdateActivityDto extends PartialType(CreateActivityDto) {}

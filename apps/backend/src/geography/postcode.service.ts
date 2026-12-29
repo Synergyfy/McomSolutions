@@ -7,6 +7,17 @@ import {
 import axios from 'axios';
 import * as https from 'https';
 
+export interface PostcodeSuggestion {
+  postcode: string;
+  city: string;
+  borough: string;
+  ward: string;
+  region: string;
+  country: string;
+  label: string;
+  suggestedAddress: string;
+}
+
 export interface ResolvedPostcode {
   postcode: string;
   outwardCode: string;
@@ -108,6 +119,7 @@ export class PostcodeService {
   private readonly logger = new Logger(PostcodeService.name);
 
   private readonly postcodeCache = new Map<string, CachedValue<ResolvedPostcode>>();
+  private readonly autocompleteCache = new Map<string, CachedValue<PostcodeSuggestion[]>>();
   private readonly placeCache = new Map<string, CachedValue<PostcodesIoPlace[]>>();
   private readonly highStreetCache = new Map<
     string,
@@ -126,6 +138,123 @@ export class PostcodeService {
 
   isValid(postcode: string): boolean {
     return UK_POSTCODE_REGEX.test((postcode || '').trim());
+  }
+
+  /**
+   * Returns live UK-only postcode suggestions for partial input (e.g. "SW1A 1A").
+   * Uses postcodes.io (UK ONS dataset) and filters strictly to UK countries.
+   */
+  async autocomplete(query: string): Promise<PostcodeSuggestion[]> {
+    const clean = this.normalize(query);
+    if (clean.length < 2 || clean.length > 10) return [];
+    // Reject inputs containing non-alphanumeric characters (other than space)
+    if (!/^[A-Z0-9 ]+$/.test(clean)) return [];
+
+    const cached = this.autocompleteCache.get(clean);
+    if (cached && cached.expiresAt > Date.now()) return cached.value;
+
+    const results: PostcodeSuggestion[] = [];
+    const seen = new Set<string>();
+
+    const pushRich = (row: any) => {
+      if (!row?.postcode) return;
+      const country = String(row.country || '').trim();
+      if (country && !UK_COUNTRIES.has(country)) return;
+      const pc = this.normalize(row.postcode);
+      if (!pc || seen.has(pc)) return;
+      seen.add(pc);
+      const borough = String(row.admin_district || '').trim();
+      const ward = String(row.admin_ward || '').trim();
+      const region = String(row.region || '').trim();
+      const city =
+        region === 'London'
+          ? 'London'
+          : borough || String(row.post_town || '').trim() || region;
+      const areaParts = [ward, borough, city]
+        .filter(Boolean)
+        .filter((part, idx, arr) => arr.indexOf(part) === idx);
+      const areaText = areaParts.join(', ');
+      results.push({
+        postcode: pc,
+        city,
+        borough,
+        ward,
+        region,
+        country: country || 'United Kingdom',
+        label: areaText ? `${pc} — ${areaText}` : pc,
+        suggestedAddress: areaText ? `${areaText}, ${pc}` : pc,
+      });
+    };
+
+    try {
+      // 1) Rich query returns full UK postcode + district/ward/region in one hop
+      const res = await axios.get('https://api.postcodes.io/postcodes', {
+        params: { q: clean, limit: 8 },
+        timeout: 4000,
+        httpsAgent: ipv4Agent,
+      });
+      const rows = Array.isArray(res.data?.result) ? res.data.result : [];
+      for (const row of rows) pushRich(row);
+    } catch (err) {
+      this.logger.debug(
+        `postcodes.io search failed for "${clean}": ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+
+    // 2) Fallback to prefix autocomplete when rich query returns nothing
+    if (results.length === 0) {
+      try {
+        const res = await axios.get(
+          `https://api.postcodes.io/postcodes/${encodeURIComponent(clean.replace(/\s+/g, ''))}/autocomplete`,
+          {
+            params: { limit: 8 },
+            timeout: 4000,
+            httpsAgent: ipv4Agent,
+          },
+        );
+        const codes: string[] = Array.isArray(res.data?.result) ? res.data.result : [];
+        if (codes.length > 0) {
+          try {
+            const bulk = await axios.post(
+              'https://api.postcodes.io/postcodes',
+              { postcodes: codes.slice(0, 8) },
+              { timeout: 4000, httpsAgent: ipv4Agent },
+            );
+            const bulkRows = Array.isArray(bulk.data?.result) ? bulk.data.result : [];
+            for (const entry of bulkRows) {
+              if (entry?.result) pushRich(entry.result);
+            }
+          } catch {
+            for (const code of codes.slice(0, 8)) {
+              const pc = this.normalize(code);
+              if (!seen.has(pc)) {
+                seen.add(pc);
+                results.push({
+                  postcode: pc,
+                  city: '',
+                  borough: '',
+                  ward: '',
+                  region: '',
+                  country: 'United Kingdom',
+                  label: pc,
+                  suggestedAddress: pc,
+                });
+              }
+            }
+          }
+        }
+      } catch (err) {
+        this.logger.debug(
+          `postcodes.io autocomplete failed for "${clean}": ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
+    this.autocompleteCache.set(clean, {
+      value: results,
+      expiresAt: Date.now() + this.POSTCODE_TTL_MS,
+    });
+    return results;
   }
 
   async resolve(postcode: string): Promise<ResolvedPostcode> {

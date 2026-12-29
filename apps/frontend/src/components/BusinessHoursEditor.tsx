@@ -78,6 +78,12 @@ export default function BusinessHoursEditor({
         })}
       </div>
 
+      {value.mode === 'standard' && (
+        <p className="text-[11px] text-slate-500">
+          Standard Hours means <strong className="text-slate-700">9:00 AM – 5:00 PM, Monday to Friday</strong> (closed weekends).
+        </p>
+      )}
+
       {unparsedRaw && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
           Your saved hours (&ldquo;{unparsedRaw}&rdquo;) could not be converted into a
