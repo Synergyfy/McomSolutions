@@ -47,8 +47,6 @@ export interface FoundationalOverview {
   programmeName: string
   programmeVersionNumber: number
   programmeSlug: string | null
-  optionId: string
-  optionName: string
   durationDays: number
   price: number
   currency: string
@@ -80,6 +78,7 @@ export interface FoundationalOverview {
   isEditable: boolean
   readOnly: boolean
   allowParticipantPause: boolean
+  allowSelfWithdraw?: boolean
   recommendationsReady: boolean
   recommendationsCount: number
   canReEnrol: boolean

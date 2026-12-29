@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import {
+  ArrowLeft,
   ArrowRight,
   CheckCircle2,
-  Globe,
   Loader2,
   MapPin,
   Phone,
@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import { apiClient } from '../../services/api'
 import { cn } from '../../lib/utils'
+import GoogleLogo from './GoogleLogo'
 
 export interface NormalizedGoogleListing {
   businessName: string
@@ -53,6 +54,7 @@ interface Props {
   defaultQuery?: string
   onImported: (result: GoogleBusinessImportResult) => void | Promise<void>
   onSwitchManual?: () => void
+  onBack?: () => void
 }
 
 function normalizePlaces(raw: any): GooglePlace[] {
@@ -89,6 +91,7 @@ export default function GoogleBusinessImportPanel({
   defaultQuery = '',
   onImported,
   onSwitchManual,
+  onBack,
 }: Props) {
   const [query, setQuery] = useState(defaultQuery)
   const [places, setPlaces] = useState<GooglePlace[]>([])
@@ -101,7 +104,7 @@ export default function GoogleBusinessImportPanel({
   const search = async () => {
     const trimmed = query.trim()
     if (!trimmed) {
-      setError('Enter your business name and postcode to search Google.')
+      setError('Enter your business name or postcode to search Google.')
       return
     }
     setSearching(true)
@@ -159,10 +162,19 @@ export default function GoogleBusinessImportPanel({
 
   return (
     <section className="rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50/70 via-white to-white p-4 sm:p-5">
+      {onBack && (
+        <button
+          type="button"
+          onClick={onBack}
+          className="mb-3 inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 active:scale-[0.98] sm:min-h-10"
+        >
+          <ArrowLeft className="h-4 w-4" /> Back
+        </button>
+      )}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
-            <Globe className="h-5 w-5" />
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white shadow-sm">
+            <GoogleLogo className="h-5 w-5" />
           </span>
           <div>
             <h3 className="text-sm font-bold text-slate-950">Find your business on Google</h3>
@@ -176,7 +188,7 @@ export default function GoogleBusinessImportPanel({
           <button
             type="button"
             onClick={onSwitchManual}
-            className="shrink-0 text-xs font-bold text-slate-500 hover:text-orange-600 sm:pt-1"
+            className="inline-flex min-h-11 shrink-0 items-center self-start text-xs font-bold text-slate-500 hover:text-orange-600 sm:min-h-10 sm:pt-1"
           >
             Enter manually instead
           </button>
@@ -222,7 +234,7 @@ export default function GoogleBusinessImportPanel({
                     void search()
                   }
                 }}
-                placeholder="Business name and postcode, e.g. Walkthrough Bakery SE15 3TR"
+                placeholder="Business name or postcode"
                 className="h-12 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 sm:h-11 sm:text-sm"
               />
             </div>

@@ -146,16 +146,19 @@ export function useResumeProgramme() {
   })
 }
 
+export function useWithdrawProgramme() {
+  const invalidate = useInvalidateProgramme()
+  return useMutation({
+    mutationFn: (reason?: string) => foundationalApi.withdrawProgramme(reason),
+    onSuccess: () => invalidate(),
+  })
+}
+
 export function useEnrolFree() {
   const invalidate = useInvalidateProgramme()
   return useMutation({
-    mutationFn: ({
-      programmeId,
-      optionId,
-    }: {
-      programmeId: string
-      optionId: string
-    }) => foundationalApi.enrolFree(programmeId, optionId),
+    mutationFn: ({ programmeId }: { programmeId: string }) =>
+      foundationalApi.enrolFree(programmeId),
     onSuccess: () => invalidate(),
   })
 }

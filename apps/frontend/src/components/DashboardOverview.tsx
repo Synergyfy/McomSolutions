@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import {
   CheckCircle2, ArrowRight, X,
   Users, FileSearch,
-  User, HeadphonesIcon, Calendar, ChevronRight, AlertCircle,
+  User, HeadphonesIcon, Calendar, ChevronDown, ChevronRight, AlertCircle,
   BarChart3, Heart, Lock, Sparkles, Play, Pause, RotateCcw, ExternalLink, Briefcase,
   Send, Loader2, Shield, Globe, Gift, Dices
 } from 'lucide-react';
@@ -637,6 +637,7 @@ function DelegateTaskModal({
  * or as `{ id, name }` objects — never render the raw object.
  */
 const PHASE_ICONS = [Shield, Globe, Gift, Dices, Users, FileSearch];
+const PRIORITY_ACTIVE_TASKS_LIMIT = 3;
 
 function displayLabel(value: unknown): string {
   if (value == null) return '';
@@ -787,6 +788,7 @@ export default function DashboardOverview({
   const [modalOpen, setModalOpen] = useState(false);
   const [delegateOpen, setDelegateOpen] = useState(false);
   const [delegateTask, setDelegateTask] = useState<any | null>(null);
+  const [showAllActiveTasks, setShowAllActiveTasks] = useState(false);
 
   useEffect(() => {
     localStorage.setItem('businessTaskStatuses', JSON.stringify(taskStatuses));
@@ -843,6 +845,9 @@ export default function DashboardOverview({
   const totalTasksCount = allMissions.length;
   const completedTasksCount = taskGroups.completed.length;
   const computedProgress = totalTasksCount > 0 ? Math.round((completedTasksCount / totalTasksCount) * 100) : 0;
+  const priorityActiveTasks = taskGroups.active.slice(0, PRIORITY_ACTIVE_TASKS_LIMIT);
+  const remainingActiveTasks = taskGroups.active.slice(PRIORITY_ACTIVE_TASKS_LIMIT);
+  const hasMoreActiveTasks = remainingActiveTasks.length > 0;
 
   const status = (id: string): TaskStatus => {
     const found = allMissions.find((m: any) => m.id === id || m.taskId === id);
@@ -1237,7 +1242,7 @@ export default function DashboardOverview({
                 </div>
               ) : (
                 <div className="space-y-2.5 sm:space-y-3">
-                  {taskGroups.active.map((mission: any, i: number) => (
+                  {priorityActiveTasks.map((mission: any, i: number) => (
                     <ProgrammeTaskRow
                       key={mission.id}
                       mission={mission}
@@ -1253,6 +1258,63 @@ export default function DashboardOverview({
                       onDelegate={openDelegateForTask}
                     />
                   ))}
+
+                  <AnimatePresence initial={false}>
+                    {showAllActiveTasks && hasMoreActiveTasks && (
+                      <motion.div
+                        initial={{ height: 0, opacity: 0 }}
+                        animate={{ height: 'auto', opacity: 1 }}
+                        exit={{ height: 0, opacity: 0 }}
+                        transition={{ duration: 0.2 }}
+                        className="overflow-hidden"
+                      >
+                        <div className="space-y-2.5 sm:space-y-3">
+                          {remainingActiveTasks.map((mission: any, i: number) => (
+                            <ProgrammeTaskRow
+                              key={mission.id}
+                              mission={mission}
+                              status={mission.status}
+                              index={i + PRIORITY_ACTIVE_TASKS_LIMIT}
+                              hasApiTasks={hasApiTasks}
+                              paused={programmePaused}
+                              frozenAt={programmePaused ? programmePausedAt : undefined}
+                              onStart={handleStart}
+                              onOpenLink={openTaskLink}
+                              onContinue={handleGoToAction}
+                              onComplete={(m) => markComplete(m)}
+                              onDelegate={openDelegateForTask}
+                            />
+                          ))}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  {hasMoreActiveTasks && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllActiveTasks((prev) => !prev)}
+                      aria-expanded={showAllActiveTasks}
+                      className="w-full flex items-center justify-center gap-2 rounded-xl sm:rounded-2xl border border-orange-200 bg-orange-50/60 hover:bg-orange-50 px-3 sm:px-4 py-2.5 text-xs sm:text-sm font-bold text-orange-700 transition-colors"
+                    >
+                      <span>
+                        {showAllActiveTasks
+                          ? `Show top ${PRIORITY_ACTIVE_TASKS_LIMIT} priority tasks`
+                          : `See all ${taskGroups.active.length} tasks`}
+                      </span>
+                      {!showAllActiveTasks && (
+                        <span className="rounded-full bg-orange-100 px-2 py-0.5 text-[11px] font-bold text-orange-700">
+                          +{remainingActiveTasks.length} more
+                        </span>
+                      )}
+                      <ChevronDown
+                        className={cn(
+                          'w-4 h-4 shrink-0 text-orange-500 transition-transform',
+                          showAllActiveTasks && 'rotate-180',
+                        )}
+                      />
+                    </button>
+                  )}
                 </div>
               )}
 

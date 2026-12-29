@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import DashboardOverview from './DashboardOverview';
 
 const { profileMock, myTasksMock, myProgrammeMock } = vi.hoisted(() => ({
@@ -140,5 +140,90 @@ describe('DashboardOverview membership badge', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('shows only the top 3 priority active tasks initially and expands to show all on click', async () => {
+    const now = Date.now();
+    const dayMs = 24 * 60 * 60 * 1000;
+    const makeTask = (id: string, title: string, daysFromNow: number) => ({
+      id,
+      taskId: id,
+      title,
+      status: 'PENDING',
+      deadlineAt: new Date(now + daysFromNow * dayMs).toISOString(),
+      daysRemaining: daysFromNow,
+    });
+
+    profileMock.mockReturnValue({ data: { businessName: 'Acme Ltd' } });
+    myTasksMock.mockReturnValue({
+      data: {
+        data: [
+          makeTask('t5', 'Task Five (Lowest Priority)', 20),
+          makeTask('t2', 'Task Two', 5),
+          makeTask('t4', 'Task Four', 12),
+          makeTask('t1', 'Task One (Most Urgent)', 2),
+          makeTask('t3', 'Task Three', 7),
+        ],
+        meta: { totalProgrammeDays: 30, configuredTaskCount: 5 },
+      },
+      isLoading: false,
+    });
+
+    render(<DashboardOverview />);
+
+    const tasksCard = screen.getByText('Your Programme Tasks').closest('.lg\\:col-span-2') as HTMLElement;
+    const card = within(tasksCard);
+
+    // Top 3 priority tasks (soonest deadlines) are visible immediately
+    expect(card.getByText('Task One (Most Urgent)')).toBeInTheDocument();
+    expect(card.getByText('Task Two')).toBeInTheDocument();
+    expect(card.getByText('Task Three')).toBeInTheDocument();
+
+    // Remaining tasks are hidden until expanded
+    expect(card.queryByText('Task Four')).not.toBeInTheDocument();
+    expect(card.queryByText('Task Five (Lowest Priority)')).not.toBeInTheDocument();
+
+    const expandButton = card.getByRole('button', { name: /See all 5 tasks/i });
+    expect(expandButton).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(expandButton);
+
+    expect(card.getByText('Task Four')).toBeInTheDocument();
+    expect(card.getByText('Task Five (Lowest Priority)')).toBeInTheDocument();
+
+    const collapseButton = card.getByRole('button', { name: /Show top 3 priority tasks/i });
+    expect(collapseButton).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(collapseButton);
+
+    await waitFor(() => {
+      expect(card.queryByText('Task Four')).not.toBeInTheDocument();
+      expect(card.queryByText('Task Five (Lowest Priority)')).not.toBeInTheDocument();
+    });
+  });
+
+  it('does not render the expand toggle when there are 3 or fewer active tasks', () => {
+    const now = Date.now();
+    const dayMs = 24 * 60 * 60 * 1000;
+    profileMock.mockReturnValue({ data: { businessName: 'Acme Ltd' } });
+    myTasksMock.mockReturnValue({
+      data: {
+        data: [
+          { id: 't1', taskId: 't1', title: 'Only Task One', status: 'PENDING', deadlineAt: new Date(now + 2 * dayMs).toISOString() },
+          { id: 't2', taskId: 't2', title: 'Only Task Two', status: 'PENDING', deadlineAt: new Date(now + 4 * dayMs).toISOString() },
+        ],
+        meta: { totalProgrammeDays: 10, configuredTaskCount: 2 },
+      },
+      isLoading: false,
+    });
+
+    render(<DashboardOverview />);
+
+    const tasksCard = screen.getByText('Your Programme Tasks').closest('.lg\\:col-span-2') as HTMLElement;
+    const card = within(tasksCard);
+
+    expect(card.getByText('Only Task One')).toBeInTheDocument();
+    expect(card.getByText('Only Task Two')).toBeInTheDocument();
+    expect(card.queryByRole('button', { name: /See all/i })).not.toBeInTheDocument();
   });
 });

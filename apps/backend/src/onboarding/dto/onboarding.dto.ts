@@ -52,12 +52,6 @@ export class RouteSelectionDto {
   @IsString()
   @MaxLength(64)
   programmeId?: string;
-
-  @ApiPropertyOptional({ example: 'option-id' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(64)
-  optionId?: string;
 }
 
 /** Intent accepted at registration time (same fields, route optional). */

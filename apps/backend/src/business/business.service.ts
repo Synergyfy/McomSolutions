@@ -866,7 +866,6 @@ export class BusinessService {
               intent: {
                 route: payload.route,
                 programmeId: payload.programmeId,
-                optionId: payload.optionId,
                 accessPlanId: payload.accessPlanId,
                 membershipPlanId: payload.membershipPlanId,
                 membershipTier: payload.membershipTier,

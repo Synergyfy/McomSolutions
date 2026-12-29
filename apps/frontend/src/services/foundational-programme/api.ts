@@ -30,15 +30,12 @@ export const foundationalApi = {
         description: string
         imageUrl: string | null
         objectives: string[] | null
+        price: number
+        currency: string
+        durationDays: number
+        features: string[]
         deliveryMode: string
         requiresPayment?: boolean
-        options: Array<{
-          id: string
-          name: string
-          durationDays: number
-          price: number
-          currency: string
-        }>
       }>
     >
   },
@@ -106,12 +103,15 @@ export const foundationalApi = {
     const res = await apiClient.post('/foundational-programme/me/resume', { reason })
     return res.data
   },
+  withdrawProgramme: async (reason?: string) => {
+    const res = await apiClient.post('/foundational-programme/me/withdraw', { reason })
+    return res.data
+  },
 
   // Payments
-  stripeInitiate: async (programmeId: string, optionId: string) => {
+  stripeInitiate: async (programmeId: string) => {
     const res = await apiClient.post('/payment/foundational/stripe/initiate', {
       programmeId,
-      optionId,
     })
     return res.data
   },
@@ -119,10 +119,9 @@ export const foundationalApi = {
     const res = await apiClient.post('/payment/foundational/stripe/confirm', { paymentIntentId })
     return res.data
   },
-  paypalInitiate: async (programmeId: string, optionId: string, returnUrl?: string, cancelUrl?: string) => {
+  paypalInitiate: async (programmeId: string, returnUrl?: string, cancelUrl?: string) => {
     const res = await apiClient.post('/payment/foundational/paypal/initiate', {
       programmeId,
-      optionId,
       returnUrl,
       cancelUrl,
     })
@@ -132,18 +131,17 @@ export const foundationalApi = {
     const res = await apiClient.post('/payment/foundational/paypal/capture', { orderId })
     return res.data
   },
-  walletPay: async (programmeId: string, optionId: string, idempotencyKey: string) => {
+  walletPay: async (programmeId: string, idempotencyKey: string) => {
     const res = await apiClient.post(
       '/payment/foundational/wallet',
-      { programmeId, optionId },
+      { programmeId },
       { headers: { 'x-idempotency-key': idempotencyKey } },
     )
     return res.data
   },
-  enrolFree: async (programmeId: string, optionId: string) => {
+  enrolFree: async (programmeId: string) => {
     const res = await apiClient.post('/payment/foundational/enrol', {
       programmeId,
-      optionId,
     })
     return res.data
   },

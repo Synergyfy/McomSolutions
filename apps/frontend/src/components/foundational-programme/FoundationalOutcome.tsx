@@ -46,7 +46,7 @@ export default function FoundationalOutcome() {
         </h1>
         <p className="mt-1.5 text-sm text-orange-50/90 max-w-2xl">
           {completed
-            ? `You completed the ${results.enrolment.programmeName} (${results.enrolment.optionName})${
+            ? `You completed the ${results.enrolment.programmeName}${
                 results.enrolment.earlyCompletion ? ' ahead of schedule' : ''
               }. Your history and recommendations stay available here.`
             : `${results.enrolment.programmeName} · ${results.enrolment.progressPercent}% complete. Complete the remaining activities to unlock your final outcome.`}

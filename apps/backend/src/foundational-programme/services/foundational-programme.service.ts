@@ -24,7 +24,6 @@ import {
   CreateActivityDto,
   CreateFoundationalProgrammeDto,
   CreateFoundationalSectionDto,
-  CreateProgrammeOptionDto,
   CreateProgressionRuleDto,
   CreateQuestionDto,
   DuplicateSectionDto,
@@ -33,7 +32,6 @@ import {
   UpdateFoundationalProgrammeDto,
   UpdateFoundationalSectionDto,
   UpdateFoundationalVersionDto,
-  UpdateProgrammeOptionDto,
   UpdateProgressionRuleDto,
   UpdateQuestionDto,
 } from '../dto/foundational-programme.dto';
@@ -132,7 +130,6 @@ export class FoundationalProgrammeService {
         currentVersion: {
           select: { id: true, versionNumber: true, status: true, publishedAt: true },
         },
-        options: { orderBy: { sortOrder: 'asc' } },
         _count: { select: { versions: true, enrolments: true } },
       },
     });
@@ -161,6 +158,10 @@ export class FoundationalProgrammeService {
         description: dto.description,
         imageUrl: dto.imageUrl?.trim() || null,
         objectives: dto.objectives ? (dto.objectives as Prisma.InputJsonValue) : undefined,
+        price: dto.price ?? 0,
+        currency: (dto.currency ?? 'GBP').toUpperCase(),
+        durationDays: dto.durationDays ?? 30,
+        features: (dto.features ?? []).map((item) => item.trim()).filter(Boolean),
         deliveryMode: dto.deliveryMode ?? 'HYBRID',
         availableFrom: dto.availableFrom ? new Date(dto.availableFrom) : null,
         availableUntil: dto.availableUntil ? new Date(dto.availableUntil) : null,
@@ -176,7 +177,6 @@ export class FoundationalProgrammeService {
       },
       include: {
         versions: true,
-        options: true,
       },
     });
     return { success: true, data: programme };
@@ -190,7 +190,6 @@ export class FoundationalProgrammeService {
           select: { id: true, versionNumber: true, status: true, publishedAt: true },
         },
         versions: { orderBy: { versionNumber: 'desc' } },
-        options: { orderBy: { sortOrder: 'asc' } },
         _count: { select: { enrolments: true } },
       },
     });
@@ -223,6 +222,12 @@ export class FoundationalProgrammeService {
     if (dto.imageUrl !== undefined) data.imageUrl = dto.imageUrl?.trim() || null;
     if (dto.objectives !== undefined) {
       data.objectives = dto.objectives as unknown as Prisma.InputJsonValue;
+    }
+    if (dto.price !== undefined) data.price = dto.price;
+    if (dto.currency !== undefined) data.currency = dto.currency.toUpperCase();
+    if (dto.durationDays !== undefined) data.durationDays = dto.durationDays;
+    if (dto.features !== undefined) {
+      data.features = dto.features.map((item) => item.trim()).filter(Boolean);
     }
     if (dto.deliveryMode !== undefined) data.deliveryMode = dto.deliveryMode;
     if (dto.availableFrom !== undefined) {
@@ -309,7 +314,6 @@ export class FoundationalProgrammeService {
         activities: {
           orderBy: { sortOrder: 'asc' as const },
           include: {
-            options: { select: { optionId: true } },
             questions: {
               orderBy: { sortOrder: 'asc' as const },
               include: {
@@ -324,7 +328,6 @@ export class FoundationalProgrammeService {
     activities: {
       orderBy: { sortOrder: 'asc' as const },
       include: {
-        options: { select: { optionId: true } },
         questions: {
           orderBy: { sortOrder: 'asc' as const },
           include: {
@@ -371,7 +374,6 @@ export class FoundationalProgrammeService {
                 activities: {
                   orderBy: { sortOrder: 'asc' },
                   include: {
-                    options: true,
                     questions: {
                       orderBy: { sortOrder: 'asc' },
                       include: {
@@ -467,15 +469,6 @@ export class FoundationalProgrammeService {
               config: jsonOrUndefined(activity.config),
               availabilityRule: jsonOrUndefined(activity.availabilityRule),
               assessmentConfig: jsonOrUndefined(activity.assessmentConfig),
-              ...(activity.options.length > 0
-                ? {
-                    options: {
-                      create: activity.options.map((option) => ({
-                        optionId: option.optionId,
-                      })),
-                    },
-                  }
-                : {}),
             },
           });
           activityIdByKey.set(activity.activityKey, newActivity.id);
@@ -679,9 +672,7 @@ export class FoundationalProgrammeService {
     const version = await this.prisma.foundationalProgrammeVersion.findUnique({
       where: { id: versionId },
       include: {
-        programme: {
-          include: { options: true },
-        },
+        programme: true,
         sections: {
           orderBy: { sortOrder: 'asc' },
           include: { activities: { orderBy: { sortOrder: 'asc' } } },
@@ -689,7 +680,6 @@ export class FoundationalProgrammeService {
         activities: {
           orderBy: { sortOrder: 'asc' },
           include: {
-            options: { include: { option: { select: { programmeId: true } } } },
             questions: {
               orderBy: { sortOrder: 'asc' },
               include: { options: true, conditions: true },
@@ -707,23 +697,11 @@ export class FoundationalProgrammeService {
     if (programme.status === 'ARCHIVED') {
       errors.push('Programme is archived and cannot be published');
     }
-    const activeOptions = programme.options.filter((option) => option.isActive);
-    if (activeOptions.length === 0) {
-      errors.push('Programme must have at least one active participation option');
+    if (programme.durationDays <= 0) {
+      errors.push('Programme must have a duration greater than zero');
     }
-    for (const option of activeOptions) {
-      if (option.durationDays <= 0) {
-        errors.push(`Option "${option.name}" must have a duration greater than zero`);
-      }
-      if (option.price < 0 || !Number.isFinite(option.price)) {
-        errors.push(`Option "${option.name}" must have a non-negative price`);
-      }
-      if (!option.name.trim()) {
-        errors.push('Every active option must have a name');
-      }
-      if (option.availableFrom && option.availableUntil && option.availableFrom > option.availableUntil) {
-        errors.push(`Option "${option.name}" availability window is invalid`);
-      }
+    if (programme.price < 0 || !Number.isFinite(programme.price)) {
+      errors.push('Programme must have a non-negative price');
     }
 
     const sectionById = new Map(version.sections.map((section) => [section.id, section]));
@@ -804,11 +782,6 @@ export class FoundationalProgrammeService {
         this.conditions.validate(activity.availabilityRule, 'availabilityRule').forEach((error) =>
           errors.push(`${label}: ${error}`),
         );
-      }
-      for (const optionLink of activity.options) {
-        if (optionLink.option.programmeId !== programme.id) {
-          errors.push(`${label}: option restriction references another programme's option`);
-        }
       }
       if (!activity.isActive) continue;
 
@@ -1043,92 +1016,6 @@ export class FoundationalProgrammeService {
     return errors;
   }
 
-  // ─── Options ──────────────────────────────────────────────────────────────
-
-  async listOptions(programmeId: string) {
-    const programme = await this.prisma.foundationalProgramme.findUnique({
-      where: { id: programmeId },
-      select: { id: true },
-    });
-    if (!programme) throw new NotFoundException('Programme not found');
-    const options = await this.prisma.foundationalProgrammeOption.findMany({
-      where: { programmeId },
-      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-      include: { _count: { select: { enrolments: true, activities: true } } },
-    });
-    return { success: true, data: options };
-  }
-
-  async createOption(programmeId: string, dto: CreateProgrammeOptionDto) {
-    const programme = await this.prisma.foundationalProgramme.findUnique({
-      where: { id: programmeId },
-      select: { id: true },
-    });
-    if (!programme) throw new NotFoundException('Programme not found');
-    if (dto.availableFrom && dto.availableUntil && new Date(dto.availableFrom) > new Date(dto.availableUntil)) {
-      throw new BadRequestException('availableFrom must be before availableUntil');
-    }
-    const option = await this.prisma.foundationalProgrammeOption.create({
-      data: {
-        programmeId,
-        name: dto.name.trim(),
-        durationDays: dto.durationDays,
-        price: dto.price,
-        currency: (dto.currency ?? 'GBP').toUpperCase(),
-        isActive: dto.isActive ?? true,
-        availableFrom: dto.availableFrom ? new Date(dto.availableFrom) : null,
-        availableUntil: dto.availableUntil ? new Date(dto.availableUntil) : null,
-        sortOrder: dto.sortOrder ?? 0,
-        optionsConfig: jsonOrUndefined(dto.optionsConfig),
-      },
-    });
-    return { success: true, data: option };
-  }
-
-  async updateOption(optionId: string, dto: UpdateProgrammeOptionDto) {
-    const existing = await this.prisma.foundationalProgrammeOption.findUnique({
-      where: { id: optionId },
-    });
-    if (!existing) throw new NotFoundException('Programme option not found');
-    const from = dto.availableFrom !== undefined ? (dto.availableFrom ? new Date(dto.availableFrom) : null) : existing.availableFrom;
-    const until = dto.availableUntil !== undefined ? (dto.availableUntil ? new Date(dto.availableUntil) : null) : existing.availableUntil;
-    if (from && until && from > until) {
-      throw new BadRequestException('availableFrom must be before availableUntil');
-    }
-    const updated = await this.prisma.foundationalProgrammeOption.update({
-      where: { id: optionId },
-      data: {
-        ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
-        ...(dto.durationDays !== undefined ? { durationDays: dto.durationDays } : {}),
-        ...(dto.price !== undefined ? { price: dto.price } : {}),
-        ...(dto.currency !== undefined ? { currency: dto.currency.toUpperCase() } : {}),
-        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
-        ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
-        ...(dto.optionsConfig !== undefined
-          ? { optionsConfig: jsonOrUndefined(dto.optionsConfig) }
-          : {}),
-        availableFrom: from,
-        availableUntil: until,
-      },
-    });
-    return { success: true, data: updated };
-  }
-
-  async deleteOption(optionId: string) {
-    const existing = await this.prisma.foundationalProgrammeOption.findUnique({
-      where: { id: optionId },
-      select: { id: true, _count: { select: { enrolments: true } } },
-    });
-    if (!existing) throw new NotFoundException('Programme option not found');
-    if (existing._count.enrolments > 0) {
-      throw new ConflictException(
-        'Option has enrolments and cannot be deleted — deactivate it instead',
-      );
-    }
-    await this.prisma.foundationalProgrammeOption.delete({ where: { id: optionId } });
-    return { success: true, message: 'Programme option deleted' };
-  }
-
   // ─── Sections ─────────────────────────────────────────────────────────────
 
   private async assertDraftVersion(versionId: string) {
@@ -1325,7 +1212,6 @@ export class FoundationalProgrammeService {
         activities: {
           orderBy: { sortOrder: 'asc' },
           include: {
-            options: true,
             questions: {
               orderBy: { sortOrder: 'asc' },
               include: { options: { orderBy: { sortOrder: 'asc' } }, conditions: true },
@@ -1411,9 +1297,6 @@ export class FoundationalProgrammeService {
             config: jsonOrUndefined(activity.config),
             availabilityRule: jsonOrUndefined(activity.availabilityRule),
             assessmentConfig: jsonOrUndefined(activity.assessmentConfig),
-            ...(activity.options.length > 0
-              ? { options: { create: activity.options.map((option) => ({ optionId: option.optionId })) } }
-              : {}),
           },
         });
         activityIdMap.set(activity.id, newActivity.id);
@@ -1508,7 +1391,6 @@ export class FoundationalProgrammeService {
       orderBy: [{ section: { sortOrder: 'asc' } }, { sortOrder: 'asc' }],
       include: {
         section: { select: { id: true, title: true, sectionKey: true } },
-        options: { select: { optionId: true } },
         _count: { select: { questions: true } },
       },
     });
@@ -1520,7 +1402,6 @@ export class FoundationalProgrammeService {
       where: { id: activityId },
       include: {
         section: true,
-        options: { select: { optionId: true } },
         questions: {
           orderBy: { sortOrder: 'asc' },
           include: {
@@ -1532,18 +1413,6 @@ export class FoundationalProgrammeService {
     });
     if (!activity) throw new NotFoundException('Activity not found');
     return { success: true, data: activity };
-  }
-
-  private async resolveOptionLinks(programmeId: string, optionIds: string[]) {
-    const unique = [...new Set(optionIds.filter((id) => typeof id === 'string' && id.trim()))];
-    if (unique.length === 0) return [];
-    const count = await this.prisma.foundationalProgrammeOption.count({
-      where: { id: { in: unique }, programmeId },
-    });
-    if (count !== unique.length) {
-      throw new BadRequestException('One or more option restrictions do not belong to this programme');
-    }
-    return unique.map((optionId) => ({ optionId }));
   }
 
   async createActivity(versionId: string, dto: CreateActivityDto) {
@@ -1566,7 +1435,6 @@ export class FoundationalProgrammeService {
       const errors = this.conditions.validate(dto.availabilityRule, 'availabilityRule');
       if (errors.length > 0) throw new BadRequestException(errors);
     }
-    const optionLinks = await this.resolveOptionLinks(version.programmeId, dto.optionIds ?? []);
     const defaults = defaultActivityBehavior(dto.activityType);
     const maxSort = await this.prisma.foundationalActivity.aggregate({
       where: { sectionId: dto.sectionId },
@@ -1597,9 +1465,8 @@ export class FoundationalProgrammeService {
         config: jsonOrUndefined(dto.config),
         availabilityRule: jsonOrUndefined(dto.availabilityRule),
         assessmentConfig: jsonOrUndefined(dto.assessmentConfig),
-        ...(optionLinks.length > 0 ? { options: { create: optionLinks } } : {}),
       },
-      include: { options: { select: { optionId: true } }, questions: true },
+      include: { questions: true },
     });
     return { success: true, data: activity };
   }
@@ -1644,65 +1511,50 @@ export class FoundationalProgrammeService {
       const errors = this.conditions.validate(dto.availabilityRule, 'availabilityRule');
       if (errors.length > 0) throw new BadRequestException(errors);
     }
-    const optionLinks =
-      dto.optionIds !== undefined
-        ? await this.resolveOptionLinks(existing.version.programmeId, dto.optionIds)
-        : null;
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      const activity = await tx.foundationalActivity.update({
-        where: { id: activityId },
-        data: {
-          ...(dto.sectionId !== undefined ? { sectionId: dto.sectionId } : {}),
-          ...(dto.activityKey !== undefined ? { activityKey: dto.activityKey } : {}),
-          ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
-          ...(dto.description !== undefined
-            ? { description: dto.description?.trim() || null }
-            : {}),
-          ...(dto.instructions !== undefined ? { instructions: dto.instructions } : {}),
-          ...(dto.activityType !== undefined ? { activityType: dto.activityType } : {}),
-          ...(dto.deliveryLocation !== undefined
-            ? { deliveryLocation: dto.deliveryLocation }
-            : {}),
-          ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
-          ...(dto.isMandatory !== undefined ? { isMandatory: dto.isMandatory } : {}),
-          ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
-          ...(dto.dueOffsetDays !== undefined ? { dueOffsetDays: dto.dueOffsetDays } : {}),
-          ...(dto.estimatedMinutes !== undefined
-            ? { estimatedMinutes: dto.estimatedMinutes }
-            : {}),
-          ...(dto.allowLateSubmission !== undefined
-            ? { allowLateSubmission: dto.allowLateSubmission }
-            : {}),
-          ...(dto.points !== undefined ? { points: dto.points } : {}),
-          ...(dto.affectsProgression !== undefined
-            ? { affectsProgression: dto.affectsProgression }
-            : {}),
-          ...(dto.completionMethod !== undefined
-            ? { completionMethod: dto.completionMethod }
-            : {}),
-          ...(dto.verificationMethod !== undefined
-            ? { verificationMethod: dto.verificationMethod }
-            : {}),
-          ...(dto.requiresReview !== undefined ? { requiresReview: dto.requiresReview } : {}),
-          ...(dto.config !== undefined ? { config: jsonOrUndefined(dto.config) ?? Prisma.JsonNull } : {}),
-          ...(dto.availabilityRule !== undefined
-            ? { availabilityRule: jsonOrUndefined(dto.availabilityRule) ?? Prisma.JsonNull }
-            : {}),
-          ...(dto.assessmentConfig !== undefined
-            ? { assessmentConfig: jsonOrUndefined(dto.assessmentConfig) ?? Prisma.JsonNull }
-            : {}),
-        },
-      });
-      if (optionLinks !== null) {
-        await tx.foundationalActivityOption.deleteMany({ where: { activityId } });
-        if (optionLinks.length > 0) {
-          await tx.foundationalActivityOption.createMany({
-            data: optionLinks.map((link) => ({ activityId, optionId: link.optionId })),
-          });
-        }
-      }
-      return activity;
+    const updated = await this.prisma.foundationalActivity.update({
+      where: { id: activityId },
+      data: {
+        ...(dto.sectionId !== undefined ? { sectionId: dto.sectionId } : {}),
+        ...(dto.activityKey !== undefined ? { activityKey: dto.activityKey } : {}),
+        ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+        ...(dto.description !== undefined
+          ? { description: dto.description?.trim() || null }
+          : {}),
+        ...(dto.instructions !== undefined ? { instructions: dto.instructions } : {}),
+        ...(dto.activityType !== undefined ? { activityType: dto.activityType } : {}),
+        ...(dto.deliveryLocation !== undefined
+          ? { deliveryLocation: dto.deliveryLocation }
+          : {}),
+        ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
+        ...(dto.isMandatory !== undefined ? { isMandatory: dto.isMandatory } : {}),
+        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        ...(dto.dueOffsetDays !== undefined ? { dueOffsetDays: dto.dueOffsetDays } : {}),
+        ...(dto.estimatedMinutes !== undefined
+          ? { estimatedMinutes: dto.estimatedMinutes }
+          : {}),
+        ...(dto.allowLateSubmission !== undefined
+          ? { allowLateSubmission: dto.allowLateSubmission }
+          : {}),
+        ...(dto.points !== undefined ? { points: dto.points } : {}),
+        ...(dto.affectsProgression !== undefined
+          ? { affectsProgression: dto.affectsProgression }
+          : {}),
+        ...(dto.completionMethod !== undefined
+          ? { completionMethod: dto.completionMethod }
+          : {}),
+        ...(dto.verificationMethod !== undefined
+          ? { verificationMethod: dto.verificationMethod }
+          : {}),
+        ...(dto.requiresReview !== undefined ? { requiresReview: dto.requiresReview } : {}),
+        ...(dto.config !== undefined ? { config: jsonOrUndefined(dto.config) ?? Prisma.JsonNull } : {}),
+        ...(dto.availabilityRule !== undefined
+          ? { availabilityRule: jsonOrUndefined(dto.availabilityRule) ?? Prisma.JsonNull }
+          : {}),
+        ...(dto.assessmentConfig !== undefined
+          ? { assessmentConfig: jsonOrUndefined(dto.assessmentConfig) ?? Prisma.JsonNull }
+          : {}),
+      },
     });
     return { success: true, data: updated };
   }
@@ -2133,30 +1985,13 @@ export class FoundationalProgrammeService {
         description: true,
         imageUrl: true,
         objectives: true,
+        price: true,
+        currency: true,
+        durationDays: true,
+        features: true,
         deliveryMode: true,
         availableFrom: true,
         availableUntil: true,
-        options: {
-          where: {
-            isActive: true,
-            AND: [
-              { OR: [{ availableFrom: null }, { availableFrom: { lte: now } }] },
-              { OR: [{ availableUntil: null }, { availableUntil: { gte: now } }] },
-            ],
-          },
-          orderBy: { sortOrder: 'asc' },
-          select: {
-            id: true,
-            name: true,
-            durationDays: true,
-            price: true,
-            currency: true,
-            availableFrom: true,
-            availableUntil: true,
-            sortOrder: true,
-            optionsConfig: true,
-          },
-        },
         currentVersion: { select: { settings: true } },
       },
     });
@@ -2164,7 +1999,6 @@ export class FoundationalProgrammeService {
     for (const programme of programmes as Array<any>) {
       const settings = mergeVersionSettings(programme.currentVersion?.settings);
       if (settings.invitationOnly || settings.externalEnrolment) continue;
-      if (!programme.options || programme.options.length === 0) continue;
       const { currentVersion: _currentVersion, ...rest } = programme;
       publicProgrammes.push({
         ...rest,
@@ -2197,30 +2031,13 @@ export class FoundationalProgrammeService {
         description: true,
         imageUrl: true,
         objectives: true,
+        price: true,
+        currency: true,
+        durationDays: true,
+        features: true,
         deliveryMode: true,
         availableFrom: true,
         availableUntil: true,
-        options: {
-          where: {
-            isActive: true,
-            AND: [
-              { OR: [{ availableFrom: null }, { availableFrom: { lte: now } }] },
-              { OR: [{ availableUntil: null }, { availableUntil: { gte: now } }] },
-            ],
-          },
-          orderBy: { sortOrder: 'asc' },
-          select: {
-            id: true,
-            name: true,
-            durationDays: true,
-            price: true,
-            currency: true,
-            availableFrom: true,
-            availableUntil: true,
-            sortOrder: true,
-            optionsConfig: true,
-          },
-        },
         currentVersion: {
           select: {
             versionNumber: true,
@@ -2253,7 +2070,7 @@ export class FoundationalProgrammeService {
         },
       },
     });
-    if (!programme || programme.options.length === 0) {
+    if (!programme) {
       throw new NotFoundException('Programme not found');
     }
     const settings = mergeVersionSettings(programme.currentVersion?.settings);

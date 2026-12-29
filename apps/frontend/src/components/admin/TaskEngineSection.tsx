@@ -29,6 +29,7 @@ import {
   ExternalLink,
   FileText,
   Upload,
+  X,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { toDateTimeLocal } from '../../lib/couponValidation';
@@ -47,12 +48,14 @@ import {
   useAdminPlans,
   useAdminAccessPlans,
 } from '../../services/admin/hooks';
+import { useAdminProgrammes } from '../../services/foundational-programme/admin-hooks';
 
 type TaskTargetForm = {
-  kind: 'TRIAL' | 'MEMBERSHIP_PLAN' | 'ACCESS_PLAN';
+  kind: 'TRIAL' | 'MEMBERSHIP_PLAN' | 'ACCESS_PLAN' | 'FOUNDATIONAL_PROGRAMME';
   membershipPlanId?: string;
   membershipPlanTier?: 'Standard' | 'Pro' | 'ProPlus';
   accessPlanId?: string;
+  foundationalProgrammeId?: string;
 };
 
 const TIER_LABELS: Record<'Standard' | 'Pro' | 'ProPlus', string> = {
@@ -139,6 +142,10 @@ export default function TaskEngineSection() {
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [progressSearch, setProgressSearch] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [targetPickerTab, setTargetPickerTab] = useState<'ACCESS' | 'MEMBERSHIP' | 'FOUNDATIONAL'>(
+    'ACCESS',
+  );
+  const [targetPickerSearch, setTargetPickerSearch] = useState('');
 
   // Queries & Mutations
   const { data: featuresRes, isLoading: loadingFeatures } = useTaskFeatures();
@@ -148,6 +155,10 @@ export default function TaskEngineSection() {
   const membershipPlans = (plansRes?.data ?? []).filter((plan: any) => !plan.archived);
   const { data: accessPlansRes } = useAdminAccessPlans();
   const accessPlans = (accessPlansRes?.data ?? []).filter((plan: any) => !plan.archived);
+  const { data: foundationalRes } = useAdminProgrammes();
+  const foundationalProgrammes = (foundationalRes?.data ?? []).filter(
+    (prog: any) => prog.status !== 'ARCHIVED',
+  );
   // Console-registered external apps (read-only reuse — no console changes here).
   const { data: consoleApps = [], isLoading: loadingApps } = useConsoleApps();
   const activeApps = (consoleApps || []).filter((a: any) => a.isActive);
@@ -234,6 +245,15 @@ export default function TaskEngineSection() {
 
   // ─── Assignment target helpers ────────────────────────
   const hasTrialTarget = formData.targets.some((target) => target.kind === 'TRIAL');
+  const isAllMembershipsSelected = formData.targets.some(
+    (target) => target.kind === 'MEMBERSHIP_PLAN' && !target.membershipPlanId,
+  );
+  const isAllAccessPlansSelected = formData.targets.some(
+    (target) => target.kind === 'ACCESS_PLAN' && !target.accessPlanId,
+  );
+  const isAllFoundationalSelected = formData.targets.some(
+    (target) => target.kind === 'FOUNDATIONAL_PROGRAMME' && !target.foundationalProgrammeId,
+  );
   const isPlanAllSelected = (planId: string) =>
     formData.targets.some(
       (target) =>
@@ -252,6 +272,12 @@ export default function TaskEngineSection() {
     formData.targets.some(
       (target) => target.kind === 'ACCESS_PLAN' && target.accessPlanId === accessPlanId,
     );
+  const isFoundationalProgrammeSelected = (programmeId: string) =>
+    formData.targets.some(
+      (target) =>
+        target.kind === 'FOUNDATIONAL_PROGRAMME' &&
+        target.foundationalProgrammeId === programmeId,
+    );
   const toggleTrialTarget = () => {
     setFormData((prev) => ({
       ...prev,
@@ -259,6 +285,22 @@ export default function TaskEngineSection() {
         ? prev.targets.filter((target) => target.kind !== 'TRIAL')
         : [...prev.targets, { kind: 'TRIAL' as const }],
     }));
+  };
+  const toggleAllMembershipsTarget = () => {
+    setFormData((prev) => {
+      const exists = prev.targets.some(
+        (target) => target.kind === 'MEMBERSHIP_PLAN' && !target.membershipPlanId,
+      );
+      const withoutMemberships = prev.targets.filter(
+        (target) => target.kind !== 'MEMBERSHIP_PLAN',
+      );
+      return {
+        ...prev,
+        targets: exists
+          ? withoutMemberships
+          : [...withoutMemberships, { kind: 'MEMBERSHIP_PLAN' as const }],
+      };
+    });
   };
   const togglePlanAllTarget = (planId: string) => {
     setFormData((prev) => {
@@ -270,7 +312,10 @@ export default function TaskEngineSection() {
       );
       const withoutPlan = prev.targets.filter(
         (target) =>
-          !(target.kind === 'MEMBERSHIP_PLAN' && target.membershipPlanId === planId),
+          !(
+            target.kind === 'MEMBERSHIP_PLAN' &&
+            (!target.membershipPlanId || target.membershipPlanId === planId)
+          ),
       );
       return {
         ...prev,
@@ -290,8 +335,8 @@ export default function TaskEngineSection() {
         (target) =>
           !(
             target.kind === 'MEMBERSHIP_PLAN' &&
-            target.membershipPlanId === planId &&
-            target.membershipPlanTier === tier
+            (!target.membershipPlanId ||
+              (target.membershipPlanId === planId && target.membershipPlanTier === tier))
           ),
       );
       return {
@@ -305,18 +350,79 @@ export default function TaskEngineSection() {
       };
     });
   };
+  const toggleAllAccessPlansTarget = () => {
+    setFormData((prev) => {
+      const exists = prev.targets.some(
+        (target) => target.kind === 'ACCESS_PLAN' && !target.accessPlanId,
+      );
+      const withoutAccess = prev.targets.filter((target) => target.kind !== 'ACCESS_PLAN');
+      return {
+        ...prev,
+        targets: exists
+          ? withoutAccess
+          : [...withoutAccess, { kind: 'ACCESS_PLAN' as const }],
+      };
+    });
+  };
   const toggleAccessPlanTarget = (accessPlanId: string) => {
     setFormData((prev) => {
       const exists = prev.targets.some(
         (target) => target.kind === 'ACCESS_PLAN' && target.accessPlanId === accessPlanId,
       );
+      const withoutWildcardAndSelf = prev.targets.filter(
+        (target) =>
+          !(
+            target.kind === 'ACCESS_PLAN' &&
+            (!target.accessPlanId || target.accessPlanId === accessPlanId)
+          ),
+      );
       return {
         ...prev,
         targets: exists
-          ? prev.targets.filter(
-              (target) => !(target.kind === 'ACCESS_PLAN' && target.accessPlanId === accessPlanId),
-            )
-          : [...prev.targets, { kind: 'ACCESS_PLAN' as const, accessPlanId }],
+          ? withoutWildcardAndSelf
+          : [...withoutWildcardAndSelf, { kind: 'ACCESS_PLAN' as const, accessPlanId }],
+      };
+    });
+  };
+  const toggleAllFoundationalTarget = () => {
+    setFormData((prev) => {
+      const exists = prev.targets.some(
+        (target) => target.kind === 'FOUNDATIONAL_PROGRAMME' && !target.foundationalProgrammeId,
+      );
+      const withoutFoundational = prev.targets.filter(
+        (target) => target.kind !== 'FOUNDATIONAL_PROGRAMME',
+      );
+      return {
+        ...prev,
+        targets: exists
+          ? withoutFoundational
+          : [...withoutFoundational, { kind: 'FOUNDATIONAL_PROGRAMME' as const }],
+      };
+    });
+  };
+  const toggleFoundationalProgrammeTarget = (foundationalProgrammeId: string) => {
+    setFormData((prev) => {
+      const exists = prev.targets.some(
+        (target) =>
+          target.kind === 'FOUNDATIONAL_PROGRAMME' &&
+          target.foundationalProgrammeId === foundationalProgrammeId,
+      );
+      const withoutWildcardAndSelf = prev.targets.filter(
+        (target) =>
+          !(
+            target.kind === 'FOUNDATIONAL_PROGRAMME' &&
+            (!target.foundationalProgrammeId ||
+              target.foundationalProgrammeId === foundationalProgrammeId)
+          ),
+      );
+      return {
+        ...prev,
+        targets: exists
+          ? withoutWildcardAndSelf
+          : [
+              ...withoutWildcardAndSelf,
+              { kind: 'FOUNDATIONAL_PROGRAMME' as const, foundationalProgrammeId },
+            ],
       };
     });
   };
@@ -366,11 +472,18 @@ export default function TaskEngineSection() {
     setFormData({
       ...formData,
       targetAudience: audience,
-      // Customers never resolve as trial users.
+      // Customers never resolve as trial users or enrol in foundational programmes.
       accessScope:
         audience === 'CUSTOMER' && formData.accessScope === 'TRIAL'
           ? 'ALL'
           : formData.accessScope,
+      targets:
+        audience === 'CUSTOMER'
+          ? formData.targets.filter(
+              (target) =>
+                target.kind !== 'TRIAL' && target.kind !== 'FOUNDATIONAL_PROGRAMME',
+            )
+          : formData.targets,
       // No auto trigger for this audience → fall back to a manual proof type.
       submissionType:
         available.length === 0 && formData.submissionType === 'AUTO'
@@ -380,6 +493,9 @@ export default function TaskEngineSection() {
     });
     setAudiencePicked(true);
     setPickedAudience(audience);
+    if (audience === 'CUSTOMER' && targetPickerTab === 'FOUNDATIONAL') {
+      setTargetPickerTab('ACCESS');
+    }
     setFormError(null);
   };
 
@@ -401,15 +517,37 @@ export default function TaskEngineSection() {
           (targets.length === 0 && t.accessScope === 'TRIAL');
       } else if (targetGroupFilter === 'LEGACY_PAID') {
         matchesTarget = targets.length === 0 && t.accessScope === 'PAID';
+      } else if (targetGroupFilter === 'MEMBERSHIP:ALL') {
+        matchesTarget = targets.some(
+          (x: any) => x.kind === 'MEMBERSHIP_PLAN' && !x.membershipPlanId,
+        );
       } else if (targetGroupFilter.startsWith('MEMBERSHIP:')) {
         const planId = targetGroupFilter.slice('MEMBERSHIP:'.length);
         matchesTarget = targets.some(
-          (x: any) => x.kind === 'MEMBERSHIP_PLAN' && x.membershipPlanId === planId,
+          (x: any) =>
+            x.kind === 'MEMBERSHIP_PLAN' &&
+            (!x.membershipPlanId || x.membershipPlanId === planId),
+        );
+      } else if (targetGroupFilter === 'ACCESS:ALL') {
+        matchesTarget = targets.some(
+          (x: any) => x.kind === 'ACCESS_PLAN' && !x.accessPlanId,
         );
       } else if (targetGroupFilter.startsWith('ACCESS:')) {
         const planId = targetGroupFilter.slice('ACCESS:'.length);
         matchesTarget = targets.some(
-          (x: any) => x.kind === 'ACCESS_PLAN' && x.accessPlanId === planId,
+          (x: any) =>
+            x.kind === 'ACCESS_PLAN' && (!x.accessPlanId || x.accessPlanId === planId),
+        );
+      } else if (targetGroupFilter === 'FOUNDATIONAL:ALL') {
+        matchesTarget = targets.some(
+          (x: any) => x.kind === 'FOUNDATIONAL_PROGRAMME' && !x.foundationalProgrammeId,
+        );
+      } else if (targetGroupFilter.startsWith('FOUNDATIONAL:')) {
+        const progId = targetGroupFilter.slice('FOUNDATIONAL:'.length);
+        matchesTarget = targets.some(
+          (x: any) =>
+            x.kind === 'FOUNDATIONAL_PROGRAMME' &&
+            (!x.foundationalProgrammeId || x.foundationalProgrammeId === progId),
         );
       }
     }
@@ -445,6 +583,8 @@ export default function TaskEngineSection() {
     setFormData(DEFAULT_FORM);
     setAudiencePicked(false);
     setPickedAudience(null);
+    setTargetPickerTab('ACCESS');
+    setTargetPickerSearch('');
     setFormError(null);
     setIsModalOpen(true);
   };
@@ -466,6 +606,7 @@ export default function TaskEngineSection() {
             membershipPlanId: target.membershipPlanId ?? undefined,
             membershipPlanTier: target.membershipPlanTier ?? undefined,
             accessPlanId: target.accessPlanId ?? undefined,
+            foundationalProgrammeId: target.foundationalProgrammeId ?? undefined,
           }))
         : [],
       submissionType: task.submissionType || 'AUTO',
@@ -493,6 +634,8 @@ export default function TaskEngineSection() {
     });
     setAudiencePicked(true);
     setPickedAudience(task.targetAudience ?? 'BUSINESS');
+    setTargetPickerTab('ACCESS');
+    setTargetPickerSearch('');
     setFormError(null);
     setIsModalOpen(true);
   };
@@ -536,7 +679,9 @@ export default function TaskEngineSection() {
     if (formData.taskSource === 'EXTERNAL' && !formData.externalClientId) return;
     if (formData.targetMode === 'TARGETS') {
       if (formData.targets.length === 0) {
-        setFormError('Select at least one target group (Trial Access, membership plan, or access pass).');
+        setFormError(
+          'Select at least one target group (Trial Access, membership plan, access pass, or foundational programme).',
+        );
         return;
       }
       const hasTrial = formData.targets.some((target) => target.kind === 'TRIAL');
@@ -544,20 +689,13 @@ export default function TaskEngineSection() {
         setFormError('Customers never resolve as trial users — remove the Trial Access target.');
         return;
       }
-      if (
-        formData.targets.some(
-          (target) => target.kind === 'MEMBERSHIP_PLAN' && !target.membershipPlanId,
-        )
-      ) {
-        setFormError('Choose a membership plan for every membership target.');
-        return;
-      }
-      if (
-        formData.targets.some(
-          (target) => target.kind === 'ACCESS_PLAN' && !target.accessPlanId,
-        )
-      ) {
-        setFormError('Choose an access pass for every access pass target.');
+      const hasFoundational = formData.targets.some(
+        (target) => target.kind === 'FOUNDATIONAL_PROGRAMME',
+      );
+      if (isCustomerAudience && hasFoundational) {
+        setFormError(
+          'Customers cannot enrol in foundational programmes — remove the Foundational Programme target.',
+        );
         return;
       }
     }
@@ -598,7 +736,7 @@ export default function TaskEngineSection() {
         formData.targetMode === 'TARGETS'
           ? formData.targets.map((target) => ({
               kind: target.kind,
-              ...(target.kind === 'MEMBERSHIP_PLAN'
+              ...(target.kind === 'MEMBERSHIP_PLAN' && target.membershipPlanId
                 ? {
                     membershipPlanId: target.membershipPlanId,
                     ...(target.membershipPlanTier
@@ -606,7 +744,12 @@ export default function TaskEngineSection() {
                       : {}),
                   }
                 : {}),
-              ...(target.kind === 'ACCESS_PLAN' ? { accessPlanId: target.accessPlanId } : {}),
+              ...(target.kind === 'ACCESS_PLAN' && target.accessPlanId
+                ? { accessPlanId: target.accessPlanId }
+                : {}),
+              ...(target.kind === 'FOUNDATIONAL_PROGRAMME' && target.foundationalProgrammeId
+                ? { foundationalProgrammeId: target.foundationalProgrammeId }
+                : {}),
             }))
           : [],
       submissionType: formData.taskSource === 'INTERNAL' ? formData.submissionType : 'AUTO',
@@ -809,6 +952,9 @@ export default function TaskEngineSection() {
               <option value="ALL">All Routes &amp; Plans</option>
               <option value="TRIAL">Trial Access</option>
               <option value="LEGACY_PAID">Legacy Paid Scope</option>
+              <option value="MEMBERSHIP:ALL">All Memberships</option>
+              <option value="ACCESS:ALL">All Access Passes</option>
+              <option value="FOUNDATIONAL:ALL">All Foundational Programmes</option>
               {membershipPlans.length > 0 && (
                 <optgroup label="Memberships">
                   {membershipPlans.map((plan: any) => (
@@ -823,6 +969,15 @@ export default function TaskEngineSection() {
                   {accessPlans.map((plan: any) => (
                     <option key={plan.id} value={`ACCESS:${plan.id}`}>
                       Access Pass: {plan.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {foundationalProgrammes.length > 0 && (
+                <optgroup label="Foundational Programmes">
+                  {foundationalProgrammes.map((prog: any) => (
+                    <option key={prog.id} value={`FOUNDATIONAL:${prog.id}`}>
+                      Foundational: {prog.name}
                     </option>
                   ))}
                 </optgroup>
@@ -951,19 +1106,27 @@ export default function TaskEngineSection() {
                               (target.kind === 'TRIAL'
                                 ? 'Trial Access'
                                 : target.kind === 'ACCESS_PLAN'
-                                  ? target.accessPlanName || 'Access Pass'
-                                  : `${target.membershipPlanName || 'Membership'}${
-                                      target.membershipPlanTier
-                                        ? ` · ${
-                                            TIER_LABELS[
-                                              target.membershipPlanTier as
-                                                | 'Standard'
-                                                | 'Pro'
-                                                | 'ProPlus'
-                                            ] || target.membershipPlanTier
-                                          }`
-                                        : ''
-                                    }`)}
+                                  ? target.accessPlanId
+                                    ? target.accessPlanName || 'Access Pass'
+                                    : 'All Access Passes'
+                                  : target.kind === 'FOUNDATIONAL_PROGRAMME'
+                                    ? target.foundationalProgrammeId
+                                      ? target.foundationalProgrammeName || 'Foundational Programme'
+                                      : 'All Foundational Programmes'
+                                    : target.membershipPlanId
+                                      ? `${target.membershipPlanName || 'Membership'}${
+                                          target.membershipPlanTier
+                                            ? ` · ${
+                                                TIER_LABELS[
+                                                  target.membershipPlanTier as
+                                                    | 'Standard'
+                                                    | 'Pro'
+                                                    | 'ProPlus'
+                                                ] || target.membershipPlanTier
+                                              }`
+                                            : ''
+                                        }`
+                                      : 'All Memberships')}
                           </span>
                         ))
                       ) : (
@@ -1425,7 +1588,10 @@ export default function TaskEngineSection() {
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl p-6 sm:p-7 max-w-xl w-full shadow-2xl border border-gray-100 max-h-[90vh] overflow-y-auto"
+              className={cn(
+                'bg-white rounded-3xl p-6 sm:p-7 w-full shadow-2xl border border-gray-100 max-h-[90vh] overflow-y-auto transition-all',
+                audiencePicked ? 'max-w-3xl' : 'max-w-xl',
+              )}
             >
               <div className="flex items-center justify-between pb-4 border-b border-gray-100">
                 <div className="flex items-center gap-3">
@@ -1645,7 +1811,7 @@ export default function TaskEngineSection() {
                       )}
                     >
                       <Users className="w-3.5 h-3.5" />
-                      Legacy scope
+                      Everyone (by scope)
                     </button>
                     <button
                       type="button"
@@ -1669,123 +1835,438 @@ export default function TaskEngineSection() {
                   </div>
                   {formData.targetMode === 'LEGACY' ? (
                     <p className="text-[11px] text-gray-400 mt-1">
-                      Existing behaviour: eligibility follows the Availability scope above.
+                      Available to everyone matching the Availability scope above (choose &ldquo;Paid &amp; Trial&rdquo; for all businesses).
                     </p>
-                  ) : (
-                    <div className="mt-2 space-y-3 rounded-xl border border-gray-200 bg-gray-50/70 p-3">
-                      {!isCustomerAudience && (
-                        <label className="flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={hasTrialTarget}
-                            onChange={toggleTrialTarget}
-                            className="rounded border-gray-300"
-                          />
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="w-3.5 h-3.5 text-sky-600" /> Trial Access users
-                          </span>
-                        </label>
-                      )}
+                  ) : (() => {
+                    const q = targetPickerSearch.trim().toLowerCase();
+                    const filteredAccessPlans = accessPlans.filter((p: any) =>
+                      !q || String(p.name || '').toLowerCase().includes(q),
+                    );
+                    const filteredMembershipPlans = membershipPlans.filter((p: any) =>
+                      !q || String(p.name || '').toLowerCase().includes(q),
+                    );
+                    const filteredFoundational = foundationalProgrammes.filter((p: any) =>
+                      !q || String(p.name || '').toLowerCase().includes(q),
+                    );
+                    const accessCount = formData.targets.filter((t) => t.kind === 'ACCESS_PLAN').length;
+                    const membershipCount = formData.targets.filter(
+                      (t) => t.kind === 'MEMBERSHIP_PLAN',
+                    ).length;
+                    const foundationalCount = formData.targets.filter(
+                      (t) => t.kind === 'FOUNDATIONAL_PROGRAMME',
+                    ).length;
+                    const getChipLabel = (t: TaskTargetForm) => {
+                      if (t.kind === 'TRIAL') return 'Trial Access';
+                      if (t.kind === 'ACCESS_PLAN') {
+                        if (!t.accessPlanId) return 'All Access Passes';
+                        return (
+                          accessPlans.find((p: any) => p.id === t.accessPlanId)?.name ||
+                          'Access Pass'
+                        );
+                      }
+                      if (t.kind === 'FOUNDATIONAL_PROGRAMME') {
+                        if (!t.foundationalProgrammeId) return 'All Foundational Programmes';
+                        return (
+                          foundationalProgrammes.find(
+                            (p: any) => p.id === t.foundationalProgrammeId,
+                          )?.name || 'Foundational Programme'
+                        );
+                      }
+                      if (!t.membershipPlanId) return 'All Memberships';
+                      const planName =
+                        membershipPlans.find((p: any) => p.id === t.membershipPlanId)?.name ||
+                        'Membership';
+                      return t.membershipPlanTier
+                        ? `${planName} · ${TIER_LABELS[t.membershipPlanTier]}`
+                        : `${planName} (all)`;
+                    };
+                    const removeTargetAt = (idx: number) => {
+                      setFormData((prev) => ({
+                        ...prev,
+                        targets: prev.targets.filter((_, i) => i !== idx),
+                      }));
+                    };
 
-                      <div>
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5">
-                          Membership plans
-                        </p>
-                        <div className="space-y-2">
-                          {membershipPlans.map((plan: any) => {
-                            const allSelected = isPlanAllSelected(plan.id);
-                            const tiers: any[] = Array.isArray(plan.tiers) ? plan.tiers : [];
-                            return (
-                              <div
-                                key={plan.id}
-                                className="rounded-lg border border-gray-200 bg-white p-2"
+                    return (
+                      <div className="mt-2 space-y-2.5 rounded-xl border border-gray-200 bg-gray-50/70 p-3">
+                        {/* Selected summary chips */}
+                        {formData.targets.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-gray-200/80">
+                            {formData.targets.map((target, idx) => (
+                              <span
+                                key={`${target.kind}-${target.membershipPlanId || ''}-${target.membershipPlanTier || ''}-${target.accessPlanId || ''}-${target.foundationalProgrammeId || ''}-${idx}`}
+                                className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200/80"
                               >
-                                <label className="flex items-center gap-2 text-xs font-semibold text-gray-800 cursor-pointer">
-                                  <input
-                                    type="checkbox"
-                                    checked={allSelected}
-                                    onChange={() => togglePlanAllTarget(plan.id)}
-                                    className="rounded border-gray-300"
-                                  />
-                                  <span>
-                                    {plan.name}
-                                    <span className="ml-1 font-normal text-gray-400">
-                                      (all variants)
-                                    </span>
+                                {getChipLabel(target)}
+                                <button
+                                  type="button"
+                                  onClick={() => removeTargetAt(idx)}
+                                  aria-label={`Remove ${getChipLabel(target)}`}
+                                  className="p-0.5 rounded-full hover:bg-blue-200/60 text-blue-500 hover:text-blue-800 transition-colors"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </span>
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => setFormData((prev) => ({ ...prev, targets: [] }))}
+                              className="ml-auto text-[11px] font-semibold text-gray-400 hover:text-red-600 transition-colors"
+                            >
+                              Clear all
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Compact category tabs + Trial quick toggle */}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="inline-flex rounded-lg bg-white border border-gray-200 p-0.5 text-[11px] font-bold">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTargetPickerTab('ACCESS');
+                                setTargetPickerSearch('');
+                              }}
+                              className={cn(
+                                'px-2.5 py-1 rounded-md transition-all flex items-center gap-1.5',
+                                targetPickerTab === 'ACCESS'
+                                  ? 'bg-blue-600 text-white shadow-sm'
+                                  : 'text-gray-600 hover:text-gray-900',
+                              )}
+                            >
+                              Access Passes
+                              {accessCount > 0 && (
+                                <span
+                                  className={cn(
+                                    'px-1.5 py-0.2 rounded-full text-[10px]',
+                                    targetPickerTab === 'ACCESS'
+                                      ? 'bg-white/20 text-white'
+                                      : 'bg-blue-100 text-blue-700',
+                                  )}
+                                >
+                                  {isAllAccessPlansSelected ? 'All' : accessCount}
+                                </span>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTargetPickerTab('MEMBERSHIP');
+                                setTargetPickerSearch('');
+                              }}
+                              className={cn(
+                                'px-2.5 py-1 rounded-md transition-all flex items-center gap-1.5',
+                                targetPickerTab === 'MEMBERSHIP'
+                                  ? 'bg-blue-600 text-white shadow-sm'
+                                  : 'text-gray-600 hover:text-gray-900',
+                              )}
+                            >
+                              Memberships
+                              {membershipCount > 0 && (
+                                <span
+                                  className={cn(
+                                    'px-1.5 py-0.2 rounded-full text-[10px]',
+                                    targetPickerTab === 'MEMBERSHIP'
+                                      ? 'bg-white/20 text-white'
+                                      : 'bg-blue-100 text-blue-700',
+                                  )}
+                                >
+                                  {isAllMembershipsSelected ? 'All' : membershipCount}
+                                </span>
+                              )}
+                            </button>
+                            {!isCustomerAudience && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTargetPickerTab('FOUNDATIONAL');
+                                  setTargetPickerSearch('');
+                                }}
+                                className={cn(
+                                  'px-2.5 py-1 rounded-md transition-all flex items-center gap-1.5',
+                                  targetPickerTab === 'FOUNDATIONAL'
+                                    ? 'bg-blue-600 text-white shadow-sm'
+                                    : 'text-gray-600 hover:text-gray-900',
+                                )}
+                              >
+                                Foundational
+                                {foundationalCount > 0 && (
+                                  <span
+                                    className={cn(
+                                      'px-1.5 py-0.2 rounded-full text-[10px]',
+                                      targetPickerTab === 'FOUNDATIONAL'
+                                        ? 'bg-white/20 text-white'
+                                        : 'bg-blue-100 text-blue-700',
+                                    )}
+                                  >
+                                    {isAllFoundationalSelected ? 'All' : foundationalCount}
                                   </span>
-                                </label>
-                                {!allSelected && tiers.length > 0 && (
-                                  <div className="mt-1.5 flex flex-wrap gap-1.5 pl-6">
-                                    {tiers.map((tierDetail: any) => {
-                                      const apiTier = uiTierToApiTier(tierDetail.tier);
-                                      const selected = isPlanTierSelected(plan.id, apiTier);
-                                      return (
-                                        <button
-                                          key={`${plan.id}-${apiTier}`}
-                                          type="button"
-                                          onClick={() => togglePlanTierTarget(plan.id, apiTier)}
-                                          className={cn(
-                                            'px-2 py-1 rounded-md border text-[11px] font-bold transition-all',
-                                            selected
-                                              ? 'bg-amber-500 text-white border-amber-500'
-                                              : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100',
-                                          )}
-                                        >
-                                          {TIER_LABELS[apiTier]}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
+                                )}
+                              </button>
+                            )}
+                          </div>
+
+                          {!isCustomerAudience && (
+                            <button
+                              type="button"
+                              onClick={toggleTrialTarget}
+                              className={cn(
+                                'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all',
+                                hasTrialTarget
+                                  ? 'bg-sky-600 text-white border-sky-600 shadow-sm'
+                                  : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-100',
+                              )}
+                            >
+                              <Clock className="w-3 h-3" />
+                              Trial Access
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Active tab panel */}
+                        {targetPickerTab === 'ACCESS' && (
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label className="inline-flex items-center gap-2 text-xs font-bold text-gray-800 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={isAllAccessPlansSelected}
+                                  onChange={toggleAllAccessPlansTarget}
+                                  className="rounded border-gray-300"
+                                />
+                                <span>All Access Passes</span>
+                              </label>
+                              {!isAllAccessPlansSelected && accessPlans.length > 4 && (
+                                <div className="relative">
+                                  <Search className="w-3 h-3 text-gray-400 absolute left-2 top-1/2 -translate-y-1/2" />
+                                  <input
+                                    type="text"
+                                    value={targetPickerSearch}
+                                    onChange={(e) => setTargetPickerSearch(e.target.value)}
+                                    placeholder="Filter passes..."
+                                    className="pl-6 pr-2 py-1 text-[11px] bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 w-36"
+                                  />
+                                </div>
+                              )}
+                            </div>
+
+                            {isAllAccessPlansSelected ? (
+                              <p className="text-[11px] text-blue-700 bg-blue-50/70 border border-blue-200/70 rounded-lg px-2.5 py-1.5">
+                                Includes every active access pass. Uncheck above to select individual passes.
+                              </p>
+                            ) : (
+                              <div className="max-h-40 overflow-y-auto pr-0.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                {filteredAccessPlans.map((plan: any) => (
+                                  <label
+                                    key={plan.id}
+                                    className={cn(
+                                      'flex items-center gap-2 text-xs font-semibold cursor-pointer rounded-lg border px-2.5 py-1.5 transition-colors',
+                                      isAccessPlanSelected(plan.id)
+                                        ? 'bg-blue-50/60 border-blue-300 text-blue-900'
+                                        : 'bg-white border-gray-200 text-gray-800 hover:bg-gray-50',
+                                    )}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={isAccessPlanSelected(plan.id)}
+                                      onChange={() => toggleAccessPlanTarget(plan.id)}
+                                      className="rounded border-gray-300 shrink-0"
+                                    />
+                                    <span className="truncate">
+                                      {plan.name}
+                                      <span className="ml-1 font-normal text-gray-400 text-[11px]">
+                                        · {plan.durationDays}d
+                                      </span>
+                                    </span>
+                                  </label>
+                                ))}
+                                {filteredAccessPlans.length === 0 && (
+                                  <p className="col-span-full text-[11px] text-gray-400 py-1">
+                                    {accessPlans.length === 0
+                                      ? 'No active access passes available.'
+                                      : 'No access passes match your search.'}
+                                  </p>
                                 )}
                               </div>
-                            );
-                          })}
-                          {membershipPlans.length === 0 && (
-                            <p className="text-[11px] text-gray-400">
-                              No active membership plans available.
-                            </p>
-                          )}
-                        </div>
-                      </div>
+                            )}
+                          </div>
+                        )}
 
-                      <div>
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5">
-                          Access passes
+                        {targetPickerTab === 'MEMBERSHIP' && (
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label className="inline-flex items-center gap-2 text-xs font-bold text-gray-800 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={isAllMembershipsSelected}
+                                  onChange={toggleAllMembershipsTarget}
+                                  className="rounded border-gray-300"
+                                />
+                                <span>All Memberships</span>
+                              </label>
+                              {!isAllMembershipsSelected && membershipPlans.length > 4 && (
+                                <div className="relative">
+                                  <Search className="w-3 h-3 text-gray-400 absolute left-2 top-1/2 -translate-y-1/2" />
+                                  <input
+                                    type="text"
+                                    value={targetPickerSearch}
+                                    onChange={(e) => setTargetPickerSearch(e.target.value)}
+                                    placeholder="Filter plans..."
+                                    className="pl-6 pr-2 py-1 text-[11px] bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 w-36"
+                                  />
+                                </div>
+                              )}
+                            </div>
+
+                            {isAllMembershipsSelected ? (
+                              <p className="text-[11px] text-blue-700 bg-blue-50/70 border border-blue-200/70 rounded-lg px-2.5 py-1.5">
+                                Includes every active membership and variant. Uncheck above to select specific plans or variants.
+                              </p>
+                            ) : (
+                              <div className="max-h-40 overflow-y-auto pr-0.5 space-y-1.5">
+                                {filteredMembershipPlans.map((plan: any) => {
+                                  const allSelected = isPlanAllSelected(plan.id);
+                                  const tiers: any[] = Array.isArray(plan.tiers) ? plan.tiers : [];
+                                  return (
+                                    <div
+                                      key={plan.id}
+                                      className={cn(
+                                        'flex flex-wrap items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 transition-colors',
+                                        allSelected
+                                          ? 'bg-blue-50/60 border-blue-300'
+                                          : 'bg-white border-gray-200',
+                                      )}
+                                    >
+                                      <label className="flex items-center gap-2 text-xs font-semibold text-gray-800 cursor-pointer min-w-0">
+                                        <input
+                                          type="checkbox"
+                                          checked={allSelected}
+                                          onChange={() => togglePlanAllTarget(plan.id)}
+                                          className="rounded border-gray-300 shrink-0"
+                                        />
+                                        <span className="truncate">{plan.name}</span>
+                                        {allSelected && (
+                                          <span className="text-[10px] font-semibold text-blue-600">
+                                            All variants
+                                          </span>
+                                        )}
+                                      </label>
+                                      {!allSelected && tiers.length > 0 && (
+                                        <div className="flex flex-wrap items-center gap-1">
+                                          {tiers.map((tierDetail: any) => {
+                                            const apiTier = uiTierToApiTier(tierDetail.tier);
+                                            const selected = isPlanTierSelected(plan.id, apiTier);
+                                            return (
+                                              <button
+                                                key={`${plan.id}-${apiTier}`}
+                                                type="button"
+                                                onClick={() => togglePlanTierTarget(plan.id, apiTier)}
+                                                className={cn(
+                                                  'px-2 py-0.5 rounded-md border text-[11px] font-bold transition-all',
+                                                  selected
+                                                    ? 'bg-amber-500 text-white border-amber-500'
+                                                    : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100',
+                                                )}
+                                              >
+                                                {TIER_LABELS[apiTier]}
+                                              </button>
+                                            );
+                                          })}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                                {filteredMembershipPlans.length === 0 && (
+                                  <p className="text-[11px] text-gray-400 py-1">
+                                    {membershipPlans.length === 0
+                                      ? 'No active membership plans available.'
+                                      : 'No membership plans match your search.'}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {targetPickerTab === 'FOUNDATIONAL' && !isCustomerAudience && (
+                          <div className="space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label className="inline-flex items-center gap-2 text-xs font-bold text-gray-800 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={isAllFoundationalSelected}
+                                  onChange={toggleAllFoundationalTarget}
+                                  className="rounded border-gray-300"
+                                />
+                                <span>All Foundational Programmes</span>
+                              </label>
+                              {!isAllFoundationalSelected && foundationalProgrammes.length > 4 && (
+                                <div className="relative">
+                                  <Search className="w-3 h-3 text-gray-400 absolute left-2 top-1/2 -translate-y-1/2" />
+                                  <input
+                                    type="text"
+                                    value={targetPickerSearch}
+                                    onChange={(e) => setTargetPickerSearch(e.target.value)}
+                                    placeholder="Filter programmes..."
+                                    className="pl-6 pr-2 py-1 text-[11px] bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 w-36"
+                                  />
+                                </div>
+                              )}
+                            </div>
+
+                            {isAllFoundationalSelected ? (
+                              <p className="text-[11px] text-blue-700 bg-blue-50/70 border border-blue-200/70 rounded-lg px-2.5 py-1.5">
+                                Includes every active foundational programme. Uncheck above to select individual programmes.
+                              </p>
+                            ) : (
+                              <div className="max-h-40 overflow-y-auto pr-0.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                                {filteredFoundational.map((prog: any) => (
+                                  <label
+                                    key={prog.id}
+                                    className={cn(
+                                      'flex items-center gap-2 text-xs font-semibold cursor-pointer rounded-lg border px-2.5 py-1.5 transition-colors',
+                                      isFoundationalProgrammeSelected(prog.id)
+                                        ? 'bg-blue-50/60 border-blue-300 text-blue-900'
+                                        : 'bg-white border-gray-200 text-gray-800 hover:bg-gray-50',
+                                    )}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={isFoundationalProgrammeSelected(prog.id)}
+                                      onChange={() => toggleFoundationalProgrammeTarget(prog.id)}
+                                      className="rounded border-gray-300 shrink-0"
+                                    />
+                                    <span className="truncate">
+                                      {prog.name}
+                                      {prog.durationDays ? (
+                                        <span className="ml-1 font-normal text-gray-400 text-[11px]">
+                                          · {prog.durationDays}d
+                                        </span>
+                                      ) : null}
+                                    </span>
+                                  </label>
+                                ))}
+                                {filteredFoundational.length === 0 && (
+                                  <p className="col-span-full text-[11px] text-gray-400 py-1">
+                                    {foundationalProgrammes.length === 0
+                                      ? 'No foundational programmes available.'
+                                      : 'No foundational programmes match your search.'}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        <p className="text-[11px] text-gray-400">
+                          Specific targets replace the Availability scope. A user is eligible when
+                          any selected target matches their active trial, access pass, membership,
+                          or foundational programme.
                         </p>
-                        <div className="space-y-1.5">
-                          {accessPlans.map((plan: any) => (
-                            <label
-                              key={plan.id}
-                              className="flex items-center gap-2 text-xs font-semibold text-gray-800 cursor-pointer rounded-lg border border-gray-200 bg-white p-2"
-                            >
-                              <input
-                                type="checkbox"
-                                checked={isAccessPlanSelected(plan.id)}
-                                onChange={() => toggleAccessPlanTarget(plan.id)}
-                                className="rounded border-gray-300"
-                              />
-                              <span>
-                                {plan.name}
-                                <span className="ml-1 font-normal text-gray-400">
-                                  · {plan.durationDays} days
-                                </span>
-                              </span>
-                            </label>
-                          ))}
-                          {accessPlans.length === 0 && (
-                            <p className="text-[11px] text-gray-400">
-                              No active access passes available.
-                            </p>
-                          )}
-                        </div>
                       </div>
-
-                      <p className="text-[11px] text-gray-400">
-                        Specific targets replace the Availability scope. A user is eligible when
-                        any selected target matches their active trial, membership, or access pass.
-                      </p>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
 
                 {/* Task Source */}

@@ -39,8 +39,8 @@ export default function FoundationalAccessPublicPage() {
   const programmes = catalogRes?.data ?? []
   const [openFaq, setOpenFaq] = useState<number | null>(0)
 
-  const startProgramme = (programmeId: string, optionId: string) => {
-    const intent = { route: 'FOUNDATIONAL_ACCESS', programmeId, optionId }
+  const startProgramme = (programmeId: string) => {
+    const intent = { route: 'FOUNDATIONAL_ACCESS', programmeId }
     try {
       sessionStorage.setItem('mcom_onboarding_intent', JSON.stringify(intent))
     } catch {
@@ -71,10 +71,10 @@ export default function FoundationalAccessPublicPage() {
             </p>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
               <a
-                href="#options"
+                href="#programmes"
                 className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm"
               >
-                View programme options <ArrowRight className="w-4 h-4" />
+                View programmes <ArrowRight className="w-4 h-4" />
               </a>
               <Link
                 to="/pricing"
@@ -103,10 +103,10 @@ export default function FoundationalAccessPublicPage() {
         ))}
       </section>
 
-      <section id="options" className="scroll-mt-24 py-12 px-6 max-w-5xl mx-auto">
-        <h2 className="text-2xl font-bold tracking-tight text-slate-950 text-center">Choose your programme duration</h2>
+      <section id="programmes" className="scroll-mt-24 py-12 px-6 max-w-5xl mx-auto">
+        <h2 className="text-2xl font-bold tracking-tight text-slate-950 text-center">Choose your programme</h2>
         <p className="text-sm text-gray-500 text-center mt-1">
-          Durations and prices are configured live by the CHS team.
+          Transparent, one-off pricing with structured guidance from the CHS team.
         </p>
         {isLoading ? (
           <div className="py-12 text-center text-sm text-gray-400">Loading programmes…</div>
@@ -115,52 +115,63 @@ export default function FoundationalAccessPublicPage() {
             No programmes are open for enrolment right now. Check back soon.
           </div>
         ) : (
-          programmes.map((programme) => (
-            <div key={programme.id} className="mt-8 rounded-3xl border border-gray-100 bg-white p-6 shadow-sm">
-              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                <div>
-                  <h3 className="text-xl font-bold text-gray-900">{programme.name}</h3>
-                  <p className="text-sm text-gray-500 mt-1 max-w-2xl">{programme.description}</p>
-                </div>
-                <span className="text-[11px] font-bold uppercase tracking-wider text-orange-600 bg-orange-50 border border-orange-200 rounded-full px-2.5 py-1 shrink-0">
-                  {programme.deliveryMode} delivery
-                </span>
-              </div>
-              {Array.isArray(programme.objectives) && programme.objectives.length > 0 && (
-                <ul className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-gray-600">
-                  {programme.objectives.map((objective) => (
-                    <li key={objective} className="flex items-start gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" /> {objective}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className="-mx-6 mt-5 flex snap-x snap-mandatory gap-3 overflow-x-auto px-6 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 sm:pb-0">
-                {programme.options.map((option) => (
+          <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-6">
+            {programmes.map((programme) => {
+              const isFree = programme.requiresPayment === false || !(Number(programme.price) > 0)
+              const highlights =
+                Array.isArray(programme.features) && programme.features.length > 0
+                  ? programme.features
+                  : Array.isArray(programme.objectives)
+                    ? programme.objectives
+                    : []
+              return (
+                <div
+                  key={programme.id}
+                  className="rounded-3xl border border-gray-200 bg-white p-6 shadow-sm hover:border-orange-300 hover:shadow-md transition-all flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-xl font-bold text-gray-900">{programme.name}</h3>
+                        <p className="text-sm text-gray-500 mt-1">{programme.shortDescription || programme.description}</p>
+                      </div>
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-orange-600 bg-orange-50 border border-orange-200 rounded-full px-2.5 py-1 shrink-0">
+                        {programme.deliveryMode}
+                      </span>
+                    </div>
+
+                    <div className="mt-5 flex items-baseline gap-2">
+                      <span className="text-3xl font-black text-gray-900">
+                        {isFree ? 'Free' : `£${Number(programme.price).toFixed(2)}`}
+                      </span>
+                      <span className="text-xs text-gray-500 inline-flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5" /> {programme.durationDays} days access
+                      </span>
+                    </div>
+
+                    {highlights.length > 0 && (
+                      <ul className="mt-5 space-y-2 text-sm text-gray-600">
+                        {highlights.map((item) => (
+                          <li key={item} className="flex items-start gap-2">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
                   <button
-                    key={option.id}
                     type="button"
-                    onClick={() => startProgramme(programme.id, option.id)}
-                    className="min-w-[75%] flex-none snap-start text-left rounded-2xl border border-gray-200 hover:border-orange-400 p-4 transition-all hover:shadow-md sm:min-w-0"
+                    onClick={() => startProgramme(programme.id)}
+                    className="mt-6 w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold text-sm transition-colors"
                   >
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-gray-400">{option.name}</div>
-                    <div className="mt-1 text-2xl font-black text-gray-900">
-                      {programme.requiresPayment === false
-                        ? 'Free'
-                        : `£${Number(option.price).toFixed(2)}`}
-                    </div>
-                    <div className="text-xs text-gray-500 flex items-center gap-1 mt-1">
-                      <Clock className="w-3.5 h-3.5" /> {option.durationDays} days
-                      {programme.requiresPayment === false ? ' · no payment required' : ''}
-                    </div>
-                    <span className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-orange-600">
-                      Get started <ArrowRight className="w-3.5 h-3.5" />
-                    </span>
+                    Get started <ArrowRight className="w-4 h-4" />
                   </button>
-                ))}
-              </div>
-            </div>
-          ))
+                </div>
+              )
+            })}
+          </div>
         )}
       </section>
 

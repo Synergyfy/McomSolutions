@@ -124,11 +124,6 @@ export class QueryEnrolmentsDto {
   @IsString()
   programmeId?: string;
 
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  optionId?: string;
-
   @ApiPropertyOptional({ enum: FoundationalEnrolmentStatus })
   @IsOptional()
   @IsEnum(FoundationalEnrolmentStatus)
@@ -332,10 +327,6 @@ export class ManualGrantDto {
   @ApiProperty()
   @IsString()
   programmeId: string;
-
-  @ApiProperty()
-  @IsString()
-  optionId: string;
 
   @ApiPropertyOptional()
   @IsOptional()

@@ -3,7 +3,16 @@ import { TaskService } from './task.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { getQueueToken } from '@nestjs/bullmq';
 import { TASK_REWARD_QUEUE } from '../queue/queue.constants';
-import { TaskAssignmentStatus, TaskAccessScope, TaskAudience, Role, TaskSource, TaskSubmissionType } from '@prisma/client';
+import {
+  PlanTier,
+  TaskAssignmentStatus,
+  TaskAccessScope,
+  TaskAssignmentTargetKind,
+  TaskAudience,
+  Role,
+  TaskSource,
+  TaskSubmissionType,
+} from '@prisma/client';
 import { ProgrammeService } from '../programme/programme.service';
 import { ProgrammeAccessEligibilityService } from '../programme-access/eligibility.service';
 
@@ -31,10 +40,23 @@ describe('TaskService', () => {
       findMany: jest.fn(),
       findUnique: jest.fn(),
       create: jest.fn(),
+      createMany: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn(),
       aggregate: jest.fn(),
       groupBy: jest.fn(),
+    },
+    membershipPlan: {
+      findMany: jest.fn(),
+    },
+    accessPlan: {
+      findMany: jest.fn(),
+    },
+    foundationalProgramme: {
+      findMany: jest.fn(),
+    },
+    affiliateTask: {
+      findMany: jest.fn(),
     },
     user: {
       findMany: jest.fn(),
@@ -682,6 +704,219 @@ describe('TaskService', () => {
       await expect(service.completeMyTask('assign-1', 'user-1', {})).rejects.toThrow(
         'programme is paused',
       );
+    });
+  });
+
+  describe('combined task targeting & getMyTasks visibility', () => {
+    it('creates a task targeting All Access Passes, a membership variant, and a foundational programme', async () => {
+      mockPrisma.membershipPlan.findMany.mockResolvedValue([
+        { id: 'plan-gold', name: 'Gold Plan', tiers: [{ tier: PlanTier.ProPlus }] },
+      ]);
+      mockPrisma.foundationalProgramme.findMany.mockResolvedValue([
+        { id: 'fp-1', name: 'Launchpad Foundation' },
+      ]);
+      mockPrisma.taskDefinition.create.mockResolvedValue({
+        id: 'task-combo-1',
+        title: 'Combo Task',
+        platform: 'mcom_central',
+      });
+
+      const result = await service.createTaskDefinition({
+        title: 'Combo Task',
+        description: 'Available to multiple target groups',
+        targetAudience: TaskAudience.BUSINESS,
+        featureKey: 'business.logo_uploaded',
+        deadlineDays: 7,
+        targets: [
+          { kind: TaskAssignmentTargetKind.ACCESS_PLAN },
+          {
+            kind: TaskAssignmentTargetKind.MEMBERSHIP_PLAN,
+            membershipPlanId: 'plan-gold',
+            membershipPlanTier: PlanTier.ProPlus,
+          },
+          {
+            kind: TaskAssignmentTargetKind.FOUNDATIONAL_PROGRAMME,
+            foundationalProgrammeId: 'fp-1',
+          },
+        ],
+      });
+
+      expect(result.success).toBe(true);
+      expect(mockPrisma.taskDefinition.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          assignmentTargets: {
+            create: [
+              {
+                kind: TaskAssignmentTargetKind.ACCESS_PLAN,
+                targetKey: 'ACCESS:ALL',
+                membershipPlanId: null,
+                membershipPlanTier: null,
+                accessPlanId: null,
+                foundationalProgrammeId: null,
+              },
+              {
+                kind: TaskAssignmentTargetKind.MEMBERSHIP_PLAN,
+                targetKey: 'MEMBERSHIP:plan-gold:ProPlus',
+                membershipPlanId: 'plan-gold',
+                membershipPlanTier: PlanTier.ProPlus,
+                accessPlanId: null,
+                foundationalProgrammeId: null,
+              },
+              {
+                kind: TaskAssignmentTargetKind.FOUNDATIONAL_PROGRAMME,
+                targetKey: 'FOUNDATIONAL:fp-1',
+                membershipPlanId: null,
+                membershipPlanTier: null,
+                accessPlanId: null,
+                foundationalProgrammeId: 'fp-1',
+              },
+            ],
+          },
+        }),
+      });
+    });
+
+    it('rejects foundational programme targets for customer tasks', async () => {
+      await expect(
+        service.createTaskDefinition({
+          title: 'Customer task',
+          description: 'Desc',
+          targetAudience: TaskAudience.CUSTOMER,
+          submissionType: TaskSubmissionType.TEXT_INPUT,
+          deadlineDays: 7,
+          targets: [{ kind: TaskAssignmentTargetKind.FOUNDATIONAL_PROGRAMME }],
+        }),
+      ).rejects.toThrow('Customers cannot enrol in foundational programmes');
+    });
+
+    it('shows only eligible tasks in getMyTasks while keeping completed history visible', async () => {
+      const future = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000);
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'biz-user-1',
+        role: Role.BUSINESS,
+        businessProfile: { id: 'biz-1' },
+        customerProfile: null,
+      });
+
+      const snapshot = {
+        userId: 'biz-user-1',
+        role: Role.BUSINESS,
+        businessId: 'biz-1',
+        isPaid: false,
+        isTrial: false,
+        membershipPlanId: null,
+        membershipTier: null,
+        activeAccessPlanIds: [],
+        activeFoundationalProgrammeIds: ['fp-1'],
+      };
+      mockEligibility.resolveTargetSnapshot.mockResolvedValue(snapshot);
+      const realMatches = jest.requireActual('../programme-access/eligibility.service')
+        .ProgrammeAccessEligibilityService.prototype.matchesTaskTarget;
+      mockEligibility.matchesAnyTarget.mockImplementation((snap, targets) =>
+        targets.some((t: any) => realMatches(snap, t)),
+      );
+
+      const eligibleTask = {
+        id: 'task-fp-1',
+        title: 'Foundational Task',
+        description: 'For FP 1',
+        accessScope: TaskAccessScope.ALL,
+        deadlineDays: 7,
+        rewardPoints: 0,
+        assignmentTargets: [
+          {
+            kind: TaskAssignmentTargetKind.FOUNDATIONAL_PROGRAMME,
+            targetKey: 'FOUNDATIONAL:fp-1',
+            foundationalProgrammeId: 'fp-1',
+            foundationalProgramme: { name: 'Launchpad Foundation' },
+          },
+        ],
+      };
+      const ineligiblePendingTask = {
+        id: 'task-access-only',
+        title: 'Access Pass Only Task',
+        description: 'Not for this user',
+        accessScope: TaskAccessScope.ALL,
+        deadlineDays: 7,
+        rewardPoints: 0,
+        assignmentTargets: [
+          {
+            kind: TaskAssignmentTargetKind.ACCESS_PLAN,
+            targetKey: 'ACCESS:ALL',
+            accessPlanId: null,
+          },
+        ],
+      };
+      const ineligibleCompletedTask = {
+        id: 'task-completed-history',
+        title: 'Previously Completed Task',
+        description: 'Done earlier',
+        accessScope: TaskAccessScope.ALL,
+        deadlineDays: 7,
+        rewardPoints: 0,
+        assignmentTargets: [
+          {
+            kind: TaskAssignmentTargetKind.ACCESS_PLAN,
+            targetKey: 'ACCESS:ALL',
+            accessPlanId: null,
+          },
+        ],
+      };
+
+      mockPrisma.taskDefinition.findMany.mockResolvedValue([eligibleTask, ineligiblePendingTask]);
+      mockPrisma.userTaskAssignment.findMany
+        .mockResolvedValueOnce([
+          { taskId: 'task-fp-1' },
+          { taskId: 'task-access-only' },
+          { taskId: 'task-completed-history' },
+        ])
+        .mockResolvedValueOnce([
+          {
+            id: 'assign-1',
+            taskId: 'task-fp-1',
+            status: TaskAssignmentStatus.PENDING,
+            assignedAt: new Date(),
+            deadlineAt: future,
+            completedAt: null,
+            rewardGranted: false,
+            rewardPoints: 0,
+            task: eligibleTask,
+            rewardCoupon: null,
+          },
+          {
+            id: 'assign-2',
+            taskId: 'task-access-only',
+            status: TaskAssignmentStatus.PENDING,
+            assignedAt: new Date(),
+            deadlineAt: future,
+            completedAt: null,
+            rewardGranted: false,
+            rewardPoints: 0,
+            task: ineligiblePendingTask,
+            rewardCoupon: null,
+          },
+          {
+            id: 'assign-3',
+            taskId: 'task-completed-history',
+            status: TaskAssignmentStatus.COMPLETED,
+            assignedAt: new Date(),
+            deadlineAt: future,
+            completedAt: new Date(),
+            rewardGranted: false,
+            rewardPoints: 0,
+            task: ineligibleCompletedTask,
+            rewardCoupon: null,
+          },
+        ]);
+      mockPrisma.affiliateTask.findMany.mockResolvedValue([]);
+
+      const result = await service.getMyTasks('biz-user-1');
+
+      expect(result.data.map((t: any) => t.taskId)).toEqual([
+        'task-fp-1',
+        'task-completed-history',
+      ]);
+      expect(result.meta.configuredTaskCount).toBe(1);
     });
   });
 });

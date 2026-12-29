@@ -1,5 +1,5 @@
-import { Body, Controller, Post } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { PostcodeService } from './postcode.service';
 
 @ApiTags('Geography')
@@ -14,5 +14,15 @@ export class GeographyController {
   async validatePostcode(@Body('postcode') postcode: string) {
     const resolved = await this.postcodeService.resolve(postcode || '');
     return { success: true, data: resolved };
+  }
+
+  @Get('postcode-autocomplete')
+  @ApiOperation({
+    summary: 'Autocomplete partial UK postcodes with area details (UK only)',
+  })
+  @ApiQuery({ name: 'q', required: true, description: 'Partial UK postcode (at least 2 characters)' })
+  async autocompletePostcode(@Query('q') q: string) {
+    const suggestions = await this.postcodeService.autocomplete(q || '');
+    return { success: true, data: suggestions };
   }
 }

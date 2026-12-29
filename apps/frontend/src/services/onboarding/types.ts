@@ -18,17 +18,6 @@ export interface RouteSelectionPayload {
   paymentPlan?: 'full' | 'monthly' | 'quarterly' | 'halfYearly';
   accessPlanId?: string;
   programmeId?: string;
-  optionId?: string;
-}
-
-export interface FoundationalProgrammeCatalogOption {
-  id: string;
-  name: string;
-  durationDays: number;
-  price: number;
-  currency: string;
-  sortOrder?: number;
-  optionsConfig?: Record<string, unknown> | null;
 }
 
 export interface FoundationalProgrammeCatalogItem {
@@ -39,17 +28,21 @@ export interface FoundationalProgrammeCatalogItem {
   description: string;
   imageUrl: string | null;
   objectives: string[] | null;
+  price: number;
+  currency: string;
+  durationDays: number;
+  features: string[];
   deliveryMode: 'CHS' | 'EXTERNAL' | 'HYBRID';
   availableFrom: string | null;
   availableUntil: string | null;
   requiresPayment?: boolean;
-  options: FoundationalProgrammeCatalogOption[];
 }
 
 export interface OnboardingCatalogMembershipTier {
   tier: 'Standard' | 'Pro' | 'ProPlus';
   durationDays: number;
   fullPrice: number;
+  features: string[];
   paymentOptions: Array<{
     paymentPlan: string;
     installments: number;
@@ -132,7 +125,6 @@ export interface OnboardingState {
       enrolmentId: string;
       status: string;
       programmeName: string;
-      optionName: string;
       startsAt: string | null;
       endsAt: string | null;
       progressPercent: number;

@@ -1138,53 +1138,25 @@ async function main() {
       },
     });
   }
-  if (foundationalProgramme.currentVersionId !== foundationalVersion.id) {
-    await prisma.foundationalProgramme.update({
-      where: { id: foundationalProgramme.id },
-      data: {
-        currentVersionId: foundationalVersion.id,
-        status: FoundationalProgrammeStatus.PUBLISHED,
-      },
-    });
-  }
-
-  const defaultFoundationalOptions = [
-    { name: '30 Days', durationDays: 30, price: 90, sortOrder: 1 },
-    { name: '60 Days', durationDays: 60, price: 180, sortOrder: 2 },
-    { name: '90 Days', durationDays: 90, price: 270, sortOrder: 3 },
-  ];
-  for (const option of defaultFoundationalOptions) {
-    const existingOption = await prisma.foundationalProgrammeOption.findFirst({
-      where: {
-        programmeId: foundationalProgramme.id,
-        durationDays: option.durationDays,
-      },
-    });
-    if (existingOption) {
-      await prisma.foundationalProgrammeOption.update({
-        where: { id: existingOption.id },
-        data: {
-          name: option.name,
-          price: option.price,
-          currency: 'GBP',
-          isActive: true,
-          sortOrder: option.sortOrder,
-        },
-      });
-    } else {
-      await prisma.foundationalProgrammeOption.create({
-        data: {
-          programmeId: foundationalProgramme.id,
-          name: option.name,
-          durationDays: option.durationDays,
-          price: option.price,
-          currency: 'GBP',
-          isActive: true,
-          sortOrder: option.sortOrder,
-        },
-      });
-    }
-  }
+  await prisma.foundationalProgramme.update({
+    where: { id: foundationalProgramme.id },
+    data: {
+      ...(foundationalProgramme.currentVersionId !== foundationalVersion.id
+        ? {
+            currentVersionId: foundationalVersion.id,
+            status: FoundationalProgrammeStatus.PUBLISHED,
+          }
+        : {}),
+      price: 90,
+      currency: 'GBP',
+      durationDays: 30,
+      features: [
+        'Structured 30-day business foundation roadmap',
+        'Guided activities, assessments, and progress tracking',
+        'Tailored next-step recommendations on completion',
+      ],
+    },
+  });
 
   console.log('Seed completed successfully!');
 }

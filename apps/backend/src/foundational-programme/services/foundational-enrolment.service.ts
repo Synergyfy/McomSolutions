@@ -55,7 +55,6 @@ export class FoundationalEnrolmentService {
     businessId: string;
     userId?: string | null;
     programmeId: string;
-    optionId: string;
     provider?: string | null;
     idempotencyKey?: string | null;
     entrySource?: string | null;
@@ -95,17 +94,8 @@ export class FoundationalEnrolmentService {
         if (!version || version.status !== 'PUBLISHED') {
           throw new BadRequestException('Selected programme has no published version');
         }
-
-        const option = await tx.foundationalProgrammeOption.findFirst({
-          where: { id: input.optionId, programmeId: programme.id, isActive: true },
-        });
-        if (
-          !option ||
-          option.durationDays <= 0 ||
-          (option.availableFrom && option.availableFrom > now) ||
-          (option.availableUntil && option.availableUntil < now)
-        ) {
-          throw new BadRequestException('Selected programme option is not currently available');
+        if (programme.durationDays <= 0) {
+          throw new BadRequestException('Selected programme is not currently available');
         }
 
         const settings = mergeVersionSettings(version.settings);
@@ -147,11 +137,9 @@ export class FoundationalEnrolmentService {
               programmeVersionId: version.id,
               programmeVersionNumber: version.versionNumber,
               programmeName: programme.name,
-              optionId: option.id,
-              optionName: option.name,
-              durationDays: option.durationDays,
-              price: option.price,
-              currency: option.currency,
+              durationDays: programme.durationDays,
+              price: programme.price,
+              currency: programme.currency,
               paymentStatus: FoundationalPaymentStatus.PENDING,
               status: FoundationalEnrolmentStatus.PENDING_PAYMENT,
               provider: input.provider ?? null,
@@ -187,13 +175,11 @@ export class FoundationalEnrolmentService {
             userId: input.userId ?? null,
             programmeId: programme.id,
             programmeVersionId: version.id,
-            optionId: option.id,
             programmeName: programme.name,
             programmeVersionNumber: version.versionNumber,
-            optionName: option.name,
-            durationDays: option.durationDays,
-            price: option.price,
-            currency: option.currency,
+            durationDays: programme.durationDays,
+            price: programme.price,
+            currency: programme.currency,
             paymentStatus: FoundationalPaymentStatus.PENDING,
             status: FoundationalEnrolmentStatus.PENDING_PAYMENT,
             provider: input.provider ?? null,
@@ -381,7 +367,6 @@ export class FoundationalEnrolmentService {
           await this.materializeActivities(tx, {
             enrolmentId: enrolment.id,
             programmeVersionId: enrolment.programmeVersionId,
-            optionId: enrolment.optionId,
             startsAt: startsAt ?? now,
           });
         }
@@ -450,7 +435,6 @@ export class FoundationalEnrolmentService {
     input: {
       enrolmentId: string;
       programmeVersionId: string;
-      optionId: string;
       startsAt: Date;
     },
   ): Promise<void> {
@@ -459,7 +443,6 @@ export class FoundationalEnrolmentService {
         versionId: input.programmeVersionId,
         isActive: true,
         section: { isActive: true },
-        OR: [{ options: { none: {} } }, { options: { some: { optionId: input.optionId } } }],
       },
       select: { id: true, dueOffsetDays: true },
     });
@@ -484,8 +467,7 @@ export class FoundationalEnrolmentService {
       id: string;
       businessId: string;
       programmeId: string;
-      optionId: string;
-      optionName: string;
+      programmeName: string;
       price: number;
       currency: string;
     },
@@ -511,7 +493,7 @@ export class FoundationalEnrolmentService {
         data: {
           businessId: enrolment.businessId,
           amount: input.amount,
-          description: `Foundational Access Programme — ${enrolment.optionName}`,
+          description: `Foundational Access Programme — ${enrolment.programmeName}`,
           status: 'paid',
           provider: input.provider ?? 'internal',
           providerPaymentId: reference,
@@ -519,7 +501,6 @@ export class FoundationalEnrolmentService {
             kind: 'foundational',
             enrolmentId: enrolment.id,
             programmeId: enrolment.programmeId,
-            optionId: enrolment.optionId,
             paymentStatus: input.paymentStatus,
           } as Prisma.InputJsonValue,
         },
@@ -889,7 +870,6 @@ export class FoundationalEnrolmentService {
   async adminGrantEnrolment(input: {
     businessId: string;
     programmeId: string;
-    optionId: string;
     actor: FoundationalActor;
     reason?: string;
   }) {
@@ -903,7 +883,6 @@ export class FoundationalEnrolmentService {
       businessId: input.businessId,
       userId: business.userId,
       programmeId: input.programmeId,
-      optionId: input.optionId,
       provider: 'admin_grant',
       entrySource: 'admin_grant',
     });
@@ -1398,8 +1377,6 @@ export class FoundationalEnrolmentService {
     const [
       totalEnrolments,
       byStatus,
-      byOption,
-      options,
       awaitingVerificationCount,
       overdueCount,
       earlyCompletionCount,
@@ -1414,15 +1391,6 @@ export class FoundationalEnrolmentService {
         by: ['status'],
         where: { programmeId },
         _count: { _all: true },
-      }),
-      this.prisma.foundationalEnrolment.groupBy({
-        by: ['optionId'],
-        where: { programmeId },
-        _count: { _all: true },
-      }),
-      this.prisma.foundationalProgrammeOption.findMany({
-        where: { programmeId },
-        select: { id: true, name: true, durationDays: true },
       }),
       this.prisma.foundationalEnrolmentActivity.count({
         where: {
@@ -1469,7 +1437,6 @@ export class FoundationalEnrolmentService {
       acc[row.status] = row._count._all;
       return acc;
     }, {});
-    const optionNameById = new Map(options.map((option) => [option.id, option]));
     const completedCount = statusCounts[FoundationalEnrolmentStatus.COMPLETED] ?? 0;
     const activeCount =
       (statusCounts[FoundationalEnrolmentStatus.ACTIVE] ?? 0) +
@@ -1508,12 +1475,6 @@ export class FoundationalEnrolmentService {
         revenuePaid: paidAggregate._sum.price ?? 0,
         waivedEnrolments: waivedCount,
         byStatus: statusCounts,
-        byOption: byOption.map((row) => ({
-          optionId: row.optionId,
-          optionName: optionNameById.get(row.optionId)?.name ?? row.optionId,
-          durationDays: optionNameById.get(row.optionId)?.durationDays ?? null,
-          count: row._count._all,
-        })),
         progressionOutcomes: progressionByOutcome.map((row) => ({
           outcomeType: row.outcomeType,
           count: row._count._all,
@@ -1657,7 +1618,6 @@ export class FoundationalEnrolmentService {
       limit?: number;
       search?: string;
       programmeId?: string;
-      optionId?: string;
       status?: string;
       staffUserId?: string;
       awaitingVerification?: boolean;
@@ -1674,7 +1634,6 @@ export class FoundationalEnrolmentService {
 
     const where: Prisma.FoundationalEnrolmentWhereInput = {
       ...(query.programmeId ? { programmeId: query.programmeId } : {}),
-      ...(query.optionId ? { optionId: query.optionId } : {}),
       ...(query.status ? { status: query.status as FoundationalEnrolmentStatus } : {}),
       ...(query.startFrom || query.startTo
         ? {
@@ -1716,7 +1675,6 @@ export class FoundationalEnrolmentService {
           paymentStatus: true,
           programmeName: true,
           programmeVersionNumber: true,
-          optionName: true,
           durationDays: true,
           price: true,
           currency: true,
@@ -1822,7 +1780,6 @@ export class FoundationalEnrolmentService {
         programme: {
           select: { id: true, name: true, slug: true, status: true },
         },
-        option: { select: { id: true, name: true, durationDays: true, price: true, currency: true } },
         activities: {
           orderBy: { createdAt: 'asc' },
           include: {

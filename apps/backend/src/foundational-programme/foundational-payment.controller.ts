@@ -28,7 +28,7 @@ export class FoundationalPaymentController {
   constructor(private readonly payments: FoundationalPaymentService) {}
 
   @Post('stripe/initiate')
-  @ApiOperation({ summary: 'Initiate Stripe payment for a Foundational Access Programme option' })
+  @ApiOperation({ summary: 'Initiate Stripe payment for a Foundational Access Programme' })
   @ApiBody({ type: FoundationalInitiateDto })
   stripeInitiate(@Req() req: any, @Body() dto: FoundationalInitiateDto) {
     return this.payments.stripeInitiate(req.user?.userId || req.user?.id, dto);
@@ -42,7 +42,7 @@ export class FoundationalPaymentController {
   }
 
   @Post('paypal/initiate')
-  @ApiOperation({ summary: 'Initiate PayPal payment for a Foundational Access Programme option' })
+  @ApiOperation({ summary: 'Initiate PayPal payment for a Foundational Access Programme' })
   @ApiBody({ type: FoundationalPaypalInitiateDto })
   paypalInitiate(@Req() req: any, @Body() dto: FoundationalPaypalInitiateDto) {
     return this.payments.paypalInitiate(req.user?.userId || req.user?.id, dto);
@@ -57,7 +57,7 @@ export class FoundationalPaymentController {
 
   @Post('wallet')
   @ApiOperation({
-    summary: 'Pay for a Foundational Access Programme option with the MCOM Wallet',
+    summary: 'Pay for a Foundational Access Programme with the MCOM Wallet',
   })
   @ApiBody({ type: FoundationalInitiateDto })
   walletPurchase(
@@ -67,14 +67,14 @@ export class FoundationalPaymentController {
   ) {
     return this.payments.walletPurchase(
       req.user?.userId || req.user?.id,
-      { programmeId: dto.programmeId, optionId: dto.optionId },
+      { programmeId: dto.programmeId },
       idempotencyKey,
     );
   }
 
   @Post('enrol')
   @ApiOperation({
-    summary: 'Enrol directly on a free/waived programme option (no payment required)',
+    summary: 'Enrol directly on a free/waived programme (no payment required)',
   })
   @ApiBody({ type: FoundationalInitiateDto })
   enrolFree(
@@ -84,7 +84,6 @@ export class FoundationalPaymentController {
   ) {
     return this.payments.enrolWithoutPayment(req.user?.userId || req.user?.id, {
       programmeId: dto.programmeId,
-      optionId: dto.optionId,
       idempotencyKey,
     });
   }

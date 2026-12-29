@@ -112,7 +112,6 @@ export class FoundationalPaymentService {
     status: string;
     paymentStatus: string;
     programmeName: string;
-    optionName: string;
     durationDays: number;
     price: number;
     currency: string;
@@ -124,7 +123,6 @@ export class FoundationalPaymentService {
       status: enrolment.status,
       paymentStatus: enrolment.paymentStatus,
       programmeName: enrolment.programmeName,
-      optionName: enrolment.optionName,
       durationDays: enrolment.durationDays,
       price: enrolment.price,
       currency: enrolment.currency,
@@ -137,14 +135,13 @@ export class FoundationalPaymentService {
 
   async stripeInitiate(
     userId: string,
-    input: { programmeId: string; optionId: string; idempotencyKey?: string },
+    input: { programmeId: string; idempotencyKey?: string },
   ) {
     const businessId = await this.resolveBusinessId(userId);
     const enrolment = await this.enrolments.prepareEnrolmentForPayment({
       businessId,
       userId,
       programmeId: input.programmeId,
-      optionId: input.optionId,
       provider: 'stripe',
       idempotencyKey: input.idempotencyKey,
       entrySource: 'direct',
@@ -191,9 +188,8 @@ export class FoundationalPaymentService {
           userId,
           enrolmentId: enrolment.id,
           programmeId: enrolment.programmeId,
-          optionId: enrolment.optionId,
         },
-        description: `Foundational Access Programme — ${enrolment.optionName}`,
+        description: `Foundational Access Programme — ${enrolment.programmeName}`,
       },
       { idempotencyKey: stripeIdempotencyKey },
     );
@@ -213,7 +209,6 @@ export class FoundationalPaymentService {
           finalAmount: enrolment.price,
           currency: enrolment.currency,
           programmeName: enrolment.programmeName,
-          optionName: enrolment.optionName,
           durationDays: enrolment.durationDays,
         },
       },
@@ -295,7 +290,6 @@ export class FoundationalPaymentService {
     userId: string,
     input: {
       programmeId: string;
-      optionId: string;
       returnUrl?: string;
       cancelUrl?: string;
       idempotencyKey?: string;
@@ -306,7 +300,6 @@ export class FoundationalPaymentService {
       businessId,
       userId,
       programmeId: input.programmeId,
-      optionId: input.optionId,
       provider: 'paypal',
       idempotencyKey: input.idempotencyKey,
       entrySource: 'direct',
@@ -358,7 +351,7 @@ export class FoundationalPaymentService {
               currency_code: (enrolment.currency || 'GBP').toUpperCase(),
               value: enrolment.price.toFixed(2),
             },
-            description: `Foundational Access Programme — ${enrolment.optionName}`,
+            description: `Foundational Access Programme — ${enrolment.programmeName}`,
             custom_id: `FOUNDATIONAL|${businessId}|${enrolment.id}`,
           },
         ],
@@ -399,7 +392,6 @@ export class FoundationalPaymentService {
           finalAmount: enrolment.price,
           currency: enrolment.currency,
           programmeName: enrolment.programmeName,
-          optionName: enrolment.optionName,
           durationDays: enrolment.durationDays,
         },
       },
@@ -563,17 +555,16 @@ export class FoundationalPaymentService {
 
   async enrolWithoutPayment(
     userId: string,
-    input: { programmeId: string; optionId: string; idempotencyKey?: string },
+    input: { programmeId: string; idempotencyKey?: string },
   ) {
     const businessId = await this.resolveBusinessId(userId);
     const idempotencyKey =
       input.idempotencyKey?.trim() ||
-      `foundational-free:${businessId}:${input.programmeId}:${input.optionId}`;
+      `foundational-free:${businessId}:${input.programmeId}`;
     const enrolment = await this.enrolments.prepareEnrolmentForPayment({
       businessId,
       userId,
       programmeId: input.programmeId,
-      optionId: input.optionId,
       provider: 'free',
       idempotencyKey,
       entrySource: 'direct',
@@ -590,7 +581,7 @@ export class FoundationalPaymentService {
     }
     if (!(await this.shouldBypassPayment(enrolment))) {
       throw new BadRequestException(
-        'Payment is required for this programme option — use Stripe, PayPal or wallet checkout.',
+        'Payment is required for this programme — use Stripe, PayPal or wallet checkout.',
       );
     }
     const activated = await this.enrolments.activateEnrolment(enrolment.id, {
@@ -610,7 +601,7 @@ export class FoundationalPaymentService {
 
   async walletPurchase(
     userId: string,
-    input: { programmeId: string; optionId: string },
+    input: { programmeId: string },
     idempotencyKey: string,
   ) {
     if (!idempotencyKey || idempotencyKey.trim().length < 8) {
@@ -644,7 +635,6 @@ export class FoundationalPaymentService {
       businessId,
       userId,
       programmeId: input.programmeId,
-      optionId: input.optionId,
       provider: 'wallet',
       idempotencyKey: `foundational:${key}`,
       entrySource: 'direct',
@@ -676,13 +666,12 @@ export class FoundationalPaymentService {
         userId,
         amount: enrolment.price,
         category: 'PURCHASE' as any,
-        description: `Foundational Access Programme — ${enrolment.optionName}`,
+        description: `Foundational Access Programme — ${enrolment.programmeName}`,
         reference: providerPaymentId,
         metadata: {
           kind: 'foundational',
           enrolmentId: enrolment.id,
           programmeId: enrolment.programmeId,
-          optionId: enrolment.optionId,
         },
       } as any,
       `foundational:${key}`,
@@ -707,7 +696,7 @@ export class FoundationalPaymentService {
             userId,
             amount: receipt.amount,
             category: 'REFUND' as any,
-            description: `Refund — Foundational Access Programme ${enrolment.optionName}`,
+            description: `Refund — Foundational Access Programme ${enrolment.programmeName}`,
             reference: providerPaymentId,
             metadata: {
               kind: 'foundational',

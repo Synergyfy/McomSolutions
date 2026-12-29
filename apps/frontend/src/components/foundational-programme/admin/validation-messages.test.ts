@@ -2,18 +2,19 @@ import { describe, expect, it } from 'vitest'
 import { toFriendlyValidationIssue } from './validation-messages'
 
 describe('toFriendlyValidationIssue', () => {
-  it('explains the missing participation option and points to the add-option form', () => {
-    const issue = toFriendlyValidationIssue('Programme must have at least one active participation option')
-    expect(issue.title).toBe('Add at least one active participation option')
-    expect(issue.description).toContain('duration and price')
-    expect(issue.action).toEqual({ kind: 'add-option' })
-    expect(issue.actionLabel).toBe('Add participation option')
+  it('explains invalid programme duration and points to Details & Pricing', () => {
+    const issue = toFriendlyValidationIssue('Programme must have a duration greater than zero')
+    expect(issue.title).toBe('Set a valid programme duration')
+    expect(issue.description).toContain('at least 1 day')
+    expect(issue.action).toEqual({ kind: 'open-programmes' })
+    expect(issue.actionLabel).toBe('Open Details & Pricing')
   })
 
-  it('links option errors to the matching option editor', () => {
-    const issue = toFriendlyValidationIssue('Option "45 days" must have a duration greater than zero')
-    expect(issue.action).toEqual({ kind: 'edit-option', name: '45 days' })
-    expect(issue.actionLabel).toBe('Fix this option')
+  it('explains invalid programme price and points to Details & Pricing', () => {
+    const issue = toFriendlyValidationIssue('Programme must have a non-negative price')
+    expect(issue.title).toBe('Set a valid programme price')
+    expect(issue.action).toEqual({ kind: 'open-programmes' })
+    expect(issue.actionLabel).toBe('Open Details & Pricing')
   })
 
   it('links section errors to the matching section editor', () => {

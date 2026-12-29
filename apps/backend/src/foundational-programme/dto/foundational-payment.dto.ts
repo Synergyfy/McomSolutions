@@ -7,11 +7,6 @@ export class FoundationalInitiateDto {
   @IsNotEmpty()
   programmeId: string;
 
-  @ApiProperty({ example: 'option-id' })
-  @IsString()
-  @IsNotEmpty()
-  optionId: string;
-
   @ApiPropertyOptional({ example: 'idem-key-12345678' })
   @IsOptional()
   @IsString()
@@ -31,11 +26,6 @@ export class FoundationalPaypalInitiateDto {
   @IsString()
   @IsNotEmpty()
   programmeId: string;
-
-  @ApiProperty({ example: 'option-id' })
-  @IsString()
-  @IsNotEmpty()
-  optionId: string;
 
   @ApiPropertyOptional({ example: 'https://app.example.com/payment/success' })
   @IsOptional()

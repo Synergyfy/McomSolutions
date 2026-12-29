@@ -7,6 +7,7 @@ import {
   TaskAssignmentTargetKind,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { FOUNDATIONAL_ACTIVE_STATUSES } from '../foundational-programme/foundational.constants';
 
 export interface ProgrammeAccessSettings {
   trialFree: boolean;
@@ -46,6 +47,7 @@ export interface TargetSnapshot extends BaseAccess {
   membershipPlanId: string | null;
   membershipTier: PlanTier | null;
   activeAccessPlanIds: string[];
+  activeFoundationalProgrammeIds: string[];
 }
 
 export interface TaskTargetShape {
@@ -54,6 +56,7 @@ export interface TaskTargetShape {
   membershipPlanId?: string | null;
   membershipPlanTier?: PlanTier | null;
   accessPlanId?: string | null;
+  foundationalProgrammeId?: string | null;
 }
 
 /** Profile `MembershipTier` uses `Normal` for the plan `Standard` tier. */
@@ -253,7 +256,7 @@ export class ProgrammeAccessEligibilityService {
       .map((u) => u.businessProfile?.id)
       .filter((id): id is string => Boolean(id));
 
-    const [accessPurchases, plans, mandates, installmentRows] = await Promise.all([
+    const [accessPurchases, plans, mandates, installmentRows, foundationalEnrolments] = await Promise.all([
       businessIds.length
         ? this.prisma.accessPurchase.findMany({
             where: { businessId: { in: businessIds }, status: 'ACTIVE', expiresAt: { gt: now } },
@@ -283,6 +286,15 @@ export class ProgrammeAccessEligibilityService {
             select: { businessId: true, tierId: true },
           })
         : Promise.resolve([] as Array<{ businessId: string; tierId: string }>),
+      businessIds.length && this.prisma.foundationalEnrolment?.findMany
+        ? this.prisma.foundationalEnrolment.findMany({
+            where: {
+              businessId: { in: businessIds },
+              status: { in: FOUNDATIONAL_ACTIVE_STATUSES },
+            },
+            select: { businessId: true, programmeId: true },
+          })
+        : Promise.resolve([] as Array<{ businessId: string; programmeId: string }>),
     ]);
     const tierIds = [...new Set(installmentRows.map((row) => row.tierId).filter(Boolean))];
     const planTiers = tierIds.length
@@ -310,6 +322,14 @@ export class ProgrammeAccessEligibilityService {
       const set = accessPlansByBusiness.get(purchase.businessId) ?? new Set<string>();
       set.add(purchase.accessPlanId);
       accessPlansByBusiness.set(purchase.businessId, set);
+    }
+
+    const foundationalProgrammesByBusiness = new Map<string, Set<string>>();
+    for (const enrolment of foundationalEnrolments) {
+      const set =
+        foundationalProgrammesByBusiness.get(enrolment.businessId) ?? new Set<string>();
+      set.add(enrolment.programmeId);
+      foundationalProgrammesByBusiness.set(enrolment.businessId, set);
     }
 
     const mandateByUser = new Map<string, (typeof mandates)[number]>();
@@ -345,6 +365,9 @@ export class ProgrammeAccessEligibilityService {
       const businessId = profile?.id ?? null;
       const activeAccessPlanIds = businessId
         ? [...(accessPlansByBusiness.get(businessId) ?? new Set<string>())]
+        : [];
+      const activeFoundationalProgrammeIds = businessId
+        ? [...(foundationalProgrammesByBusiness.get(businessId) ?? new Set<string>())]
         : [];
 
       let membershipPlanId: string | null = null;
@@ -383,6 +406,7 @@ export class ProgrammeAccessEligibilityService {
         membershipPlanId,
         membershipTier,
         activeAccessPlanIds,
+        activeFoundationalProgrammeIds,
       });
     }
 
@@ -395,17 +419,25 @@ export class ProgrammeAccessEligibilityService {
       case TaskAssignmentTargetKind.TRIAL:
         return snapshot.isTrial;
       case TaskAssignmentTargetKind.ACCESS_PLAN:
-        return Boolean(
-          target.accessPlanId && snapshot.activeAccessPlanIds.includes(target.accessPlanId),
-        );
+        if (!target.accessPlanId) {
+          return snapshot.activeAccessPlanIds.length > 0;
+        }
+        return snapshot.activeAccessPlanIds.includes(target.accessPlanId);
       case TaskAssignmentTargetKind.MEMBERSHIP_PLAN: {
         if (!snapshot.isPaid) return false;
-        if (!target.membershipPlanId) return false;
+        if (!target.membershipPlanId) return true;
         if (snapshot.membershipPlanId !== target.membershipPlanId) return false;
         if (target.membershipPlanTier && snapshot.membershipTier !== target.membershipPlanTier) {
           return false;
         }
         return true;
+      }
+      case TaskAssignmentTargetKind.FOUNDATIONAL_PROGRAMME: {
+        const activeIds = snapshot.activeFoundationalProgrammeIds ?? [];
+        if (!target.foundationalProgrammeId) {
+          return activeIds.length > 0;
+        }
+        return activeIds.includes(target.foundationalProgrammeId);
       }
       default:
         return false;
@@ -433,16 +465,22 @@ export class ProgrammeAccessEligibilityService {
     membershipPlanId?: string | null;
     membershipPlanTier?: PlanTier | null;
     accessPlanId?: string | null;
+    foundationalProgrammeId?: string | null;
   }): string {
     switch (target.kind) {
       case TaskAssignmentTargetKind.TRIAL:
         return 'TRIAL';
       case TaskAssignmentTargetKind.MEMBERSHIP_PLAN:
-        return `MEMBERSHIP:${target.membershipPlanId ?? ''}${
+        if (!target.membershipPlanId) return 'MEMBERSHIP:ALL';
+        return `MEMBERSHIP:${target.membershipPlanId}${
           target.membershipPlanTier ? `:${target.membershipPlanTier}` : ''
         }`;
       case TaskAssignmentTargetKind.ACCESS_PLAN:
-        return `ACCESS:${target.accessPlanId ?? ''}`;
+        return target.accessPlanId ? `ACCESS:${target.accessPlanId}` : 'ACCESS:ALL';
+      case TaskAssignmentTargetKind.FOUNDATIONAL_PROGRAMME:
+        return target.foundationalProgrammeId
+          ? `FOUNDATIONAL:${target.foundationalProgrammeId}`
+          : 'FOUNDATIONAL:ALL';
       default:
         return `UNKNOWN:${target.kind}`;
     }
@@ -450,13 +488,15 @@ export class ProgrammeAccessEligibilityService {
 
   /**
    * Order targets by matching priority: explicit membership plans, then access
-   * passes, then trial. Within a kind the original (createdAt) order is kept.
+   * passes, then foundational programmes, then trial. Within a kind the
+   * original (createdAt) order is kept.
    */
   orderTargetsByPriority<T extends TaskTargetShape>(targets: T[]): T[] {
     const weight: Record<TaskAssignmentTargetKind, number> = {
       [TaskAssignmentTargetKind.MEMBERSHIP_PLAN]: 0,
       [TaskAssignmentTargetKind.ACCESS_PLAN]: 1,
-      [TaskAssignmentTargetKind.TRIAL]: 2,
+      [TaskAssignmentTargetKind.FOUNDATIONAL_PROGRAMME]: 2,
+      [TaskAssignmentTargetKind.TRIAL]: 3,
     };
     return [...targets].sort((a, b) => weight[a.kind] - weight[b.kind]);
   }
