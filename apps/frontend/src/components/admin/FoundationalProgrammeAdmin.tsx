@@ -47,50 +47,56 @@ const WIZARD_STEPS = [
   {
     id: 'details',
     label: 'Details & Pricing',
+    shortLabel: 'Details',
+    group: 'setup',
     icon: Settings2,
-    step: 1,
     description:
-      'Set the programme name, delivery mode, description, price, duration, and the features included for businesses.',
+      'Set the programme name, delivery mode, description, price, duration, and included features.',
   },
   {
     id: 'builder',
     label: 'Content Builder',
+    shortLabel: 'Content',
+    group: 'setup',
     icon: Layers,
-    step: 2,
     description:
-      'Build the sections, activities and questions participants complete. Edit a draft safely, then publish it to make the changes live.',
+      'Build sections, activities, and questions in a draft, then publish to make changes live.',
   },
   {
     id: 'rules',
     label: 'Progression Rules',
+    shortLabel: 'Rules',
+    group: 'setup',
     icon: GitBranch,
-    step: 3,
     description:
-      'Set simple WHEN → THEN rules that recommend an Access Pass, Membership or next step based on what a business answers or scores.',
+      'Define WHEN → THEN rules that recommend an Access Pass, Membership, or next step based on answers or scores.',
   },
   {
     id: 'participants',
     label: 'Participants',
+    shortLabel: 'Participants',
+    group: 'operations',
     icon: Users,
-    step: 4,
     description:
-      'See businesses enrolled in this programme, verify or exempt activities, pause or extend time, send updates and assign staff.',
+      'Manage enrolled businesses — verify or exempt activities, pause or extend time, send updates, and assign staff.',
   },
   {
     id: 'reviews',
     label: 'Reviews',
+    shortLabel: 'Reviews',
+    group: 'operations',
     icon: ClipboardCheck,
-    step: 5,
     description:
-      'Approve, request changes on, or reject participant submissions for this programme that need a staff check.',
+      'Approve, request changes on, or reject participant submissions awaiting staff verification.',
   },
   {
     id: 'analytics',
     label: 'Analytics',
+    shortLabel: 'Analytics',
+    group: 'operations',
     icon: BarChart3,
-    step: 6,
     description:
-      'See enrolment counts, completion rates, revenue and recommended outcomes for this programme.',
+      'Track enrolments, completion rates, revenue, and recommended outcomes for this programme.',
   },
 ] as const
 
@@ -742,11 +748,10 @@ export default function FoundationalProgrammeAdmin() {
     )
   }
 
-  // ─── VIEW 2: Programme Configuration Wizard ─────────────────────────────────
+  // ─── VIEW 2: Programme Workspace ────────────────────────────────────────────
   const activeStep = WIZARD_STEPS.find((item) => item.id === step) ?? WIZARD_STEPS[0]
-  const activeStepIndex = WIZARD_STEPS.findIndex((item) => item.id === activeStep.id)
-  const prevStep = activeStepIndex > 0 ? WIZARD_STEPS[activeStepIndex - 1] : null
-  const nextStep = activeStepIndex < WIZARD_STEPS.length - 1 ? WIZARD_STEPS[activeStepIndex + 1] : null
+  const setupSteps = WIZARD_STEPS.filter((item) => item.group === 'setup')
+  const operationsSteps = WIZARD_STEPS.filter((item) => item.group === 'operations')
 
   if ((programmes.isLoading || selectedProgrammeDetail.isLoading) && !activeProgramme) {
     return (
@@ -783,89 +788,49 @@ export default function FoundationalProgrammeAdmin() {
 
   const activeVersionObj = versions.find((v) => v.id === selectedVersionId)
 
+  const renderTabButton = (item: (typeof WIZARD_STEPS)[number]) => {
+    const isActive = step === item.id
+    return (
+      <button
+        key={item.id}
+        type="button"
+        role="tab"
+        aria-selected={isActive}
+        aria-current={isActive ? 'page' : undefined}
+        title={item.description}
+        onClick={() => selectStep(item.id)}
+        className={cn(
+          'relative inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-bold whitespace-nowrap transition-colors border-b-2 -mb-px',
+          isActive
+            ? 'border-orange-600 text-orange-700'
+            : 'border-transparent text-gray-500 hover:text-gray-900 hover:border-gray-300',
+        )}
+      >
+        <item.icon className={cn('w-3.5 h-3.5', isActive ? 'text-orange-600' : 'text-gray-400')} />
+        {item.label}
+      </button>
+    )
+  }
+
   return (
-    <div className="space-y-5">
-      {/* Wizard Header + Stepper */}
-      <div className="rounded-2xl border border-gray-200 bg-white shadow-sm overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-gray-100 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-4">
+      {/* Compact Programme Header + Grouped Navigation Tabs */}
+      <div className="rounded-2xl border border-gray-200 bg-white shadow-sm">
+        <div className="px-4 sm:px-5 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={closeProgrammeWizard}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 -ml-2 rounded-lg text-xs font-bold text-gray-600 hover:text-gray-900 hover:bg-gray-100 transition-colors"
+              className="inline-flex items-center gap-1 px-2 py-1 -ml-1.5 rounded-lg text-xs font-bold text-gray-500 hover:text-gray-900 hover:bg-gray-100 transition-colors shrink-0"
+              title="Back to all programmes"
             >
-              <ArrowLeft className="w-3.5 h-3.5" /> All programmes
+              <ArrowLeft className="w-3.5 h-3.5" /> Programmes
             </button>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {activeProgramme.status === 'PUBLISHED' && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    run(
-                      () =>
-                        updateProgramme.mutateAsync({
-                          id: activeProgramme.id,
-                          data: { status: 'PAUSED' },
-                        }),
-                      'Programme paused for new enrolments.',
-                    )
-                  }
-                  title="Stops new businesses from joining. Existing participants can continue."
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-200 text-xs font-bold text-amber-700 hover:bg-amber-50"
-                >
-                  <PauseCircle className="w-3.5 h-3.5" /> Pause enrolments
-                </button>
-              )}
-              {activeProgramme.status === 'PAUSED' && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    run(
-                      () =>
-                        updateProgramme.mutateAsync({
-                          id: activeProgramme.id,
-                          data: { status: 'PUBLISHED' },
-                        }),
-                      'Programme resumed.',
-                    )
-                  }
-                  title="Lets new businesses join the programme again."
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 text-xs font-bold text-emerald-700 hover:bg-emerald-50"
-                >
-                  <PlayCircle className="w-3.5 h-3.5" /> Resume enrolments
-                </button>
-              )}
-              {activeProgramme.status !== 'ARCHIVED' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (
-                      !window.confirm(
-                        `Delete "${activeProgramme.name}"? This cannot be undone.`,
-                      )
-                    ) {
-                      return
-                    }
-                    run(async () => {
-                      await deleteProgramme.mutateAsync(activeProgramme.id)
-                      closeProgrammeWizard()
-                    }, 'Programme deleted.')
-                  }}
-                  title="Deletes this programme. Only use if no one needs the history."
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-red-200 text-xs font-bold text-red-600 hover:bg-red-50"
-                >
-                  <Trash2 className="w-3.5 h-3.5" /> Delete
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h2 className="text-lg font-black text-gray-900">{activeProgramme.name}</h2>
+            <span className="text-gray-300 select-none">/</span>
+            <h2 className="text-base font-black text-gray-900 truncate">{activeProgramme.name}</h2>
             <span
               className={cn(
-                'px-2.5 py-0.5 rounded-full border text-[10px] font-bold uppercase',
+                'px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase',
                 STATUS_BADGE_CLASSES[activeProgramme.status] ??
                   'bg-gray-100 text-gray-600 border-gray-200',
               )}
@@ -873,204 +838,222 @@ export default function FoundationalProgrammeAdmin() {
               {activeProgramme.status}
             </span>
             {activeProgramme.currentVersion && (
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-[10px] font-bold text-emerald-700">
+              <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-[10px] font-bold text-emerald-700">
                 v{activeProgramme.currentVersion.versionNumber} live
               </span>
             )}
-            <span className="px-2.5 py-0.5 rounded-full bg-gray-100 text-[10px] font-bold text-gray-600">
+            <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-gray-100 text-[10px] font-semibold text-gray-600">
               {DELIVERY_MODE_LABELS[activeProgramme.deliveryMode] ?? activeProgramme.deliveryMode}
             </span>
           </div>
-          {(activeProgramme.shortDescription || activeProgramme.description) && (
-            <p className="text-xs text-gray-500">
-              {activeProgramme.shortDescription || activeProgramme.description}
-            </p>
-          )}
+
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {activeProgramme.status === 'PUBLISHED' && (
+              <button
+                type="button"
+                onClick={() =>
+                  run(
+                    () =>
+                      updateProgramme.mutateAsync({
+                        id: activeProgramme.id,
+                        data: { status: 'PAUSED' },
+                      }),
+                    'Programme paused for new enrolments.',
+                  )
+                }
+                title="Stops new businesses from joining. Existing participants can continue."
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-200 text-xs font-bold text-amber-700 hover:bg-amber-50"
+              >
+                <PauseCircle className="w-3.5 h-3.5" /> Pause
+              </button>
+            )}
+            {activeProgramme.status === 'PAUSED' && (
+              <button
+                type="button"
+                onClick={() =>
+                  run(
+                    () =>
+                      updateProgramme.mutateAsync({
+                        id: activeProgramme.id,
+                        data: { status: 'PUBLISHED' },
+                      }),
+                    'Programme resumed.',
+                  )
+                }
+                title="Lets new businesses join the programme again."
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-200 text-xs font-bold text-emerald-700 hover:bg-emerald-50"
+              >
+                <PlayCircle className="w-3.5 h-3.5" /> Resume
+              </button>
+            )}
+            {activeProgramme.status !== 'ARCHIVED' && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    !window.confirm(
+                      `Delete "${activeProgramme.name}"? This cannot be undone.`,
+                    )
+                  ) {
+                    return
+                  }
+                  run(async () => {
+                    await deleteProgramme.mutateAsync(activeProgramme.id)
+                    closeProgrammeWizard()
+                  }, 'Programme deleted.')
+                }}
+                title="Deletes this programme. Only use if no one needs the history."
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-red-200 text-xs font-bold text-red-600 hover:bg-red-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Delete
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* Wizard Stepper */}
+        {/* Grouped Underline Tabs */}
         <div
-          className="px-4 py-3 bg-gray-50/70 border-b border-gray-100 flex flex-wrap gap-2"
+          className="px-4 sm:px-5 border-t border-gray-100 flex items-center gap-1 overflow-x-auto"
           role="tablist"
-          aria-label="Programme configuration wizard steps"
+          aria-label="Programme sections"
         >
-          {WIZARD_STEPS.map((item) => {
-            const isActive = step === item.id
-            return (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                aria-current={isActive ? 'step' : undefined}
-                title={`Step ${item.step}: ${item.description}`}
-                onClick={() => selectStep(item.id)}
-                className={cn(
-                  'inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all',
-                  isActive
-                    ? 'bg-orange-600 text-white border-orange-600 shadow-sm'
-                    : 'bg-white text-gray-700 border-gray-200 hover:border-orange-200 hover:bg-orange-50/40',
-                )}
-              >
-                <span
-                  className={cn(
-                    'inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-black',
-                    isActive ? 'bg-white/25 text-white' : 'bg-gray-100 text-gray-500',
-                  )}
-                  aria-hidden="true"
-                >
-                  {item.step}
-                </span>
-                <item.icon className="w-3.5 h-3.5" />
-                {item.label}
-              </button>
-            )
-          })}
+          <div className="flex items-center gap-0.5">
+            {setupSteps.map(renderTabButton)}
+          </div>
+          <span className="h-4 w-px bg-gray-200 mx-2 shrink-0" aria-hidden="true" />
+          <div className="flex items-center gap-0.5">
+            {operationsSteps.map(renderTabButton)}
+          </div>
         </div>
 
-        {/* Current Step Banner */}
-        <div className="px-4 sm:px-5 py-3 bg-white flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-start gap-2.5 min-w-0">
-            <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-orange-50 text-[11px] font-black text-orange-600">
-              {activeStep.step}
-            </span>
-            <div className="min-w-0">
-              <p className="font-bold text-gray-900 flex items-center gap-1.5">
-                Step {activeStep.step} of {WIZARD_STEPS.length}: {activeStep.label}
-                <FieldTooltip text={activeStep.description} label="About this step" />
-              </p>
-              <p className="text-[11px] leading-4 text-gray-500">{activeStep.description}</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {prevStep && (
-              <button
-                type="button"
-                onClick={() => selectStep(prevStep.id)}
-                className="inline-flex items-center gap-1 rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-bold text-gray-600 hover:bg-gray-50"
-              >
-                <ArrowLeft className="w-3 h-3" /> {prevStep.label}
-              </button>
-            )}
-            {nextStep && (
-              <button
-                type="button"
-                onClick={() => selectStep(nextStep.id)}
-                className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-slate-800"
-              >
-                Next: {nextStep.label} <ArrowRight className="w-3 h-3" />
-              </button>
-            )}
-          </div>
+        {/* Compact Contextual Helper Strip */}
+        <div className="px-4 sm:px-5 py-2 bg-gray-50/70 border-t border-gray-100 rounded-b-2xl flex items-center justify-between gap-2 text-[11px] text-gray-500">
+          <p className="flex items-center gap-1.5 min-w-0">
+            <span className="font-semibold text-gray-700 shrink-0">{activeStep.label}:</span>
+            <span className="truncate">{activeStep.description}</span>
+            <FieldTooltip text={activeStep.description} label={`About ${activeStep.label}`} />
+          </p>
+          <span className="hidden md:inline text-[10px] font-semibold text-gray-400 shrink-0">
+            {formatProgrammePriceSummary(activeProgramme)}
+          </span>
         </div>
       </div>
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700 flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" /> {error}
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700 flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" /> {error}
+          </span>
+          <button type="button" onClick={() => setError(null)} className="text-red-400 hover:text-red-700">
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
       {message && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-700 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" /> {message}
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-700 flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" /> {message}
+          </span>
+          <button type="button" onClick={() => setMessage(null)} className="text-emerald-400 hover:text-emerald-700">
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
-      {/* STEP 1: Details, Pricing & Features */}
+      {/* STEP 1: Details, Pricing & Features (Unified 2-column layout) */}
       {step === 'details' && (
-        <div className="space-y-5">
-          {/* Programme details & pricing form */}
-          <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm space-y-4 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="font-bold text-gray-900 text-sm">Programme details &amp; pricing</h3>
-                <p className="text-[11px] text-gray-500">
-                  The name, price, duration, summary, description and delivery mode shown to
-                  businesses and staff.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleSaveDetails}
-                disabled={updateProgramme.isPending || !detailsDirty}
-                className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold disabled:opacity-50 transition-colors"
-              >
-                {updateProgramme.isPending ? 'Saving…' : 'Save changes'}
-              </button>
-            </div>
-
-            <ProgrammeFormFields
-              name={editProgName}
-              onNameChange={setEditProgName}
-              shortDescription={editProgShort}
-              onShortDescriptionChange={setEditProgShort}
-              description={editProgDesc}
-              onDescriptionChange={setEditProgDesc}
-              deliveryMode={editProgDelivery}
-              onDeliveryModeChange={setEditProgDelivery}
-              price={editProgPrice}
-              onPriceChange={setEditProgPrice}
-              durationDays={editProgDays}
-              onDurationDaysChange={setEditProgDays}
-            />
-
-            <FormFootnote>
-              Updates the programme's public name, price, duration, summary, description and
-              delivery mode immediately for new enrolments. Existing participants keep the price,
-              duration and content version they joined with.
-            </FormFootnote>
-          </div>
-
-          {/* Programme features editor */}
-          <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <p className="text-sm text-gray-500 leading-relaxed">
-                What this programme includes. Buyers review this list before they pay.{' '}
-                <span className="font-semibold text-gray-700">
-                  Features are optional — leave empty if it has none yet.
-                </span>
-              </p>
+        <div className="rounded-2xl border border-gray-100 bg-white shadow-sm text-xs">
+          <div className="px-5 py-3.5 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h3 className="font-bold text-gray-900 text-sm">Programme details, pricing &amp; features</h3>
               {detailsDirty && (
-                <button
-                  type="button"
-                  onClick={handleSaveDetails}
-                  disabled={updateProgramme.isPending}
-                  className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold disabled:opacity-50 transition-colors shrink-0"
-                >
-                  {updateProgramme.isPending ? 'Saving…' : 'Save changes'}
-                </button>
+                <span className="px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-700">
+                  Unsaved changes
+                </span>
               )}
             </div>
+            <button
+              type="button"
+              onClick={handleSaveDetails}
+              disabled={updateProgramme.isPending || !detailsDirty}
+              className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold disabled:opacity-40 transition-colors"
+            >
+              {updateProgramme.isPending ? 'Saving…' : 'Save changes'}
+            </button>
+          </div>
 
-            <section className="rounded-2xl border border-gray-200 p-4 space-y-2.5 max-w-2xl">
-              <div className="flex items-center gap-2 text-sm font-extrabold text-gray-900">
-                <ListChecks className="w-4 h-4 text-orange-600" />
-                Programme features
+          <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Left: Core Details & Pricing */}
+            <div className="lg:col-span-7 space-y-4">
+              <ProgrammeFormFields
+                name={editProgName}
+                onNameChange={setEditProgName}
+                shortDescription={editProgShort}
+                onShortDescriptionChange={setEditProgShort}
+                description={editProgDesc}
+                onDescriptionChange={setEditProgDesc}
+                deliveryMode={editProgDelivery}
+                onDeliveryModeChange={setEditProgDelivery}
+                price={editProgPrice}
+                onPriceChange={setEditProgPrice}
+                durationDays={editProgDays}
+                onDurationDaysChange={setEditProgDays}
+              />
+              <FormFootnote>
+                Updates the programme's public name, price, duration, summary, description and
+                delivery mode immediately for new enrolments. Existing participants keep the price,
+                duration and content version they joined with.
+              </FormFootnote>
+            </div>
+
+            {/* Right: Programme Features */}
+            <div className="lg:col-span-5 lg:border-l lg:border-gray-100 lg:pl-6 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-gray-900">
+                  <ListChecks className="w-4 h-4 text-orange-600" />
+                  Included features
+                  <FieldTooltip
+                    text="Bullet points shown to businesses before they pay. Optional — leave empty if you don't have a list yet."
+                    label="About programme features"
+                  />
+                </div>
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-gray-100 text-gray-500">
-                  OPTIONAL
+                  Optional
                 </span>
               </div>
+              <p className="text-[11px] text-gray-500 leading-relaxed">
+                Highlight what businesses get in this programme. Buyers review this list before enrolling.
+              </p>
 
-              {editProgFeatures.map((feature, index) => (
-                <div
-                  key={`${feature}-${index}`}
-                  className="flex items-center justify-between gap-2 text-sm bg-gray-50 px-3 py-2.5 rounded-xl min-h-[48px]"
-                >
-                  <span className="text-gray-700 font-medium flex items-center gap-2">
-                    <Check className="w-4 h-4 text-green-500 shrink-0" /> {feature}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveFeature(index)}
-                    aria-label={`Remove ${feature}`}
-                    className="p-2 text-gray-300 hover:text-red-500 min-w-[40px] min-h-[40px] flex items-center justify-center"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
+              <div className="space-y-1.5">
+                {editProgFeatures.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-gray-200 px-3 py-4 text-center text-[11px] text-gray-400">
+                    No features added yet. Add one below if you want a bullet list on the public card.
+                  </p>
+                ) : (
+                  editProgFeatures.map((feature, index) => (
+                    <div
+                      key={`${feature}-${index}`}
+                      className="flex items-center justify-between gap-2 bg-gray-50 px-3 py-2 rounded-xl"
+                    >
+                      <span className="text-gray-700 font-medium flex items-center gap-2 min-w-0">
+                        <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                        <span className="truncate">{feature}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveFeature(index)}
+                        aria-label={`Remove ${feature}`}
+                        className="p-1 text-gray-400 hover:text-red-500 shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
 
-              <div className="flex gap-2">
+              <div className="flex gap-2 pt-1">
                 <input
                   placeholder="Add a programme feature…"
                   value={newFeatureInput}
@@ -1081,18 +1064,18 @@ export default function FoundationalProgrammeAdmin() {
                       handleAddFeature()
                     }
                   }}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-400"
+                  className="w-full px-3 py-2 rounded-xl border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-400"
                 />
                 <button
                   type="button"
                   onClick={handleAddFeature}
                   aria-label="Add programme feature"
-                  className="shrink-0 w-[52px] min-h-[48px] bg-gray-900 hover:bg-gray-800 text-white rounded-xl flex items-center justify-center transition-colors"
+                  className="shrink-0 px-3 py-2 bg-gray-900 hover:bg-gray-800 text-white rounded-xl inline-flex items-center justify-center transition-colors"
                 >
-                  <Plus className="w-5 h-5" />
+                  <Plus className="w-4 h-4" />
                 </button>
               </div>
-            </section>
+            </div>
           </div>
         </div>
       )}
@@ -1113,15 +1096,15 @@ export default function FoundationalProgrammeAdmin() {
 
       {/* STEP 3: Progression Rules */}
       {step === 'rules' && (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {versions.length > 0 && (
-            <div className="rounded-2xl border border-gray-100 bg-white px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="font-bold text-gray-700">Editing rules for version:</span>
+            <div className="rounded-xl border border-gray-100 bg-white px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-gray-600">Version:</span>
                 <select
                   value={selectedVersionId ?? ''}
                   onChange={(e) => setSelectedVersionId(e.target.value)}
-                  className="px-3 py-1.5 rounded-xl border border-gray-200 text-xs font-semibold bg-gray-50"
+                  className="px-2.5 py-1 rounded-lg border border-gray-200 text-xs font-semibold bg-gray-50"
                 >
                   {versions.map((v) => (
                     <option key={v.id} value={v.id}>
@@ -1132,7 +1115,7 @@ export default function FoundationalProgrammeAdmin() {
                 {activeVersionObj && (
                   <span
                     className={cn(
-                      'px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border',
+                      'px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border',
                       activeVersionObj.status === 'DRAFT'
                         ? 'bg-amber-50 text-amber-700 border-amber-200'
                         : activeVersionObj.status === 'PUBLISHED'
@@ -1178,19 +1161,10 @@ export default function FoundationalProgrammeAdmin() {
       {/* STEP 6: Analytics (scoped to this programme) */}
       {step === 'analytics' && (
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 space-y-4">
-          <div>
-            <h3 className="font-bold text-gray-900 text-sm">
-              Analytics · {activeProgramme.name}
-            </h3>
-            <p className="text-[11px] text-gray-500">
-              Enrolments, completion rates, revenue and recommended outcomes across all versions of
-              this programme.
-            </p>
-          </div>
           {analytics.isLoading ? (
             <div className="py-8 text-center text-sm text-gray-400">Loading analytics…</div>
           ) : analytics.data?.data ? (
-            <div className="space-y-5">
+            <div className="space-y-4">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[
                   ['Total enrolments', analytics.data.data.totalEnrolments],
@@ -1249,44 +1223,6 @@ export default function FoundationalProgrammeAdmin() {
           </FormFootnote>
         </div>
       )}
-
-      {/* Bottom Wizard Navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
-        {prevStep ? (
-          <button
-            type="button"
-            onClick={() => selectStep(prevStep.id)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-bold text-gray-700 hover:bg-gray-50"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> Previous: {prevStep.label}
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={closeProgrammeWizard}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-4 py-2 text-xs font-bold text-gray-700 hover:bg-gray-50"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> All programmes
-          </button>
-        )}
-        {nextStep ? (
-          <button
-            type="button"
-            onClick={() => selectStep(nextStep.id)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-orange-600 hover:bg-orange-700 px-4 py-2 text-xs font-bold text-white"
-          >
-            Next: {nextStep.label} <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={closeProgrammeWizard}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 px-4 py-2 text-xs font-bold text-white"
-          >
-            Done · Back to programmes
-          </button>
-        )}
-      </div>
     </div>
   )
 }

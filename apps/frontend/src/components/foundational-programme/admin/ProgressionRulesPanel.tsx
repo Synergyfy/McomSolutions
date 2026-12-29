@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
-import { GitBranch, Lock, Plus, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Check, ChevronDown, GitBranch, Lock, Plus, Search, Trash2, X } from 'lucide-react'
+import { cn } from '../../../lib/utils'
 import { foundationalAdminApi } from '../../../services/foundational-programme/admin-api'
 import {
   useAdminVersion,
@@ -7,7 +8,7 @@ import {
 } from '../../../services/foundational-programme/admin-hooks'
 import { useAdminAccessPlans, useAdminPlans } from '../../../services/admin/hooks'
 import FieldTooltip from '../../common/FieldTooltip'
-import { CheckboxField, FormField, FormFootnote } from './AdminFormUi'
+import { CheckboxField, FormField, FormFootnote, FormModal } from './AdminFormUi'
 import {
   CONDITION_OPERATORS,
   OPS,
@@ -51,9 +52,188 @@ interface FactOption {
 }
 
 interface CondRow {
+  group?: string
   fact: string
   op: ConditionOp
   value: string
+}
+
+function SearchableFactPicker({
+  value,
+  options,
+  categoryLabel,
+  allOptions,
+  onSelect,
+}: {
+  value: string
+  options: FactOption[]
+  categoryLabel: string
+  allOptions: FactOption[]
+  onSelect: (fact: string, group?: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const containerRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  const selected = useMemo(
+    () => options.find((o) => o.value === value) ?? allOptions.find((o) => o.value === value),
+    [options, allOptions, value],
+  )
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return options
+    return options.filter(
+      (opt) =>
+        opt.shortLabel.toLowerCase().includes(q) || opt.value.toLowerCase().includes(q),
+    )
+  }, [options, query])
+
+  const crossCategoryMatches = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q || filtered.length > 0) return []
+    return allOptions
+      .filter(
+        (opt) =>
+          opt.group !== categoryLabel &&
+          (opt.shortLabel.toLowerCase().includes(q) || opt.value.toLowerCase().includes(q)),
+      )
+      .slice(0, 8)
+  }, [allOptions, categoryLabel, filtered.length, query])
+
+  useEffect(() => {
+    if (!open) return
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 20)
+    const handleClickOutside = (event: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('mousedown', handleClickOutside)
+    }
+  }, [open])
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        onClick={() => {
+          setOpen((v) => !v)
+          setQuery('')
+        }}
+        className={cn(
+          'w-full px-2.5 py-1.5 rounded-lg border bg-white text-left flex items-center justify-between gap-2 transition-colors',
+          open
+            ? 'border-orange-400 ring-2 ring-orange-500/15'
+            : 'border-gray-200 hover:border-gray-300',
+        )}
+        title={selected ? `${selected.shortLabel} (${selected.value})` : `Choose from ${categoryLabel}`}
+      >
+        <span className={cn('truncate', selected ? 'text-gray-900 font-medium' : 'text-gray-400')}>
+          {selected ? selected.shortLabel : `Select from ${categoryLabel}…`}
+        </span>
+        <ChevronDown
+          className={cn('w-3.5 h-3.5 text-gray-400 shrink-0 transition-transform', open && 'rotate-180')}
+        />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 right-0 z-50 mt-1 rounded-xl border border-gray-200 bg-white shadow-xl overflow-hidden">
+          <div className="p-2 border-b border-gray-100 bg-gray-50/70">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref={inputRef}
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setOpen(false)
+                  }
+                }}
+                placeholder={`Search ${categoryLabel.toLowerCase()}…`}
+                className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-gray-200 bg-white text-xs focus:outline-none focus:border-orange-400"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="max-h-60 overflow-y-auto py-1">
+            {filtered.length > 0 ? (
+              filtered.map((opt) => {
+                const isSelected = opt.value === value
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => {
+                      onSelect(opt.value, opt.group)
+                      setOpen(false)
+                    }}
+                    className={cn(
+                      'w-full px-3 py-2 text-left flex items-start justify-between gap-2 transition-colors',
+                      isSelected ? 'bg-orange-50 text-orange-900' : 'hover:bg-gray-50 text-gray-800',
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold leading-4 break-words">{opt.shortLabel}</p>
+                      <p className="text-[10px] font-mono text-gray-400 truncate mt-0.5">{opt.value}</p>
+                    </div>
+                    {isSelected && <Check className="w-3.5 h-3.5 text-orange-600 shrink-0 mt-0.5" />}
+                  </button>
+                )
+              })
+            ) : (
+              <div className="px-3 py-3 text-center text-[11px] text-gray-400 space-y-2">
+                <p>No matches in {categoryLabel}.</p>
+                {crossCategoryMatches.length > 0 && (
+                  <div className="text-left border-t border-gray-100 pt-2 space-y-1">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 px-1">
+                      Matches in other categories
+                    </p>
+                    {crossCategoryMatches.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          onSelect(opt.value, opt.group)
+                          setOpen(false)
+                        }}
+                        className="w-full px-2 py-1.5 rounded-lg text-left hover:bg-gray-50 transition-colors"
+                      >
+                        <p className="text-xs font-semibold text-gray-800 leading-4 break-words">
+                          {opt.shortLabel}
+                        </p>
+                        <p className="text-[10px] text-gray-400">
+                          {opt.group} · <span className="font-mono">{opt.value}</span>
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 const FACT_GROUPS = [
@@ -292,6 +472,7 @@ export default function ProgressionRulesPanel({
   const [message, setMessage] = useState('')
   const [requiresApproval, setRequiresApproval] = useState(false)
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null)
+  const [showRuleModal, setShowRuleModal] = useState(false)
 
   const createRuleMut = useFoundationalAdminMutation(
     ({ vid, data }: { vid: string; data: Record<string, unknown> }) =>
@@ -352,6 +533,7 @@ export default function ProgressionRulesPanel({
 
   const resetRuleForm = () => {
     setEditingRuleId(null)
+    setShowRuleModal(false)
     setName('')
     setMessage('')
     setPriority('10')
@@ -364,8 +546,14 @@ export default function ProgressionRulesPanel({
     setTargetMembershipPlanTier('')
   }
 
+  const openNewRuleModal = () => {
+    resetRuleForm()
+    setShowRuleModal(true)
+  }
+
   const startEditRule = (rule: any) => {
     setEditingRuleId(rule.id)
+    setShowRuleModal(true)
     setName(rule.name ?? '')
     setPriority(String(rule.priority ?? 0))
     setMessage(rule.recommendationMessage ?? '')
@@ -412,14 +600,37 @@ export default function ProgressionRulesPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestedRuleName, version?.id, rules.length])
 
-  const updateCondFact = (idx: number, fact: string) => {
+  const updateCondCategory = (idx: number, group: string) => {
+    const groupEntry = groupedFacts.find((g) => g.group === group)
+    const firstOption = groupEntry?.options[0]
+    setCondRows((rows) =>
+      rows.map((row, index) => {
+        if (index !== idx) return row
+        const currentMeta = factByValue.get(row.fact)
+        if (currentMeta?.group === group) {
+          return { ...row, group }
+        }
+        if (!firstOption) {
+          return { ...row, group, fact: '', value: '' }
+        }
+        let value = row.value
+        if (firstOption.valueType === 'boolean' && value !== 'true' && value !== 'false') {
+          value = 'true'
+        }
+        if (!operatorNeedsValue(row.op)) value = ''
+        return { ...row, group, fact: firstOption.value, value }
+      }),
+    )
+  }
+
+  const updateCondFact = (idx: number, fact: string, groupOverride?: string) => {
     setCondRows((rows) =>
       rows.map((row, index) => {
         if (index !== idx) return row
         const meta = factByValue.get(fact) ?? {
           value: fact,
           shortLabel: fact,
-          group: '',
+          group: groupOverride ?? row.group ?? '',
           valueType: inferFactValueType(fact),
         }
         let value = row.value
@@ -427,7 +638,7 @@ export default function ProgressionRulesPanel({
           value = 'true'
         }
         if (!operatorNeedsValue(row.op)) value = ''
-        return { ...row, fact, value }
+        return { ...row, group: groupOverride ?? meta.group ?? row.group, fact, value }
       }),
     )
   }
@@ -509,10 +720,7 @@ export default function ProgressionRulesPanel({
         vid: versionId,
         data: payload,
       })
-      setName('')
-      setMessage('')
-      setPriority('10')
-      setRequiresApproval(false)
+      resetRuleForm()
     }, editingRuleId ? 'Progression rule updated.' : 'Progression rule added.')
   }
 
@@ -556,24 +764,45 @@ export default function ProgressionRulesPanel({
       {/* Existing rules */}
       <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-bold text-gray-900 text-sm flex items-center gap-2">
-            <GitBranch className="w-4 h-4 text-orange-600" />
-            Configured Progression Rules ({rules.length})
-            <FieldTooltip
-              text="Each rule says: WHEN these answers/scores are true, THEN recommend this next step. Rules only recommend — they never give a free Access Pass or Membership."
-              label="What progression rules do"
-            />
-          </h3>
-          <span className="text-[11px] text-gray-400">
-            Rules reference existing Access Passes &amp; Memberships — never auto-grant entitlements.
-          </span>
+          <div>
+            <h3 className="font-bold text-gray-900 text-sm flex items-center gap-2">
+              <GitBranch className="w-4 h-4 text-orange-600" />
+              Configured Progression Rules ({rules.length})
+              <FieldTooltip
+                text="Each rule says: WHEN these answers/scores are true, THEN recommend this next step. Rules only recommend — they never give a free Access Pass or Membership."
+                label="What progression rules do"
+              />
+            </h3>
+            <p className="text-[11px] text-gray-400 mt-0.5">
+              Rules reference existing Access Passes &amp; Memberships — never auto-grant entitlements.
+            </p>
+          </div>
+          {isDraft && (
+            <button
+              type="button"
+              onClick={openNewRuleModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold shadow-sm transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add rule
+            </button>
+          )}
         </div>
 
         {rules.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-gray-200 p-4 text-center text-gray-400">
-            No progression rules on this version yet. Use the form below to add the first one — start with the total
-            assessment score if you're not sure.
-          </p>
+          <div className="rounded-xl border border-dashed border-gray-200 p-6 text-center text-gray-400 space-y-2.5">
+            <p>
+              No progression rules on this version yet. Start with the total assessment score if you're not sure.
+            </p>
+            {isDraft && (
+              <button
+                type="button"
+                onClick={openNewRuleModal}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-orange-50 text-orange-700 font-bold hover:bg-orange-100"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add first rule
+              </button>
+            )}
+          </div>
         ) : (
           <div className="space-y-2">
             {rules.map((rule: any) => (
@@ -619,8 +848,8 @@ export default function ProgressionRulesPanel({
                     <button
                       type="button"
                       onClick={() => startEditRule(rule)}
-                      className="px-2 py-1 rounded-lg border border-gray-200 text-[11px] font-bold text-gray-600 hover:bg-white"
-                      title="Load this rule into the form below to change it"
+                      className="px-2.5 py-1 rounded-lg border border-gray-200 bg-white text-[11px] font-bold text-gray-600 hover:bg-gray-50"
+                      title="Edit this progression rule"
                     >
                       Edit
                     </button>
@@ -646,352 +875,360 @@ export default function ProgressionRulesPanel({
         </FormFootnote>
       </div>
 
-      {/* Add / edit rule */}
-      {isDraft && (
-        <div
-          id="progression-rule-form"
-          className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm space-y-4"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h4 className="font-bold text-gray-900 text-sm">
-                {editingRuleId ? 'Edit IF / THEN progression rule' : 'Add IF / THEN progression rule'}
-              </h4>
-              <p className="text-[11px] text-gray-500">
-                Fill in the three steps below. You never need to type technical codes — pick from the dropdowns.
-              </p>
-            </div>
-            {editingRuleId && (
+      {/* Add / edit rule modal */}
+      {isDraft && showRuleModal && (
+        <FormModal
+          size="2xl"
+          icon={GitBranch}
+          title={editingRuleId ? 'Edit IF / THEN progression rule' : 'Add IF / THEN progression rule'}
+          subtitle="Pick from the dropdowns below — no technical codes needed."
+          onClose={resetRuleForm}
+          footer={
+            <>
               <button
                 type="button"
                 onClick={resetRuleForm}
-                className="px-2.5 py-1 rounded-lg border border-gray-200 font-bold text-gray-600"
-                title="Stop editing and clear the form"
+                className="px-3.5 py-2 rounded-xl border border-gray-200 font-bold text-gray-600 hover:bg-gray-50"
               >
-                Cancel edit
+                Cancel
               </button>
-            )}
-          </div>
-
-          {/* Step 1: name + priority */}
-          <div className="space-y-1.5">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Step 1 — Name this rule</p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <FormField
-                className="sm:col-span-2"
-                label="Rule name"
-                tooltip="A short internal name so you recognise this rule later, e.g. 'Ready for Gold Pro+'. Participants do not normally see this name."
+              <button
+                type="button"
+                onClick={handleCreate}
+                disabled={
+                  createRuleMut.isPending ||
+                  updateRuleMut.isPending ||
+                  !name.trim() ||
+                  condRows.filter((row) => row.fact.trim()).length === 0
+                }
+                className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold disabled:opacity-50"
               >
-                <input
-                  id="progression-rule-name-input"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Ready for Gold Pro+"
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200"
-                />
-              </FormField>
-              <FormField
-                label="Priority"
-                tooltip="Controls the order rules are checked: lower numbers run first (10 before 20). If several rules match, priority decides the main recommendation."
-              >
-                <input
-                  type="number"
-                  value={priority}
-                  onChange={(e) => setPriority(e.target.value)}
-                  placeholder="10"
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200"
-                />
-              </FormField>
-            </div>
-          </div>
-
-          {/* Step 2: conditions */}
-          <div className="space-y-2.5 rounded-xl border border-gray-200 bg-gray-50/50 p-3.5">
-            <div className="flex flex-wrap items-end justify-between gap-2">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
-                Step 2 — When should this rule apply? (IF)
-              </p>
-              <div className="flex flex-wrap items-end gap-2">
+                {editingRuleId ? 'Save changes' : 'Add rule'}
+              </button>
+            </>
+          }
+        >
+          <div id="progression-rule-form" className="space-y-4">
+            {/* Step 1: name + priority */}
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Step 1 — Name this rule</p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <FormField
-                  label="Match rules"
-                  tooltip="ALL means every condition below must be true for the rule to apply. ANY means just one condition needs to be true."
+                  className="sm:col-span-2"
+                  label="Rule name"
+                  tooltip="A short internal name so you recognise this rule later, e.g. 'Ready for Gold Pro+'. Participants do not normally see this name."
+                  required
                 >
-                  <select
-                    value={combinator}
-                    onChange={(e) => setCombinator(e.target.value as 'all' | 'any')}
-                    className="px-2 py-1.5 rounded-lg border border-gray-200 bg-white"
-                  >
-                    <option value="all">ALL conditions must be true (AND)</option>
-                    <option value="any">ANY condition can be true (OR)</option>
-                  </select>
+                  <input
+                    id="progression-rule-name-input"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g. Ready for Gold Pro+"
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200"
+                  />
                 </FormField>
-                <button
-                  type="button"
-                  onClick={() => setCondRows((rows) => [...rows, { fact: 'assessment.total', op: 'gte', value: '50' }])}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 font-bold text-gray-700 hover:bg-gray-100"
-                  title="Add another condition to this rule"
+                <FormField
+                  label="Priority"
+                  tooltip="Controls the order rules are checked: lower numbers run first (10 before 20). If several rules match, priority decides the main recommendation."
                 >
-                  <Plus className="w-3 h-3" /> Add condition
-                </button>
+                  <input
+                    type="number"
+                    value={priority}
+                    onChange={(e) => setPriority(e.target.value)}
+                    placeholder="10"
+                    className="w-full px-3 py-2 rounded-xl border border-gray-200"
+                  />
+                </FormField>
               </div>
             </div>
 
-            {condRows.length === 0 && (
-              <p className="text-[11px] text-gray-500">
-                No conditions yet. Click <strong>Add condition</strong> to choose what this rule checks.
-              </p>
-            )}
+            {/* Step 2: conditions */}
+            <div className="space-y-2.5 rounded-xl border border-gray-200 bg-gray-50/50 p-3.5">
+              <div className="flex flex-wrap items-end justify-between gap-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500">
+                  Step 2 — When should this rule apply? (IF)
+                </p>
+                <div className="flex flex-wrap items-end gap-2">
+                  <FormField
+                    label="Match rules"
+                    tooltip="ALL means every condition below must be true for the rule to apply. ANY means just one condition needs to be true."
+                  >
+                    <select
+                      value={combinator}
+                      onChange={(e) => setCombinator(e.target.value as 'all' | 'any')}
+                      className="px-2 py-1.5 rounded-lg border border-gray-200 bg-white"
+                    >
+                      <option value="all">ALL conditions must be true (AND)</option>
+                      <option value="any">ANY condition can be true (OR)</option>
+                    </select>
+                  </FormField>
+                  <button
+                    type="button"
+                    onClick={() => setCondRows((rows) => [...rows, { fact: 'assessment.total', op: 'gte', value: '50' }])}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-gray-200 font-bold text-gray-700 hover:bg-gray-100"
+                    title="Add another condition to this rule"
+                  >
+                    <Plus className="w-3 h-3" /> Add condition
+                  </button>
+                </div>
+              </div>
 
-            {condRows.map((row, idx) => {
-              const meta = factByValue.get(row.fact)
-              const valueType = inferFactValueType(row.fact, meta)
-              const needsValue = operatorNeedsValue(row.op)
-              const selectedOp = getOperator(row.op)
-              return (
-                <div key={idx} className="rounded-xl border border-gray-200 bg-white p-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold text-gray-500">Condition {idx + 1}</span>
-                    <button
-                      type="button"
-                      onClick={() => setCondRows((rows) => rows.filter((_, i) => i !== idx))}
-                      className="p-1 text-gray-400 hover:text-red-600"
-                      title="Remove this condition"
-                      aria-label={`Remove condition ${idx + 1}`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                    <FormField
-                      className="sm:col-span-5"
-                      label="What to check"
-                      tooltip="Pick the score, answer or completed activity to check. Everything from this programme version is listed for you, so you never have to type codes like assessment.total."
-                    >
-                      <select
-                        value={row.fact}
-                        onChange={(e) => updateCondFact(idx, e.target.value)}
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white"
+              {condRows.length === 0 && (
+                <p className="text-[11px] text-gray-500">
+                  No conditions yet. Click <strong>Add condition</strong> to choose what this rule checks.
+                </p>
+              )}
+
+              {condRows.map((row, idx) => {
+                const meta = factByValue.get(row.fact)
+                const activeGroup =
+                  row.group && groupedFacts.some((g) => g.group === row.group)
+                    ? row.group
+                    : meta?.group ?? groupedFacts[0]?.group ?? 'Assessment scores'
+                const activeGroupOptions =
+                  groupedFacts.find((g) => g.group === activeGroup)?.options ?? []
+                const valueType = inferFactValueType(row.fact, meta)
+                const needsValue = operatorNeedsValue(row.op)
+                const selectedOp = getOperator(row.op)
+                return (
+                  <div key={idx} className="rounded-xl border border-gray-200 bg-white p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-gray-500">Condition {idx + 1}</span>
+                      <button
+                        type="button"
+                        onClick={() => setCondRows((rows) => rows.filter((_, i) => i !== idx))}
+                        className="p-1 text-gray-400 hover:text-red-600"
+                        title="Remove this condition"
+                        aria-label={`Remove condition ${idx + 1}`}
                       >
-                        {!row.fact && <option value="">Choose what to check…</option>}
-                        {groupedFacts.map((group) => (
-                          <optgroup key={group.group} label={group.group}>
-                            {group.options.map((fact) => (
-                              <option key={fact.value} value={fact.value}>
-                                {fact.shortLabel} ({fact.value})
-                              </option>
-                            ))}
-                          </optgroup>
-                        ))}
-                      </select>
-                    </FormField>
-                    <FormField
-                      className="sm:col-span-4"
-                      label="Math check"
-                      tooltip={`Choose how to compare the value. ${selectedOp.hint || 'Pick a comparison such as ≥ for "at least" or < for "less than".'}`}
-                    >
-                      <select
-                        value={row.op}
-                        onChange={(e) => updateCondOp(idx, e.target.value as ConditionOp)}
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white"
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+                      <FormField
+                        className="md:col-span-3"
+                        label="Category"
+                        tooltip="First choose the type of data to check — e.g. Assessment scores, Business answers, Activities & sections, or Programme & business profile. This narrows the list next to it."
                       >
-                        {CONDITION_OPERATORS.map((op) => (
-                          <option key={op.value} value={op.value}>
-                            {operatorOptionText(op)}
-                          </option>
-                        ))}
-                      </select>
-                    </FormField>
-                    <FormField
-                      className="sm:col-span-3"
-                      label="Value"
-                      tooltip={
-                        !needsValue
-                          ? 'No value is needed for this check — it simply asks whether an answer or activity exists.'
-                          : valueType === 'boolean'
-                            ? 'Choose Yes or No. Completed activities and yes/no questions are true or false.'
-                            : isListOperator(row.op)
-                              ? 'Enter the values to look for, separated by commas (e.g. marketing, finance).'
-                              : 'Enter the number to compare against. Example: for "Total assessment score ≥ 50", enter 50.'
-                      }
-                    >
-                      {!needsValue ? (
-                        <div className="w-full px-2.5 py-1.5 rounded-lg border border-dashed border-gray-200 bg-gray-50 text-[11px] text-gray-400">
-                          No value needed
-                        </div>
-                      ) : valueType === 'boolean' ? (
                         <select
-                          value={row.value || 'true'}
-                          onChange={(e) =>
-                            setCondRows((rows) =>
-                              rows.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r)),
-                            )
-                          }
+                          value={activeGroup}
+                          onChange={(e) => updateCondCategory(idx, e.target.value)}
                           className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white"
                         >
-                          <option value="true">Yes (true)</option>
-                          <option value="false">No (false)</option>
+                          {groupedFacts.map((group) => (
+                            <option key={group.group} value={group.group}>
+                              {group.group} ({group.options.length})
+                            </option>
+                          ))}
                         </select>
-                      ) : (
-                        <input
-                          type={isNumericOperator(row.op) || valueType === 'number' ? 'number' : 'text'}
-                          step={isNumericOperator(row.op) || valueType === 'number' ? 'any' : undefined}
-                          value={row.value}
-                          onChange={(e) =>
-                            setCondRows((rows) =>
-                              rows.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r)),
-                            )
-                          }
-                          placeholder={
-                            isListOperator(row.op)
-                              ? 'comma-separated values'
-                              : valueType === 'number' || isNumericOperator(row.op)
-                                ? 'e.g. 50'
-                                : 'e.g. yes'
-                          }
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white"
+                      </FormField>
+                      <FormField
+                        className="md:col-span-4"
+                        label="What to check"
+                        tooltip="Search and pick the specific score, answer, or activity under the selected category. You can also type to search across other categories if needed."
+                      >
+                        <SearchableFactPicker
+                          value={row.fact}
+                          options={activeGroupOptions}
+                          categoryLabel={activeGroup}
+                          allOptions={factOptions}
+                          onSelect={(fact, group) => updateCondFact(idx, fact, group)}
                         />
-                      )}
-                    </FormField>
+                      </FormField>
+                      <FormField
+                        className="md:col-span-3"
+                        label="Math check"
+                        tooltip={`Choose how to compare the value. ${selectedOp.hint || 'Pick a comparison such as ≥ for "at least" or < for "less than".'}`}
+                      >
+                        <select
+                          value={row.op}
+                          onChange={(e) => updateCondOp(idx, e.target.value as ConditionOp)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white"
+                        >
+                          {CONDITION_OPERATORS.map((op) => (
+                            <option key={op.value} value={op.value}>
+                              {operatorOptionText(op)}
+                            </option>
+                          ))}
+                        </select>
+                      </FormField>
+                      <FormField
+                        className="md:col-span-2"
+                        label="Value"
+                        tooltip={
+                          !needsValue
+                            ? 'No value is needed for this check — it simply asks whether an answer or activity exists.'
+                            : valueType === 'boolean'
+                              ? 'Choose Yes or No. Completed activities and yes/no questions are true or false.'
+                              : isListOperator(row.op)
+                                ? 'Enter the values to look for, separated by commas (e.g. marketing, finance).'
+                                : 'Enter the number to compare against. Example: for "Total assessment score ≥ 50", enter 50.'
+                        }
+                      >
+                        {!needsValue ? (
+                          <div className="w-full px-2.5 py-1.5 rounded-lg border border-dashed border-gray-200 bg-gray-50 text-[11px] text-gray-400">
+                            No value needed
+                          </div>
+                        ) : valueType === 'boolean' ? (
+                          <select
+                            value={row.value || 'true'}
+                            onChange={(e) =>
+                              setCondRows((rows) =>
+                                rows.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r)),
+                              )
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white"
+                          >
+                            <option value="true">Yes (true)</option>
+                            <option value="false">No (false)</option>
+                          </select>
+                        ) : (
+                          <input
+                            type={isNumericOperator(row.op) || valueType === 'number' ? 'number' : 'text'}
+                            step={isNumericOperator(row.op) || valueType === 'number' ? 'any' : undefined}
+                            value={row.value}
+                            onChange={(e) =>
+                              setCondRows((rows) =>
+                                rows.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r)),
+                              )
+                            }
+                            placeholder={
+                              isListOperator(row.op)
+                                ? 'comma-separated values'
+                                : valueType === 'number' || isNumericOperator(row.op)
+                                  ? 'e.g. 50'
+                                  : 'e.g. yes'
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white"
+                          />
+                        )}
+                      </FormField>
+                    </div>
                   </div>
-                </div>
-              )
-            })}
-          </div>
+                )
+              })}
+            </div>
 
-          {/* Step 3: outcome */}
-          <div className="space-y-2">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
-              Step 3 — What should we recommend? (THEN)
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <FormField
-                label="Outcome type"
-                tooltip="What kind of next step to recommend. Access Pass recommends a product pass; Membership recommends a membership plan; the others flag support or a human follow-up. Nothing is granted for free."
-              >
-                <select
-                  value={outcomeType}
-                  onChange={(e) => setOutcomeType(e.target.value as any)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white"
-                >
-                  {OUTCOME_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {outcomeLabel(t)}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-
-              {outcomeType === 'ACCESS_PASS' && (
+            {/* Step 3: outcome */}
+            <div className="space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                Step 3 — What should we recommend? (THEN)
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <FormField
-                  className="sm:col-span-2"
-                  label="Target Product Access Pass"
-                  tooltip="Pick the existing Access Pass the business should consider next. This is only a recommendation — the business still chooses and pays for it."
+                  label="Outcome type"
+                  tooltip="What kind of next step to recommend. Access Pass recommends a product pass; Membership recommends a membership plan; the others flag support or a human follow-up. Nothing is granted for free."
                 >
                   <select
-                    value={targetAccessPlanId}
-                    onChange={(e) => setTargetAccessPlanId(e.target.value)}
+                    value={outcomeType}
+                    onChange={(e) => setOutcomeType(e.target.value as any)}
                     className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white"
                   >
-                    <option value="">Select existing Access Pass…</option>
-                    {accessPlans.map((plan: any) => (
-                      <option key={plan.id} value={plan.id}>
-                        {plan.name} ({plan.durationDays}d · £{plan.price})
+                    {OUTCOME_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {outcomeLabel(t)}
                       </option>
                     ))}
                   </select>
                 </FormField>
-              )}
 
-              {outcomeType === 'MEMBERSHIP' && (
-                <>
-                  <div>
-                    <FormField
-                      label="Target Membership Plan"
-                      tooltip="Pick the existing membership plan to recommend. The business still has to sign up and pay — this rule never gives free membership."
+                {outcomeType === 'ACCESS_PASS' && (
+                  <FormField
+                    className="sm:col-span-2"
+                    label="Target Product Access Pass"
+                    tooltip="Pick the existing Access Pass the business should consider next. This is only a recommendation — the business still chooses and pays for it."
+                  >
+                    <select
+                      value={targetAccessPlanId}
+                      onChange={(e) => setTargetAccessPlanId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white"
                     >
-                      <select
-                        value={targetMembershipPlanId}
-                        onChange={(e) => setTargetMembershipPlanId(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white"
+                      <option value="">Select existing Access Pass…</option>
+                      {accessPlans.map((plan: any) => (
+                        <option key={plan.id} value={plan.id}>
+                          {plan.name} ({plan.durationDays}d · £{plan.price})
+                        </option>
+                      ))}
+                    </select>
+                  </FormField>
+                )}
+
+                {outcomeType === 'MEMBERSHIP' && (
+                  <>
+                    <div>
+                      <FormField
+                        label="Target Membership Plan"
+                        tooltip="Pick the existing membership plan to recommend. The business still has to sign up and pay — this rule never gives free membership."
                       >
-                        <option value="">Select existing Membership…</option>
-                        {membershipPlans.map((plan: any) => (
-                          <option key={plan.id} value={plan.id}>
-                            {plan.name}
-                          </option>
-                        ))}
-                      </select>
-                    </FormField>
-                  </div>
-                  <div>
-                    <FormField
-                      label="Tier (optional)"
-                      tooltip="Optionally recommend a specific membership tier. Leave as 'Any tier' if the plan has no tiers or any tier is fine."
-                    >
-                      <select
-                        value={targetMembershipPlanTier}
-                        onChange={(e) => setTargetMembershipPlanTier(e.target.value as any)}
-                        className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white"
+                        <select
+                          value={targetMembershipPlanId}
+                          onChange={(e) => setTargetMembershipPlanId(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white"
+                        >
+                          <option value="">Select existing Membership…</option>
+                          {membershipPlans.map((plan: any) => (
+                            <option key={plan.id} value={plan.id}>
+                              {plan.name}
+                            </option>
+                          ))}
+                        </select>
+                      </FormField>
+                    </div>
+                    <div>
+                      <FormField
+                        label="Tier (optional)"
+                        tooltip="Optionally recommend a specific membership tier. Leave as 'Any tier' if the plan has no tiers or any tier is fine."
                       >
-                        <option value="">Any tier</option>
-                        <option value="Standard">Standard</option>
-                        <option value="Pro">Pro</option>
-                        <option value="ProPlus">Pro+</option>
-                      </select>
-                    </FormField>
-                  </div>
-                </>
-              )}
+                        <select
+                          value={targetMembershipPlanTier}
+                          onChange={(e) => setTargetMembershipPlanTier(e.target.value as any)}
+                          className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white"
+                        >
+                          <option value="">Any tier</option>
+                          <option value="Standard">Standard</option>
+                          <option value="Pro">Pro</option>
+                          <option value="ProPlus">Pro+</option>
+                        </select>
+                      </FormField>
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
-          </div>
 
-          <FormField
-            label="Explanation shown to the business"
-            tooltip="Plain-English reason the business sees with the recommendation, e.g. 'Your online presence is strong — a Product Access Pass will help more customers find you.' Leave blank to let the system use a default message."
-          >
-            <input
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              placeholder="e.g. Your online presence is strong — a Product Access Pass will help you reach more customers."
-              className="w-full px-3 py-2 rounded-xl border border-gray-200"
+            <FormField
+              label="Explanation shown to the business"
+              tooltip="Plain-English reason the business sees with the recommendation, e.g. 'Your online presence is strong — a Product Access Pass will help more customers find you.' Leave blank to let the system use a default message."
+            >
+              <input
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                placeholder="e.g. Your online presence is strong — a Product Access Pass will help you reach more customers."
+                className="w-full px-3 py-2 rounded-xl border border-gray-200"
+              />
+            </FormField>
+
+            <div className="rounded-xl bg-slate-900 text-slate-100 px-3.5 py-2.5 text-[11px] leading-5">
+              <span className="font-bold text-orange-300">IF</span>{' '}
+              {previewConditions.length > 0
+                ? previewConditions.join(combinator === 'all' ? ' AND ' : ' OR ')
+                : '…add a condition…'}{' '}
+              <span className="font-bold text-orange-300">THEN recommend</span> {targetSummary || '…choose a target…'}
+            </div>
+
+            <CheckboxField
+              checked={requiresApproval}
+              onChange={setRequiresApproval}
+              label="Require admin/AM approval before showing this recommendation to the business"
+              tooltip="When ticked, this recommendation stays hidden until an admin or account manager approves it in the Participants tab. Use this for sensitive or expensive next steps."
             />
-          </FormField>
 
-          <div className="rounded-xl bg-slate-900 text-slate-100 px-3.5 py-2.5 text-[11px] leading-5">
-            <span className="font-bold text-orange-300">IF</span>{' '}
-            {previewConditions.length > 0
-              ? previewConditions.join(combinator === 'all' ? ' AND ' : ' OR ')
-              : '…add a condition…'}{' '}
-            <span className="font-bold text-orange-300">THEN recommend</span> {targetSummary || '…choose a target…'}
-          </div>
-
-          <CheckboxField
-            checked={requiresApproval}
-            onChange={setRequiresApproval}
-            label="Require admin/AM approval before showing this recommendation to the business"
-            tooltip="When ticked, this recommendation stays hidden until an admin or account manager approves it in the Participants tab. Use this for sensitive or expensive next steps."
-          />
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <FormFootnote className="flex-1 min-w-[240px]">
+            <FormFootnote>
               Rules only suggest next steps — they never give a free Access Pass or Membership. A participant sees this
               recommendation after their answers are evaluated and this draft version is published.
             </FormFootnote>
-            <button
-              type="button"
-              onClick={handleCreate}
-              disabled={
-                createRuleMut.isPending ||
-                updateRuleMut.isPending ||
-                !name.trim() ||
-                condRows.filter((row) => row.fact.trim()).length === 0
-              }
-              className="px-4 py-2 rounded-xl bg-orange-600 text-white font-bold disabled:opacity-50"
-            >
-              {editingRuleId ? 'Save changes' : 'Add rule'}
-            </button>
           </div>
-        </div>
+        </FormModal>
       )}
     </div>
   )

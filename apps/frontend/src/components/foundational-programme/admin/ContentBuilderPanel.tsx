@@ -2,13 +2,19 @@ import { useEffect, useState } from 'react'
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Eye,
+  FileText,
+  HelpCircle,
   Layers,
   Loader2,
   Lock,
+  Pencil,
   Plus,
   Rocket,
   Save,
+  SlidersHorizontal,
   Trash2,
 } from 'lucide-react'
 import { cn } from '../../../lib/utils'
@@ -19,7 +25,7 @@ import {
   useFoundationalAdminMutation,
 } from '../../../services/foundational-programme/admin-hooks'
 import FieldTooltip from '../../common/FieldTooltip'
-import { CheckboxField, FormField, FormFootnote } from './AdminFormUi'
+import { CheckboxField, FormField, FormFootnote, FormModal } from './AdminFormUi'
 import {
   CONDITION_OPERATORS,
   OPS,
@@ -444,6 +450,10 @@ export default function ContentBuilderPanel({
   const sections: any[] = version?.sections ?? []
 
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null)
+  const [activityTab, setActivityTab] = useState<'overview' | 'settings' | 'questions'>('overview')
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({})
+  const [showAddSectionModal, setShowAddSectionModal] = useState(false)
+  const [showAddQuestionModal, setShowAddQuestionModal] = useState(false)
   const [previewErrors, setPreviewErrors] = useState<string[] | null>(null)
 
   // New section form
@@ -708,6 +718,7 @@ export default function ContentBuilderPanel({
       setNewSectionTitle('')
       setNewSectionDep('')
       setNewSectionDepActivity('')
+      setShowAddSectionModal(false)
     }, 'Section added to draft.')
   }
 
@@ -884,6 +895,7 @@ export default function ContentBuilderPanel({
       setQOptionsText('')
       setQCondEnabled(false)
       setQCondRows([{ effect: 'SHOW', sourceKey: '', op: 'eq', value: '' }])
+      setShowAddQuestionModal(false)
     }, 'Question added.')
   }
 
@@ -933,23 +945,17 @@ export default function ContentBuilderPanel({
     }
 
     if (action.kind === 'add-section') {
-      focusElement('add-section-card')
+      setShowAddSectionModal(true)
       return
     }
 
     if (action.kind === 'add-activity') {
       const firstSection = sections[0]
       if (!firstSection) {
-        focusElement('add-section-card')
+        setShowAddSectionModal(true)
         return
       }
       setAddingActivitySectionId(firstSection.id)
-      focusElement(`new-activity-title-input-${firstSection.id}`)
-      window.setTimeout(() => {
-        document
-          .getElementById(`section-card-${firstSection.id}`)
-          ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      }, 160)
       return
     }
 
@@ -967,7 +973,6 @@ export default function ContentBuilderPanel({
       setEditSectionUnlock(section.unlockMode ?? 'ALWAYS')
       setEditSectionDep(section.dependsOnSectionId ?? '')
       setEditSectionDepActivity(section.dependsOnActivityId ?? '')
-      focusElement(`section-card-${section.id}`)
       return
     }
 
@@ -985,11 +990,12 @@ export default function ContentBuilderPanel({
           (item: any) => item.questionKey === action.questionKey,
         )
         if (question) {
+          setActivityTab('questions')
           startEditingQuestion(question, activity.questions ?? [])
-          focusElement(`question-card-${question.id}`)
           return
         }
       }
+      setActivityTab('overview')
       focusElement('activity-editor')
     }
   }
@@ -1002,17 +1008,24 @@ export default function ContentBuilderPanel({
     )
   }
 
+  const editingSectionObj = editingSectionId
+    ? sections.find((s: any) => s.id === editingSectionId) ?? null
+    : null
+  const addingActivitySectionObj = addingActivitySectionId
+    ? sections.find((s: any) => s.id === addingActivitySectionId) ?? null
+    : null
+  const editingQuestionObj = editingQuestionId
+    ? (selectedActivity?.questions ?? []).find((q: any) => q.id === editingQuestionId) ?? null
+    : null
+
   return (
     <div className="space-y-4">
-      {/* Toolbar: Programme + Version switcher + Draft/Publish */}
-      <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm space-y-3 text-xs">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="flex flex-wrap items-end gap-2">
+      {/* Compact Toolbar: Version switcher + Actions */}
+      <div className="rounded-2xl border border-gray-100 bg-white px-4 py-3 shadow-sm space-y-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {!hideProgrammeSelector && (
-              <FormField
-                label="Programme"
-                tooltip="Choose which programme you are editing. Switching only changes what is shown on this screen — it does not change any participant's enrolment."
-              >
+              <div className="inline-flex items-center gap-1.5">
                 <select
                   value={programmeId ?? ''}
                   onChange={(e) => {
@@ -1020,7 +1033,8 @@ export default function ContentBuilderPanel({
                     onSelectVersion(null)
                     setPreviewErrors(null)
                   }}
-                  className="px-3 py-2 rounded-xl border border-gray-200 text-xs font-bold bg-white"
+                  aria-label="Programme"
+                  className="px-2.5 py-1.5 rounded-xl border border-gray-200 text-xs font-bold bg-white"
                 >
                   {programmes.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -1028,20 +1042,23 @@ export default function ContentBuilderPanel({
                     </option>
                   ))}
                 </select>
-              </FormField>
+                <FieldTooltip
+                  text="Choose which programme you are editing. Switching only changes what is shown on this screen — it does not change any participant's enrolment."
+                  label="About Programme"
+                />
+              </div>
             )}
 
-            <FormField
-              label="Version"
-              tooltip="Choose a version to view. DRAFT versions can be edited safely. PUBLISHED and ARCHIVED versions are locked snapshots so participants who already joined keep the exact content they started with."
-            >
+            <div className="inline-flex items-center gap-1.5">
+              <span className="font-semibold text-gray-500">Version:</span>
               <select
                 value={selectedVersionId ?? ''}
                 onChange={(e) => {
                   onSelectVersion(e.target.value)
                   setPreviewErrors(null)
                 }}
-                className="px-3 py-2 rounded-xl border border-gray-200 text-xs font-semibold bg-gray-50"
+                aria-label="Version"
+                className="px-2.5 py-1.5 rounded-xl border border-gray-200 text-xs font-semibold bg-gray-50"
               >
                 {versions.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -1049,12 +1066,16 @@ export default function ContentBuilderPanel({
                   </option>
                 ))}
               </select>
-            </FormField>
+              <FieldTooltip
+                text="Choose a version to view. DRAFT versions can be edited safely. PUBLISHED and ARCHIVED versions are locked snapshots so participants who already joined keep the exact content they started with."
+                label="About Version"
+              />
+            </div>
 
             {version && (
               <span
                 className={cn(
-                  'mb-2 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase',
+                  'px-2 py-0.5 rounded-full text-[10px] font-bold uppercase',
                   isDraft
                     ? 'bg-amber-50 text-amber-700 border border-amber-200'
                     : version.status === 'PUBLISHED'
@@ -1067,7 +1088,7 @@ export default function ContentBuilderPanel({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {programmeId && (
               <button
                 type="button"
@@ -1079,35 +1100,35 @@ export default function ContentBuilderPanel({
                     if (res?.data?.id) onSelectVersion(res.data.id)
                   }, 'New draft version created from live content.')
                 }
-                className="px-3 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 inline-flex items-center gap-1.5"
+                className="px-2.5 py-1.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 inline-flex items-center gap-1"
               >
-                <Plus className="w-3.5 h-3.5" /> New draft version
+                <Plus className="w-3.5 h-3.5" /> New draft
               </button>
             )}
             {isDraft && selectedVersionId && (
               <>
                 <button
                   type="button"
-                  onClick={() => setShowVersionSettings((v) => !v)}
+                  onClick={() => setShowVersionSettings(true)}
                   title="Open settings that control joining, payment, completion, progress and progression rule conflicts for this version."
-                  className="px-3 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50"
+                  className="px-2.5 py-1.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 inline-flex items-center gap-1"
                 >
-                  {showVersionSettings ? 'Hide settings' : 'Version settings'}
+                  <SlidersHorizontal className="w-3.5 h-3.5" /> Version settings
                 </button>
                 <button
                   type="button"
                   onClick={handlePreview}
                   title="Runs publish checks on the draft and lists anything missing. It does not publish anything."
-                  className="px-3 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 inline-flex items-center gap-1.5"
+                  className="px-2.5 py-1.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-700 hover:bg-gray-50 inline-flex items-center gap-1"
                 >
-                  <Eye className="w-3.5 h-3.5" /> Validate draft
+                  <Eye className="w-3.5 h-3.5" /> Validate
                 </button>
                 <button
                   type="button"
                   disabled={publishVersionMut.isPending}
                   title="Makes this draft the live version for new participants and locks it read-only. Existing participants stay on the version they joined."
                   onClick={handlePublish}
-                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
+                  className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
                 >
                   <Rocket className="w-3.5 h-3.5" /> Publish draft
                 </button>
@@ -1116,170 +1137,10 @@ export default function ContentBuilderPanel({
           </div>
         </div>
         <FormFootnote>
-          Changes on this screen save to the selected draft version straight away. Participants only see them after
-          you click <strong>Publish draft</strong>. Existing participants keep the version they joined with.
+          Changes save to the selected draft immediately. Participants only see them after you click{' '}
+          <strong>Publish draft</strong>; existing participants keep the version they joined with.
         </FormFootnote>
       </div>
-
-      {isDraft && selectedVersionId && showVersionSettings && (
-        <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm space-y-3 text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <h4 className="font-bold text-gray-900 flex items-center gap-1.5">
-              Version Rules &amp; Completion Settings
-              <FieldTooltip
-                text="These switches decide how participants join this version, how progress is calculated, and what happens when they finish."
-                label="About version settings"
-              />
-            </h4>
-            <button
-              type="button"
-              disabled={updateVersionMut.isPending}
-              title="Saves these switches to the draft version above."
-              onClick={() =>
-                run(
-                  () =>
-                    updateVersionMut.mutateAsync({
-                      vid: selectedVersionId,
-                      settings: {
-                        finalReviewRequired: settingFinalReview,
-                        allowParticipantPause: settingAllowPause,
-                        allowReEnrolment: settingAllowReEnrol,
-                        allowRepeatAfterCompletion: settingAllowRepeat,
-                        conflictPolicy: settingConflictPolicy,
-                        requireIndependentApproval: settingIndependentApproval,
-                        requiresPayment: settingRequiresPayment,
-                        requiresApproval: settingRequiresApproval,
-                        invitationOnly: settingInvitationOnly,
-                        externalEnrolment: settingExternalEnrolment,
-                        allowSelfWithdraw: settingAllowSelfWithdraw,
-                        allowEarlyCompletion: settingAllowEarlyCompletion,
-                        earlyCompletionPolicy: settingEarlyCompletionPolicy,
-                        progressMode: settingProgressMode,
-                      },
-                    }),
-                  'Version settings saved.',
-                )
-              }
-              className="px-3.5 py-1.5 rounded-xl bg-orange-600 text-white font-bold disabled:opacity-50"
-            >
-              Save settings
-            </button>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <CheckboxField
-              checked={settingFinalReview}
-              onChange={setSettingFinalReview}
-              label="Final review required before completion"
-              tooltip="When ticked, a staff member must approve the participant's final review before the programme counts as completed. Untick to complete automatically when all required work is done."
-            />
-            <CheckboxField
-              checked={settingAllowPause}
-              onChange={setSettingAllowPause}
-              label="Allow participant self-pause / resume"
-              tooltip="Lets participants pause their own programme clock and restart it later. Untick if only admins should pause or resume."
-            />
-            <CheckboxField
-              checked={settingAllowReEnrol}
-              onChange={setSettingAllowReEnrol}
-              label="Allow re-enrolment after expiry/withdrawal"
-              tooltip="Lets a business join the programme again after their enrolment expires or is withdrawn. Untick to block repeat attempts."
-            />
-            <CheckboxField
-              checked={settingAllowRepeat}
-              onChange={setSettingAllowRepeat}
-              label="Allow repeat after completion"
-              tooltip="Lets a business who already finished the programme enrol again in a later cohort. Untick to stop repeat completions."
-            />
-            <CheckboxField
-              checked={settingIndependentApproval}
-              onChange={setSettingIndependentApproval}
-              label="Block self-approval on submissions"
-              tooltip="Stops the same staff member who submitted evidence from approving it. Keeps verification fair and independent."
-            />
-            <CheckboxField
-              checked={settingRequiresPayment}
-              onChange={setSettingRequiresPayment}
-              label="Requires payment at enrolment (off = free/waived activation)"
-              tooltip="When ticked, participants must pay for the option they choose before starting. Untick for free programmes or admin-waived access."
-            />
-            <CheckboxField
-              checked={settingRequiresApproval}
-              onChange={setSettingRequiresApproval}
-              label="Requires staff approval before activation"
-              tooltip="New enrolments wait for an admin or account manager to approve them before the participant gets access."
-            />
-            <CheckboxField
-              checked={settingInvitationOnly}
-              onChange={setSettingInvitationOnly}
-              label="Invitation / staff-enrolled only (hidden from public checkout)"
-              tooltip="Hides this programme from public sign-up. Only staff can enrol businesses by invitation."
-            />
-            <CheckboxField
-              checked={settingExternalEnrolment}
-              onChange={setSettingExternalEnrolment}
-              label="External enrolment only (staff-enrolled; hidden from public checkout)"
-              tooltip="Businesses cannot sign themselves up. Staff must enrol them manually from the Participants tab."
-            />
-            <CheckboxField
-              checked={settingAllowSelfWithdraw}
-              onChange={setSettingAllowSelfWithdraw}
-              label="Allow participant self-withdrawal"
-              tooltip="Lets participants leave the programme themselves from their dashboard. Untick if only staff can withdraw someone."
-            />
-            <CheckboxField
-              checked={settingAllowEarlyCompletion}
-              onChange={setSettingAllowEarlyCompletion}
-              label="Record / allow early completion"
-              tooltip="Lets the programme finish before the chosen duration ends once all required activities are done. The early finish is recorded on the enrolment."
-            />
-            <FormField
-              label="Early completion policy"
-              tooltip="What happens when a participant finishes early: 'None' just records it and completes the programme; 'Require final review' sends it to staff for approval first."
-            >
-              <select
-                value={settingEarlyCompletionPolicy}
-                onChange={(e) => setSettingEarlyCompletionPolicy(e.target.value as any)}
-                className="w-full px-2 py-1.5 rounded-lg border border-gray-200 bg-white"
-              >
-                <option value="NONE">None (record only)</option>
-                <option value="MANUAL_REVIEW">Require final review</option>
-              </select>
-            </FormField>
-            <FormField
-              label="Progress mode"
-              tooltip="How the progress percentage is calculated: Mandatory count = only required activities; All activities = every activity including optional; Weighted points = by the points each activity is worth."
-            >
-              <select
-                value={settingProgressMode}
-                onChange={(e) => setSettingProgressMode(e.target.value as any)}
-                className="w-full px-2 py-1.5 rounded-lg border border-gray-200 bg-white"
-              >
-                <option value="MANDATORY_COUNT">Mandatory count</option>
-                <option value="ALL_ACTIVITIES">All activities</option>
-                <option value="WEIGHTED_POINTS">Weighted points</option>
-              </select>
-            </FormField>
-            <FormField
-              label="Rule conflict"
-              tooltip="What to do when more than one progression rule matches: Show all sorted by priority, show only the first (primary) match, or refer to staff for review."
-            >
-              <select
-                value={settingConflictPolicy}
-                onChange={(e) => setSettingConflictPolicy(e.target.value as any)}
-                className="w-full px-2 py-1.5 rounded-lg border border-gray-200 bg-white"
-              >
-                <option value="SHOW_ALL">Show all (sorted)</option>
-                <option value="PRIMARY_ONLY">Primary only</option>
-                <option value="REFER_REVIEW">Refer to review</option>
-              </select>
-            </FormField>
-          </div>
-          <FormFootnote>
-            These settings apply to this draft version and future evaluations. Click <strong>Save settings</strong> to
-            keep them before publishing; existing enrolments keep the settings from the version they joined.
-          </FormFootnote>
-        </div>
-      )}
 
       {!isDraft && version && (
         <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs text-blue-800 flex items-center gap-2">
@@ -1358,235 +1219,391 @@ export default function ContentBuilderPanel({
           <Loader2 className="w-5 h-5 animate-spin inline mr-2" /> Loading version…
         </div>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          {/* Left tree: Sections + Activities */}
-          <div className="lg:col-span-5 space-y-3">
-            {sections.map((section: any) => (
-              <div
-                key={section.id}
-                id={`section-card-${section.id}`}
-                className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm space-y-2.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  {editingSectionId === section.id ? (
-                    <div className="flex-1 space-y-2 text-xs">
-                      <FormField
-                        label="Section title"
-                        tooltip="The heading participants see for this group of activities, e.g. 'Understanding Your Business'. Keep it short and clear."
-                      >
-                        <input
-                          value={editSectionTitle}
-                          onChange={(e) => setEditSectionTitle(e.target.value)}
-                          placeholder="Section title"
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200"
-                        />
-                      </FormField>
-                      <FormField
-                        label="Description (optional)"
-                        tooltip="A sentence shown under the section title explaining what this section covers. Leave blank if the title is enough."
-                      >
-                        <input
-                          value={editSectionDescription}
-                          onChange={(e) => setEditSectionDescription(e.target.value)}
-                          placeholder="Description (optional)"
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200"
-                        />
-                      </FormField>
-                      <FormField
-                        label="When does it unlock?"
-                        tooltip="Controls when participants can open this section: 'Always available' shows it straight away; the other options hold it back until another section or a specific activity is completed."
-                      >
-                        <select
-                          value={editSectionUnlock}
-                          onChange={(e) => setEditSectionUnlock(e.target.value as any)}
-                          className="w-full px-2 py-1.5 rounded-lg border border-gray-200 bg-white"
-                        >
-                          {UNLOCK_MODES.map((m) => (
-                            <option key={m} value={m}>
-                              {UNLOCK_LABELS[m] ?? m}
-                            </option>
-                          ))}
-                        </select>
-                      </FormField>
-                      {editSectionUnlock === 'AFTER_SECTION' && (
-                        <FormField
-                          label="Depends on section"
-                          tooltip="Pick the section that must be completed before this one unlocks. Only used when unlock mode is 'Unlocks after another section'."
-                        >
-                          <select
-                            value={editSectionDep}
-                            onChange={(e) => setEditSectionDep(e.target.value)}
-                            className="w-full px-2 py-1.5 rounded-lg border border-gray-200 bg-white"
-                          >
-                            <option value="">Choose section…</option>
-                            {sections
-                              .filter((s) => s.id !== section.id)
-                              .map((s) => (
-                                <option key={s.id} value={s.id}>
-                                  {s.title}
-                                </option>
-                              ))}
-                          </select>
-                        </FormField>
-                      )}
-                      {editSectionUnlock === 'AFTER_ACTIVITY' && (
-                        <FormField
-                          label="Depends on activity"
-                          tooltip="Pick the activity that must be completed before this section unlocks. Only used when unlock mode is 'Unlocks after a specific activity'."
-                        >
-                          <select
-                            value={editSectionDepActivity}
-                            onChange={(e) => setEditSectionDepActivity(e.target.value)}
-                            className="w-full px-2 py-1.5 rounded-lg border border-gray-200 bg-white"
-                          >
-                            <option value="">Choose activity…</option>
-                            {allActivities.map((a: any) => (
-                              <option key={a.id} value={a.id}>
-                                {a.sectionTitle}: {a.title}
-                              </option>
-                            ))}
-                          </select>
-                        </FormField>
-                      )}
-                      <CheckboxField
-                        checked={editSectionMandatory}
-                        onChange={setEditSectionMandatory}
-                        label="Mandatory section"
-                        tooltip="When ticked, all required activities in this section count towards programme completion. Untick to make it optional."
-                      />
-                      <div className="flex gap-1.5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          {/* Left outline: Collapsible Sections + Activities */}
+          <div className="lg:col-span-4 rounded-2xl border border-gray-100 bg-white shadow-sm overflow-hidden">
+            <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Layers className="w-4 h-4 text-orange-600 shrink-0" />
+                <h4 className="text-xs font-bold text-gray-900 truncate">
+                  Outline ({sections.length} {sections.length === 1 ? 'section' : 'sections'})
+                </h4>
+              </div>
+              {isDraft && (
+                <button
+                  type="button"
+                  onClick={() => setShowAddSectionModal(true)}
+                  title="Add a new section to this draft version"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-[11px] font-bold shrink-0"
+                >
+                  <Plus className="w-3 h-3" /> Section
+                </button>
+              )}
+            </div>
+
+            {sections.length === 0 ? (
+              <div className="p-6 text-center text-xs text-gray-400 space-y-2">
+                <p>No sections yet.</p>
+                {isDraft && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAddSectionModal(true)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-orange-50 text-orange-700 font-bold hover:bg-orange-100"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add first section
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="divide-y divide-gray-100">
+                {sections.map((section: any) => {
+                  const isCollapsed = Boolean(collapsedSections[section.id])
+                  const sectionActivities: any[] = section.activities ?? []
+                  return (
+                    <div key={section.id} id={`section-card-${section.id}`} className="p-3 space-y-2">
+                      <div className="flex items-start justify-between gap-1.5">
                         <button
                           type="button"
                           onClick={() =>
-                            run(async () => {
-                              await updateSectionMut.mutateAsync({
-                                sid: section.id,
-                                data: {
-                                  title: editSectionTitle.trim(),
-                                  description: editSectionDescription.trim(),
-                                  isMandatory: editSectionMandatory,
-                                  unlockMode: editSectionUnlock,
-                                  dependsOnSectionId:
-                                    editSectionUnlock === 'AFTER_SECTION' ? editSectionDep : '',
-                                  dependsOnActivityId:
-                                    editSectionUnlock === 'AFTER_ACTIVITY'
-                                      ? editSectionDepActivity
-                                      : '',
-                                },
-                              })
-                              setEditingSectionId(null)
-                            }, 'Section updated.')
+                            setCollapsedSections((prev) => ({
+                              ...prev,
+                              [section.id]: !prev[section.id],
+                            }))
                           }
-                          className="px-2.5 py-1 rounded-lg bg-orange-600 text-white font-bold"
+                          className="flex items-start gap-1.5 text-left min-w-0 flex-1 group"
                         >
-                          Save
+                          {isCollapsed ? (
+                            <ChevronRight className="w-3.5 h-3.5 text-gray-400 mt-0.5 shrink-0" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5 text-gray-400 mt-0.5 shrink-0" />
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-gray-900 truncate group-hover:text-orange-700">
+                              {section.title}
+                            </p>
+                            <p className="text-[10px] text-gray-400 flex flex-wrap items-center gap-1 mt-0.5">
+                              <span>
+                                {sectionActivities.length}{' '}
+                                {sectionActivities.length === 1 ? 'activity' : 'activities'}
+                              </span>
+                              {!section.isMandatory && <span>· optional</span>}
+                              {section.unlockMode && section.unlockMode !== 'ALWAYS' && (
+                                <span>· gated</span>
+                              )}
+                            </p>
+                          </div>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setEditingSectionId(null)}
-                          className="px-2.5 py-1 rounded-lg border border-gray-200 font-bold text-gray-600"
-                        >
-                          Cancel
-                        </button>
+
+                        {isDraft && (
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setAddingActivitySectionId(section.id)}
+                              className="p-1.5 rounded-lg text-orange-600 hover:bg-orange-50"
+                              title="Add a new activity inside this section"
+                              aria-label={`Add activity to ${section.title}`}
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingSectionId(section.id)
+                                setEditSectionTitle(section.title ?? '')
+                                setEditSectionDescription(section.description ?? '')
+                                setEditSectionMandatory(Boolean(section.isMandatory))
+                                setEditSectionUnlock(section.unlockMode ?? 'ALWAYS')
+                                setEditSectionDep(section.dependsOnSectionId ?? '')
+                                setEditSectionDepActivity(section.dependsOnActivityId ?? '')
+                              }}
+                              className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100"
+                              title="Edit this section's title, unlock rule and whether it is mandatory"
+                              aria-label={`Edit section ${section.title}`}
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => run(() => deleteSectionMut.mutateAsync(section.id), 'Section deleted.')}
+                              className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50"
+                              title="Delete this section and its activities from the draft"
+                              aria-label="Delete section"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
                       </div>
-                      <FormFootnote>
-                        Saves these changes to this section in the draft version. Published versions stay locked so
-                        existing participants' history does not change.
-                      </FormFootnote>
+
+                      {!isCollapsed && (
+                        <div className="pl-4 space-y-1">
+                          {sectionActivities.length === 0 ? (
+                            <p className="text-[11px] text-gray-400 italic py-1">
+                              No activities yet.
+                            </p>
+                          ) : (
+                            sectionActivities.map((act: any) => {
+                              const isSelected = selectedActivity?.id === act.id
+                              return (
+                                <div
+                                  key={act.id}
+                                  onClick={() => setSelectedActivityId(act.id)}
+                                  className={cn(
+                                    'cursor-pointer rounded-xl border px-2.5 py-2 flex items-center justify-between gap-2 transition-all',
+                                    isSelected
+                                      ? 'border-orange-300 bg-orange-50/70'
+                                      : 'border-transparent hover:bg-gray-50 hover:border-gray-100',
+                                  )}
+                                >
+                                  <div className="min-w-0">
+                                    <p
+                                      className={cn(
+                                        'text-xs font-semibold truncate',
+                                        isSelected ? 'text-orange-900' : 'text-gray-800',
+                                      )}
+                                    >
+                                      {act.title}
+                                    </p>
+                                    <p className="text-[10px] text-gray-400 truncate">
+                                      {ACTIVITY_TYPE_LABELS[act.activityType] ?? act.activityType} ·{' '}
+                                      {(act.questions ?? []).length}Q
+                                    </p>
+                                  </div>
+                                  {isDraft && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation()
+                                        run(() => deleteActivityMut.mutateAsync(act.id), 'Activity deleted.')
+                                      }}
+                                      className="p-1 text-gray-300 hover:text-red-600 shrink-0"
+                                      title="Delete this activity and its questions from the draft"
+                                      aria-label="Delete activity"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              )
+                            })
+                          )}
+                        </div>
+                      )}
                     </div>
-                  ) : (
-                    <div>
-                      <p className="text-xs font-bold text-gray-900 flex items-center gap-1.5">
-                        <Layers className="w-3.5 h-3.5 text-orange-600" />
-                        {section.title}
-                      </p>
-                      <p className="text-[11px] text-gray-400">
-                        {UNLOCK_LABELS[section.unlockMode] ?? section.unlockMode} ·{' '}
-                        {section.isMandatory ? 'mandatory' : 'optional'} · key: {section.sectionKey}
-                      </p>
-                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Right pane: Selected Activity workspace with sub-tabs */}
+          <div className="lg:col-span-8">
+            {!selectedActivity ? (
+              <div className="rounded-2xl border border-dashed border-gray-200 bg-white p-10 text-center text-xs text-gray-500">
+                Select an activity on the left (or add a section and activity) to edit its instructions, verification settings, and questions.
+              </div>
+            ) : (
+              <div
+                id="activity-editor"
+                className="rounded-2xl border border-gray-100 bg-white shadow-sm text-xs"
+              >
+                {/* Activity Header */}
+                <div className="px-5 pt-4 pb-3 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-orange-600 truncate">
+                      {selectedActivity.sectionTitle} · {ACTIVITY_TYPE_LABELS[selectedActivity.activityType] ?? selectedActivity.activityType}
+                    </p>
+                    <h4 className="text-sm font-bold text-gray-900 mt-0.5 truncate">
+                      {selectedActivity.title}
+                    </h4>
+                  </div>
+                  {isDraft && activityTab !== 'questions' && (
+                    <button
+                      type="button"
+                      onClick={handleSaveActivity}
+                      disabled={updateActivityMut.isPending}
+                      title="Saves these activity details on the draft version. Publish the draft to make them live."
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold disabled:opacity-50 shrink-0"
+                    >
+                      <Save className="w-3.5 h-3.5" /> Save activity
+                    </button>
                   )}
-                  {isDraft && editingSectionId !== section.id && (
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingSectionId(section.id)
-                          setEditSectionTitle(section.title ?? '')
-                          setEditSectionDescription(section.description ?? '')
-                          setEditSectionMandatory(Boolean(section.isMandatory))
-                          setEditSectionUnlock(section.unlockMode ?? 'ALWAYS')
-                          setEditSectionDep(section.dependsOnSectionId ?? '')
-                          setEditSectionDepActivity(section.dependsOnActivityId ?? '')
-                        }}
-                        className="px-2 py-1 rounded-lg border border-gray-200 text-[11px] font-bold text-gray-600 hover:bg-gray-50"
-                        title="Edit this section's title, unlock rule and whether it is mandatory"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAddingActivitySectionId(addingActivitySectionId === section.id ? null : section.id)}
-                        className="px-2 py-1 rounded-lg bg-orange-50 text-orange-700 text-[11px] font-bold hover:bg-orange-100"
-                        title="Add a new activity inside this section"
-                      >
-                        + Activity
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => run(() => deleteSectionMut.mutateAsync(section.id), 'Section deleted.')}
-                        className="p-1 text-gray-400 hover:text-red-600"
-                        title="Delete this section and its activities from the draft"
-                        aria-label="Delete section"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                  {isDraft && activityTab === 'questions' && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAddQuestionModal(true)}
+                      title="Add a new question to this activity"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Add question
+                    </button>
                   )}
                 </div>
 
-                {/* Inline add activity form */}
-                {isDraft && addingActivitySectionId === section.id && (
-                  <div className="rounded-xl border border-orange-200 bg-orange-50/40 p-3 space-y-2.5 text-xs">
-                    <p className="font-bold text-gray-900">Add activity to “{section.title}”</p>
+                {/* Activity Sub-tabs */}
+                <div
+                  className="px-5 border-b border-gray-100 flex items-center gap-1 overflow-x-auto bg-gray-50/40"
+                  role="tablist"
+                  aria-label="Activity editor sections"
+                >
+                  {[
+                    { id: 'overview' as const, label: 'Overview & Content', icon: FileText },
+                    { id: 'settings' as const, label: 'Settings & Verification', icon: SlidersHorizontal },
+                    {
+                      id: 'questions' as const,
+                      label: `Questions (${(selectedActivity.questions ?? []).length})`,
+                      icon: HelpCircle,
+                    },
+                  ].map((tab) => {
+                    const active = activityTab === tab.id
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setActivityTab(tab.id)}
+                        className={cn(
+                          'inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-bold border-b-2 -mb-px whitespace-nowrap transition-colors',
+                          active
+                            ? 'border-orange-600 text-orange-700'
+                            : 'border-transparent text-gray-500 hover:text-gray-900',
+                        )}
+                      >
+                        <tab.icon className={cn('w-3.5 h-3.5', active ? 'text-orange-600' : 'text-gray-400')} />
+                        {tab.label}
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {/* Sub-tab 1: Overview & Content */}
+                {activityTab === 'overview' && (
+                  <div className="p-5 space-y-3.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <FormField
+                        className={selectedActivity.activityType === 'QUIZ' ? '' : 'sm:col-span-2'}
+                        label="Title"
+                        tooltip="The name participants see in their task list. Changing it affects this draft version only."
+                      >
+                        <input
+                          id="activity-title-input"
+                          disabled={!isDraft}
+                          value={editTitle}
+                          onChange={(e) => setEditTitle(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50"
+                        />
+                      </FormField>
+                      {selectedActivity.activityType === 'QUIZ' && (
+                        <FormField
+                          label="Quiz pass score (%)"
+                          tooltip="Minimum percentage (0–100) needed to pass this quiz. A lower score means the quiz is not marked complete."
+                        >
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            disabled={!isDraft}
+                            value={editPassScore}
+                            onChange={(e) => setEditPassScore(e.target.value)}
+                            placeholder="e.g. 70"
+                            className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50"
+                          />
+                        </FormField>
+                      )}
+                    </div>
+
                     <FormField
-                      label="Activity title"
-                      tooltip="The name participants see in their task list, e.g. 'Upload your business plan'. Keep it short and action-focused."
-                      required
+                      label="Description"
+                      tooltip="A short summary participants see before opening the activity. Helps them understand what it is at a glance."
                     >
-                      <input
-                        id={`new-activity-title-input-${section.id}`}
-                        value={newActTitle}
-                        onChange={(e) => setNewActTitle(e.target.value)}
-                        placeholder="e.g. Upload your business plan"
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white"
+                      <textarea
+                        rows={2}
+                        disabled={!isDraft}
+                        value={editDescription}
+                        onChange={(e) => setEditDescription(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50"
                       />
                     </FormField>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <FormField
-                        label="Activity type"
-                        tooltip="What kind of activity this is. It changes what participants do: a quiz asks questions and checks a pass mark, a document upload asks for a file, an external activity opens a link."
-                      >
-                        <select
-                          value={newActType}
-                          onChange={(e) => setNewActType(e.target.value as any)}
-                          className="w-full px-2 py-1.5 rounded-lg border border-gray-200 bg-white"
+
+                    <FormField
+                      label="Instructions"
+                      tooltip="Detailed steps shown inside the activity. Tell participants exactly what to do, what to bring and what to submit."
+                    >
+                      <textarea
+                        rows={3}
+                        disabled={!isDraft}
+                        value={editInstructions}
+                        onChange={(e) => setEditInstructions(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50"
+                      />
+                    </FormField>
+
+                    {(editDelivery !== 'CHS' || selectedActivity.activityType === 'LINK_ACTIVITY') && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <FormField
+                          label="External URL"
+                          tooltip="The web address participants open to do this activity outside CHS. It should start with https://."
                         >
-                          {ACTIVITY_TYPES.map((t) => (
-                            <option key={t} value={t}>
-                              {ACTIVITY_TYPE_LABELS[t] ?? t}
-                            </option>
-                          ))}
-                        </select>
-                      </FormField>
+                          <input
+                            disabled={!isDraft}
+                            value={editExternalUrl}
+                            onChange={(e) => setEditExternalUrl(e.target.value)}
+                            placeholder="https://…"
+                            className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50"
+                          />
+                        </FormField>
+                        {editDelivery !== 'CHS' && (
+                          <FormField
+                            label="External platform"
+                            tooltip="Optional name of the outside tool or place, e.g. Zoom, Typeform or Challenge Hub. Shown to participants so they know where they are going."
+                          >
+                            <input
+                              disabled={!isDraft}
+                              value={editExternalPlatform}
+                              onChange={(e) => setEditExternalPlatform(e.target.value)}
+                              placeholder="e.g. Zoom, Typeform, Challenge Hub"
+                              className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50"
+                            />
+                          </FormField>
+                        )}
+                      </div>
+                    )}
+
+                    <FormField
+                      label="Activity resources"
+                      tooltip="Optional links to helpful files or pages. Put one per line as Label|https://… and participants will see them as resource links inside the activity."
+                    >
+                      <textarea
+                        rows={2}
+                        disabled={!isDraft}
+                        value={editResourcesText}
+                        onChange={(e) => setEditResourcesText(e.target.value)}
+                        placeholder="Template guide|https://example.com/guide"
+                        className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50 font-mono text-[11px]"
+                      />
+                    </FormField>
+
+                    <FormFootnote>
+                      Saves these activity changes to the draft version. Participants keep seeing the last published
+                      version until you click <strong>Publish draft</strong>.
+                    </FormFootnote>
+                  </div>
+                )}
+
+                {/* Sub-tab 2: Settings & Verification */}
+                {activityTab === 'settings' && (
+                  <div className="p-5 space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <FormField
-                        label="Where it happens"
-                        tooltip="Inside CHS keeps the work on this platform. External sends participants to a link or offline task. Hybrid means part is on CHS and part is elsewhere."
+                        label="Delivery location"
+                        tooltip="Where participants do this activity: inside CHS, somewhere external (a link or offline), or a mix of both (hybrid)."
                       >
                         <select
-                          value={newActDelivery}
-                          onChange={(e) => setNewActDelivery(e.target.value as any)}
-                          className="w-full px-2 py-1.5 rounded-lg border border-gray-200 bg-white"
+                          disabled={!isDraft}
+                          value={editDelivery}
+                          onChange={(e) => setEditDelivery(e.target.value as any)}
+                          className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white disabled:bg-gray-50"
                         >
                           {DELIVERY_LOCATIONS.map((d) => (
                             <option key={d} value={d}>
@@ -1596,13 +1613,14 @@ export default function ContentBuilderPanel({
                         </select>
                       </FormField>
                       <FormField
-                        label="How it completes"
-                        tooltip="What marks this activity as done: automatic when submitted, staff manually, when evidence is uploaded, or when an outside system reports completion."
+                        label="Completion method"
+                        tooltip="What marks this activity as done: automatic when submitted, staff manually, when evidence is uploaded, or when an outside system reports it."
                       >
                         <select
-                          value={newActCompletion}
-                          onChange={(e) => setNewActCompletion(e.target.value as any)}
-                          className="w-full px-2 py-1.5 rounded-lg border border-gray-200 bg-white"
+                          disabled={!isDraft}
+                          value={editCompletion}
+                          onChange={(e) => setEditCompletion(e.target.value as any)}
+                          className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white disabled:bg-gray-50"
                         >
                           {COMPLETION_METHODS.map((c) => (
                             <option key={c} value={c}>
@@ -1612,13 +1630,14 @@ export default function ContentBuilderPanel({
                         </select>
                       </FormField>
                       <FormField
-                        label="Who verifies it"
-                        tooltip="Who or what checks the work is really done before it counts: automatic check, admin, account manager, agent, evidence review, or an external system."
+                        label="Verification method"
+                        tooltip="Who or what checks the activity is really done before it counts: automatic check, admin, account manager, agent, evidence review, or an external system."
                       >
                         <select
-                          value={newActVerification}
-                          onChange={(e) => setNewActVerification(e.target.value as any)}
-                          className="w-full px-2 py-1.5 rounded-lg border border-gray-200 bg-white"
+                          disabled={!isDraft}
+                          value={editVerification}
+                          onChange={(e) => setEditVerification(e.target.value as any)}
+                          className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white disabled:bg-gray-50"
                         >
                           {VERIFICATION_METHODS.map((v) => (
                             <option key={v} value={v}>
@@ -1628,447 +1647,73 @@ export default function ContentBuilderPanel({
                         </select>
                       </FormField>
                     </div>
-                    {(newActDelivery !== 'CHS' || newActType === 'LINK_ACTIVITY') && (
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <FormField
-                        label="External link"
-                        tooltip="The web address participants open to do this activity outside CHS. It must start with https://."
+                        label="Due offset (days from start)"
+                        tooltip="How many days after a participant enrols this activity is due. Leave blank for no due date; for example 7 means due one week after they start."
                       >
                         <input
-                          value={newActExternalUrl}
-                          onChange={(e) => setNewActExternalUrl(e.target.value)}
-                          placeholder="https://…"
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white"
+                          type="number"
+                          disabled={!isDraft}
+                          value={editDueOffset}
+                          onChange={(e) => setEditDueOffset(e.target.value)}
+                          placeholder="Optional (e.g. 7)"
+                          className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50"
                         />
                       </FormField>
-                    )}
-                    {newActType === 'QUIZ' && (
                       <FormField
-                        label="Quiz pass score (%)"
-                        tooltip="The minimum percentage (0–100) a participant needs to pass this quiz. Scoring below this means the quiz is not marked complete."
+                        label="Estimated minutes"
+                        tooltip="Rough time this activity takes, in minutes. Shown to participants to help them plan their workload."
                       >
                         <input
                           type="number"
                           min={0}
-                          max={100}
-                          value={newActPassScore}
-                          onChange={(e) => setNewActPassScore(e.target.value)}
-                          placeholder="e.g. 70"
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white"
+                          disabled={!isDraft}
+                          value={editEstimatedMinutes}
+                          onChange={(e) => setEditEstimatedMinutes(e.target.value)}
+                          placeholder="Optional"
+                          className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50"
                         />
                       </FormField>
-                    )}
-                    <FormField
-                      label="Instructions (optional)"
-                      tooltip="Step-by-step guidance shown inside the activity. Tell participants what to do, what to bring and what a good submission looks like."
-                    >
-                      <textarea
-                        rows={2}
-                        value={newActInstructions}
-                        onChange={(e) => setNewActInstructions(e.target.value)}
-                        placeholder="Explain what the participant needs to do…"
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white"
-                      />
-                    </FormField>
-                    <div className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
+                      <FormField
+                        label="Points"
+                        tooltip="Points awarded when this activity is completed. Used for weighted progress and assessment scores."
+                      >
+                        <input
+                          type="number"
+                          min={0}
+                          disabled={!isDraft}
+                          value={editPoints}
+                          onChange={(e) => setEditPoints(e.target.value)}
+                          placeholder="0"
+                          className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50"
+                        />
+                      </FormField>
+                    </div>
+
+                    <div className="rounded-xl border border-gray-100 bg-gray-50/50 p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <CheckboxField
-                        checked={newActMandatory}
-                        onChange={setNewActMandatory}
+                        checked={editMandatory}
+                        onChange={setEditMandatory}
+                        disabled={!isDraft}
                         label="Mandatory"
                         tooltip="Tick if every participant must complete this activity. Mandatory activities count towards progress and completion."
                       />
                       <CheckboxField
-                        checked={newActRequiresReview}
-                        onChange={setNewActRequiresReview}
-                        label="Requires human review"
-                        tooltip="Tick if a staff member must check the submission before it counts as complete. It will appear in the Reviews tab."
+                        checked={editRequiresReview}
+                        onChange={setEditRequiresReview}
+                        disabled={!isDraft}
+                        label="Requires verification review"
+                        tooltip="Tick if a staff member must approve the submission before it counts as complete. It will appear in the Reviews tab."
                       />
                       <CheckboxField
-                        checked={newActAffectsProgression}
-                        onChange={setNewActAffectsProgression}
+                        checked={editAffectsProgression}
+                        onChange={setEditAffectsProgression}
+                        disabled={!isDraft}
                         label="Answers affect progression rules"
-                        tooltip="Tick if answers or scores from this activity should be used by Progression Rules. Untick to ignore it when recommending next steps."
+                        tooltip="Tick to let answers or scores from this activity feed the Progression Rules tab. Untick to ignore it when recommending next steps."
                       />
-                    </div>
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setAddingActivitySectionId(null)}
-                        className="px-2.5 py-1 rounded-lg border border-gray-200 bg-white font-semibold"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleAddActivity(section.id)}
-                        disabled={createActivityMut.isPending || !newActTitle.trim()}
-                        title="Creates this activity in the section. Add questions in the panel on the right afterwards."
-                        className="px-3 py-1 rounded-lg bg-orange-600 text-white font-bold disabled:opacity-50"
-                      >
-                        Add activity
-                      </button>
-                    </div>
-                    <FormFootnote>
-                      Creates the activity in this section of the draft version. Next, add questions or detailed
-                      instructions in the panel on the right. Participants only see it after you publish the draft.
-                    </FormFootnote>
-                  </div>
-                )}
-
-                <div className="space-y-1.5">
-                  {(section.activities ?? []).length === 0 ? (
-                    <p className="text-[11px] text-gray-400 italic">No activities in this section yet.</p>
-                  ) : (
-                    (section.activities ?? []).map((act: any) => (
-                      <div
-                        key={act.id}
-                        onClick={() => setSelectedActivityId(act.id)}
-                        className={cn(
-                          'cursor-pointer rounded-xl border px-3 py-2 flex items-center justify-between gap-2 transition-all',
-                          selectedActivity?.id === act.id
-                            ? 'border-orange-400 bg-orange-50/70'
-                            : 'border-gray-100 hover:bg-gray-50',
-                        )}
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-gray-900 truncate">{act.title}</p>
-                          <p className="text-[10px] text-gray-500">
-                            {ACTIVITY_TYPE_LABELS[act.activityType] ?? act.activityType} ·{' '}
-                            {DELIVERY_LABELS[act.deliveryLocation] ?? act.deliveryLocation} ·{' '}
-                            {(act.questions ?? []).length} question{(act.questions ?? []).length === 1 ? '' : 's'}
-                          </p>
-                        </div>
-                        {isDraft && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              run(() => deleteActivityMut.mutateAsync(act.id), 'Activity deleted.')
-                            }}
-                            className="p-1 text-gray-400 hover:text-red-600"
-                            title="Delete this activity and its questions from the draft"
-                            aria-label="Delete activity"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            ))}
-
-            {/* Add Section Card */}
-            {isDraft && (
-              <div
-                id="add-section-card"
-                className="rounded-2xl border border-dashed border-gray-300 bg-white p-4 space-y-2.5 text-xs"
-              >
-                <p className="font-bold text-gray-900">Add section</p>
-                <FormField
-                  label="Section title"
-                  tooltip="The heading participants see for this group of activities, e.g. 'Understanding Your Business'. Sections appear in the order shown on the left."
-                  required
-                >
-                  <input
-                    id="new-section-title-input"
-                    value={newSectionTitle}
-                    onChange={(e) => setNewSectionTitle(e.target.value)}
-                    placeholder="e.g. Understanding Your Business"
-                    className="w-full px-3 py-2 rounded-xl border border-gray-200"
-                  />
-                </FormField>
-                <FormField
-                  label="When does it unlock?"
-                  tooltip="Choose when participants can open this section: 'Always available' shows it straight away; the other options hold it back until another section or an activity is completed."
-                >
-                  <select
-                    value={newSectionUnlock}
-                    onChange={(e) => setNewSectionUnlock(e.target.value as any)}
-                    className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white"
-                  >
-                    {UNLOCK_MODES.map((m) => (
-                      <option key={m} value={m}>
-                        {UNLOCK_LABELS[m] ?? m}
-                      </option>
-                    ))}
-                  </select>
-                </FormField>
-                {newSectionUnlock === 'AFTER_SECTION' && (
-                  <FormField
-                    label="Depends on section"
-                    tooltip="Pick the section that must be completed before this new section unlocks."
-                  >
-                    <select
-                      value={newSectionDep}
-                      onChange={(e) => setNewSectionDep(e.target.value)}
-                      className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white"
-                    >
-                      <option value="">Choose section…</option>
-                      {sections.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.title}
-                        </option>
-                      ))}
-                    </select>
-                  </FormField>
-                )}
-                {newSectionUnlock === 'AFTER_ACTIVITY' && (
-                  <FormField
-                    label="Depends on activity"
-                    tooltip="Pick the activity that must be completed before this new section unlocks."
-                  >
-                    <select
-                      value={newSectionDepActivity}
-                      onChange={(e) => setNewSectionDepActivity(e.target.value)}
-                      className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white"
-                    >
-                      <option value="">Choose activity…</option>
-                      {allActivities.map((a: any) => (
-                        <option key={a.id} value={a.id}>
-                          {a.sectionTitle}: {a.title}
-                        </option>
-                      ))}
-                    </select>
-                  </FormField>
-                )}
-                <div className="flex items-center justify-between gap-2">
-                  <CheckboxField
-                    checked={newSectionMandatory}
-                    onChange={setNewSectionMandatory}
-                    label="Mandatory section"
-                    tooltip="When ticked, all required activities in this section count towards programme completion. Untick to make it optional."
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddSection}
-                    disabled={createSectionMut.isPending || !newSectionTitle.trim()}
-                    title="Adds this section to the end of the draft version."
-                    className="px-3.5 py-1.5 rounded-xl bg-orange-600 text-white font-bold disabled:opacity-50"
-                  >
-                    Add section
-                  </button>
-                </div>
-                <FormFootnote>
-                  Adds a new section to the end of this draft version. It stays invisible to participants until you add
-                  activities and publish the draft.
-                </FormFootnote>
-              </div>
-            )}
-          </div>
-
-          {/* Right pane: Selected Activity + Questions */}
-          <div className="lg:col-span-7 space-y-4">
-            {!selectedActivity ? (
-              <div className="rounded-2xl border border-dashed border-gray-200 bg-white p-10 text-center text-xs text-gray-500">
-                Select an activity on the left (or add a section and activity) to edit its instructions, verification settings, and questions.
-              </div>
-            ) : (
-              <>
-                <div
-                  id="activity-editor"
-                  className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm space-y-3 text-xs"
-                >
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-orange-600">
-                        {selectedActivity.sectionTitle} · {selectedActivity.activityKey}
-                      </p>
-                      <h4 className="text-sm font-bold text-gray-900 mt-0.5">{selectedActivity.title}</h4>
-                    </div>
-                    {isDraft && (
-                      <button
-                        type="button"
-                        onClick={handleSaveActivity}
-                        disabled={updateActivityMut.isPending}
-                        title="Saves these activity details on the draft version. Publish the draft to make them live."
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-orange-600 text-white font-bold disabled:opacity-50"
-                      >
-                        <Save className="w-3.5 h-3.5" /> Save activity
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <FormField
-                      label="Title"
-                      tooltip="The name participants see in their task list. Changing it affects this draft version only."
-                    >
-                      <input
-                        id="activity-title-input"
-                        disabled={!isDraft}
-                        value={editTitle}
-                        onChange={(e) => setEditTitle(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50"
-                      />
-                    </FormField>
-                    <FormField
-                      label="Due offset (days from start)"
-                      tooltip="How many days after a participant enrols this activity is due. Leave blank for no due date; for example 7 means due one week after they start."
-                    >
-                      <input
-                        type="number"
-                        disabled={!isDraft}
-                        value={editDueOffset}
-                        onChange={(e) => setEditDueOffset(e.target.value)}
-                        placeholder="Optional (e.g. 7)"
-                        className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50"
-                      />
-                    </FormField>
-                    <FormField
-                      label="Delivery location"
-                      tooltip="Where participants do this activity: inside CHS, somewhere external (a link or offline), or a mix of both (hybrid)."
-                    >
-                      <select
-                        disabled={!isDraft}
-                        value={editDelivery}
-                        onChange={(e) => setEditDelivery(e.target.value as any)}
-                        className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white disabled:bg-gray-50"
-                      >
-                        {DELIVERY_LOCATIONS.map((d) => (
-                          <option key={d} value={d}>
-                            {DELIVERY_LABELS[d] ?? d}
-                          </option>
-                        ))}
-                      </select>
-                    </FormField>
-                    <FormField
-                      label="Completion method"
-                      tooltip="What marks this activity as done: automatic when submitted, staff manually, when evidence is uploaded, or when an outside system reports it."
-                    >
-                      <select
-                        disabled={!isDraft}
-                        value={editCompletion}
-                        onChange={(e) => setEditCompletion(e.target.value as any)}
-                        className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white disabled:bg-gray-50"
-                      >
-                        {COMPLETION_METHODS.map((c) => (
-                          <option key={c} value={c}>
-                            {COMPLETION_LABELS[c] ?? c}
-                          </option>
-                        ))}
-                      </select>
-                    </FormField>
-                    <FormField
-                      label="Verification method"
-                      tooltip="Who or what checks the activity is really done before it counts: automatic check, admin, account manager, agent, evidence review, or an external system."
-                    >
-                      <select
-                        disabled={!isDraft}
-                        value={editVerification}
-                        onChange={(e) => setEditVerification(e.target.value as any)}
-                        className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white disabled:bg-gray-50"
-                      >
-                        {VERIFICATION_METHODS.map((v) => (
-                          <option key={v} value={v}>
-                            {VERIFICATION_LABELS[v] ?? v}
-                          </option>
-                        ))}
-                      </select>
-                    </FormField>
-                    {(editDelivery !== 'CHS' || selectedActivity.activityType === 'LINK_ACTIVITY') && (
-                      <FormField
-                        label="External URL"
-                        tooltip="The web address participants open to do this activity outside CHS. It should start with https://."
-                      >
-                        <input
-                          disabled={!isDraft}
-                          value={editExternalUrl}
-                          onChange={(e) => setEditExternalUrl(e.target.value)}
-                          placeholder="https://…"
-                          className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50"
-                        />
-                      </FormField>
-                    )}
-                    {editDelivery !== 'CHS' && (
-                      <FormField
-                        label="External platform"
-                        tooltip="Optional name of the outside tool or place, e.g. Zoom, Typeform or Challenge Hub. Shown to participants so they know where they are going."
-                      >
-                        <input
-                          disabled={!isDraft}
-                          value={editExternalPlatform}
-                          onChange={(e) => setEditExternalPlatform(e.target.value)}
-                          placeholder="e.g. Zoom, Typeform, Challenge Hub"
-                          className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50"
-                        />
-                      </FormField>
-                    )}
-                    {selectedActivity.activityType === 'QUIZ' && (
-                      <FormField
-                        label="Quiz pass score (%)"
-                        tooltip="Minimum percentage (0–100) needed to pass this quiz. A lower score means the quiz is not marked complete."
-                      >
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          disabled={!isDraft}
-                          value={editPassScore}
-                          onChange={(e) => setEditPassScore(e.target.value)}
-                          placeholder="e.g. 70"
-                          className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50"
-                        />
-                      </FormField>
-                    )}
-                  </div>
-
-                  <FormField
-                    label="Description"
-                    tooltip="A short summary participants see before opening the activity. Helps them understand what it is at a glance."
-                  >
-                    <textarea
-                      rows={2}
-                      disabled={!isDraft}
-                      value={editDescription}
-                      onChange={(e) => setEditDescription(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50"
-                    />
-                  </FormField>
-
-                  <FormField
-                    label="Instructions"
-                    tooltip="Detailed steps shown inside the activity. Tell participants exactly what to do, what to bring and what to submit."
-                  >
-                    <textarea
-                      rows={3}
-                      disabled={!isDraft}
-                      value={editInstructions}
-                      onChange={(e) => setEditInstructions(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50"
-                    />
-                  </FormField>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <FormField
-                      label="Estimated minutes"
-                      tooltip="Rough time this activity takes, in minutes. Shown to participants to help them plan their workload."
-                    >
-                      <input
-                        type="number"
-                        min={0}
-                        disabled={!isDraft}
-                        value={editEstimatedMinutes}
-                        onChange={(e) => setEditEstimatedMinutes(e.target.value)}
-                        placeholder="Optional"
-                        className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50"
-                      />
-                    </FormField>
-                    <FormField
-                      label="Points"
-                      tooltip="Points awarded when this activity is completed. Used for weighted progress and assessment scores."
-                    >
-                      <input
-                        type="number"
-                        min={0}
-                        disabled={!isDraft}
-                        value={editPoints}
-                        onChange={(e) => setEditPoints(e.target.value)}
-                        placeholder="0"
-                        className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50"
-                      />
-                    </FormField>
-                    <div className="flex flex-col justify-end gap-1.5 pb-1">
                       <CheckboxField
                         checked={editAllowLateSubmission}
                         onChange={setEditAllowLateSubmission}
@@ -2084,342 +1729,957 @@ export default function ContentBuilderPanel({
                         tooltip="Tick if participants must upload a file or link as proof. They will not be able to submit without it."
                       />
                     </div>
+
+                    <FormFootnote>
+                      Saves these activity settings to the draft version. Click <strong>Save activity</strong> above to
+                      keep your changes.
+                    </FormFootnote>
                   </div>
+                )}
 
-                  <FormField
-                    label="Activity resources"
-                    tooltip="Optional links to helpful files or pages. Put one per line as Label|https://… and participants will see them as resource links inside the activity."
-                  >
-                    <textarea
-                      rows={2}
-                      disabled={!isDraft}
-                      value={editResourcesText}
-                      onChange={(e) => setEditResourcesText(e.target.value)}
-                      placeholder="Template guide|https://example.com/guide"
-                      className="w-full px-3 py-2 rounded-xl border border-gray-200 disabled:bg-gray-50 font-mono text-[11px]"
-                    />
-                  </FormField>
+                {/* Sub-tab 3: Questions */}
+                {activityTab === 'questions' && (
+                  <div className="p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[11px] text-gray-500 flex items-center gap-1.5">
+                        Participants answer these questions in order inside this activity.
+                        <FieldTooltip
+                          text="These are the questions participants answer inside this activity, in the order shown. Add a question or edit an existing one using the buttons."
+                          label="About activity questions"
+                        />
+                      </p>
+                    </div>
 
-                  <div className="flex flex-wrap gap-4">
-                    <CheckboxField
-                      checked={editMandatory}
-                      onChange={setEditMandatory}
-                      disabled={!isDraft}
-                      label="Mandatory"
-                      tooltip="Tick if every participant must complete this activity. Mandatory activities count towards progress and completion."
-                    />
-                    <CheckboxField
-                      checked={editRequiresReview}
-                      onChange={setEditRequiresReview}
-                      disabled={!isDraft}
-                      label="Requires verification review"
-                      tooltip="Tick if a staff member must approve the submission before it counts as complete. It will appear in the Reviews tab."
-                    />
-                    <CheckboxField
-                      checked={editAffectsProgression}
-                      onChange={setEditAffectsProgression}
-                      disabled={!isDraft}
-                      label="Answers affect progression rules"
-                      tooltip="Tick to let answers or scores from this activity feed the Progression Rules tab. Untick to ignore it when recommending next steps."
-                    />
-                  </div>
-
-                  <FormFootnote>
-                    Saves these activity changes to the draft version. Participants keep seeing the last published
-                    version until you click <strong>Publish draft</strong>.
-                  </FormFootnote>
-                </div>
-
-                {/* Questions Editor */}
-                <div className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm space-y-3 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <h4 className="font-bold text-gray-900 flex items-center gap-1.5">
-                      Questions ({(selectedActivity.questions ?? []).length})
-                      <FieldTooltip
-                        text="These are the questions participants answer inside this activity, in the order shown. Add a question below or edit an existing one."
-                        label="About activity questions"
-                      />
-                    </h4>
-                  </div>
-
-                  {(selectedActivity.questions ?? []).length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-gray-200 p-4 text-center text-gray-400">
-                      No questions configured for this activity. Use the form below to add the first one, or leave it
-                      empty for a read-only information activity.
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {(selectedActivity.questions ?? []).map((q: any) => (
-                        <div
-                          key={q.id}
-                          id={`question-card-${q.id}`}
-                          className="rounded-xl border border-gray-100 bg-gray-50/60 p-3 flex items-start justify-between gap-3"
-                        >
-                          {editingQuestionId === q.id ? (
-                            <div className="flex-1 space-y-2.5">
-                              <FormField
-                                label="Question label"
-                                tooltip="The question text participants read, e.g. 'Do you have a business website?'. Keep it clear and direct."
-                              >
-                                <input
-                                  value={editQuestionLabel}
-                                  onChange={(e) => setEditQuestionLabel(e.target.value)}
-                                  placeholder="Question label"
-                                  className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white"
-                                />
-                              </FormField>
-                              <FormField
-                                label="Help text (optional)"
-                                tooltip="Extra hint shown underneath the question to help participants answer, e.g. 'Include your main website address'. Leave blank if not needed."
-                              >
-                                <input
-                                  value={editQuestionHelpText}
-                                  onChange={(e) => setEditQuestionHelpText(e.target.value)}
-                                  placeholder="Help text (optional)"
-                                  className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white"
-                                />
-                              </FormField>
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-end">
-                                <FormField
-                                  label="Answer type"
-                                  tooltip="What kind of answer participants give. Choice types show a list of options; a file upload asks for proof; a number only accepts digits."
-                                >
-                                  <select
-                                    value={editQuestionType}
-                                    onChange={(e) => setEditQuestionType(e.target.value as any)}
-                                    className="w-full px-2 py-1.5 rounded-lg border border-gray-200 bg-white"
-                                  >
-                                    {QUESTION_TYPES.map((t) => (
-                                      <option key={t} value={t}>
-                                        {QUESTION_TYPE_LABELS[t] ?? t}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </FormField>
-                                <CheckboxField
-                                  checked={editQuestionRequired}
-                                  onChange={setEditQuestionRequired}
-                                  label="Required"
-                                  tooltip="Tick to make this question compulsory before the participant can submit the activity."
-                                />
-                              </div>
-                              {CHOICE_TYPES.has(editQuestionType) && (
-                                <FormField
-                                  label="Choice options"
-                                  tooltip="One choice per line in the format Label | stored value | score. Only the label is required — 'Yes | 10' adds a score and creates the stored value automatically; 'Yes | yes | 10' sets all three."
-                                >
-                                  <textarea
-                                    rows={3}
-                                    value={editQuestionOptionsText}
-                                    onChange={(e) => setEditQuestionOptionsText(e.target.value)}
-                                    placeholder={'Yes | yes | 10\nNo | no | 0'}
-                                    className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white font-mono"
-                                  />
-                                </FormField>
-                              )}
-                              <div className="space-y-2 rounded-xl border border-gray-200 bg-white p-3">
-                                <p className="flex items-center gap-1.5 text-[11px] font-bold text-gray-600">
-                                  Show / hide / require this question based on earlier answers
-                                  <FieldTooltip
-                                    text="Optional. Choose an earlier question and a comparison, and this question will only show, hide or become required when that answer matches. Leave empty to always show it normally."
-                                    label="About question conditions"
-                                  />
-                                </p>
-                                <QuestionConditionRows
-                                  rows={editQuestionConditions}
-                                  onChange={setEditQuestionConditions}
-                                  questions={(selectedActivity.questions ?? []).filter((item: any) => item.id !== q.id)}
-                                />
-                              </div>
-                              {editQuestionError && (
-                                <p className="text-[11px] font-semibold text-red-600">
-                                  {editQuestionError}
-                                </p>
-                              )}
-                              <div className="flex gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => handleSaveQuestionEdit(q)}
-                                  title="Saves these question changes to the draft version."
-                                  className="px-2.5 py-1 rounded-lg bg-orange-600 text-white font-bold"
-                                >
-                                  Save
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingQuestionId(null)}
-                                  className="px-2.5 py-1 rounded-lg border border-gray-200 font-bold text-gray-600"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
-                              <FormFootnote>
-                                Saves these changes to this question in the draft version. Answers already submitted are
-                                kept; new participants see the updated question once you publish the draft.
-                              </FormFootnote>
-                            </div>
-                          ) : (
-                            <div>
-                              <p className="font-bold text-gray-900">
+                    {(selectedActivity.questions ?? []).length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-gray-200 p-6 text-center text-gray-400 space-y-2">
+                        <p>
+                          No questions configured yet. Leave empty for a read-only information activity, or add your
+                          first question.
+                        </p>
+                        {isDraft && (
+                          <button
+                            type="button"
+                            onClick={() => setShowAddQuestionModal(true)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-orange-50 text-orange-700 font-bold hover:bg-orange-100"
+                          >
+                            <Plus className="w-3.5 h-3.5" /> Add first question
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {(selectedActivity.questions ?? []).map((q: any, idx: number) => (
+                          <div
+                            key={q.id}
+                            id={`question-card-${q.id}`}
+                            className="rounded-xl border border-gray-100 bg-gray-50/60 px-3.5 py-2.5 flex items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-bold text-gray-900 truncate">
+                                <span className="text-gray-400 mr-1.5">{idx + 1}.</span>
                                 {q.label}{' '}
                                 {q.isRequired && <span className="text-orange-600">*</span>}
                               </p>
-                              <p className="text-[11px] text-gray-500">
-                                {QUESTION_TYPE_LABELS[q.questionType] ?? q.questionType} · key: {q.questionKey}
+                              <p className="text-[11px] text-gray-500 mt-0.5">
+                                {QUESTION_TYPE_LABELS[q.questionType] ?? q.questionType}
                                 {(q.options ?? []).length > 0 && ` · ${q.options.length} options`}
                                 {(q.conditions ?? []).length > 0 && ` · ${q.conditions.length} condition(s)`}
                               </p>
                             </div>
-                          )}
-                          {isDraft && editingQuestionId !== q.id && (
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => startEditingQuestion(q, selectedActivity.questions ?? [])}
-                                className="px-2 py-1 rounded-lg border border-gray-200 text-[11px] font-bold text-gray-600 hover:bg-white"
-                                title="Edit this question's wording, answer type and conditions"
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => run(() => deleteQuestionMut.mutateAsync(q.id), 'Question removed.')}
-                                className="p-1 text-gray-400 hover:text-red-600"
-                                title="Delete this question from the draft"
-                                aria-label="Delete question"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {isDraft && (
-                    <div className="rounded-xl border border-dashed border-gray-300 p-3.5 space-y-2.5 bg-gray-50/40">
-                      <p className="font-bold text-gray-900">Add question</p>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        <FormField
-                          className="sm:col-span-2"
-                          label="Question label"
-                          tooltip="The question participants read, e.g. 'Do you have a business website?'. Keep it short and direct."
-                          required
-                        >
-                          <input
-                            value={qLabel}
-                            onChange={(e) => setQLabel(e.target.value)}
-                            placeholder="e.g. Do you have a business website?"
-                            className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white"
-                          />
-                        </FormField>
-                        <FormField
-                          label="Question code (optional)"
-                          tooltip="A short unique code rules can use to refer to this answer, e.g. website_has_site. Leave blank and we will make one from the question text."
-                        >
-                          <input
-                            value={qKey}
-                            onChange={(e) => setQKey(e.target.value)}
-                            placeholder="Auto-created"
-                            className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white font-mono"
-                          />
-                        </FormField>
+                            {isDraft && (
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => startEditingQuestion(q, selectedActivity.questions ?? [])}
+                                  className="px-2.5 py-1 rounded-lg border border-gray-200 bg-white text-[11px] font-bold text-gray-600 hover:bg-gray-50"
+                                  title="Edit this question's wording, answer type and conditions"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => run(() => deleteQuestionMut.mutateAsync(q.id), 'Question removed.')}
+                                  className="p-1.5 text-gray-400 hover:text-red-600"
+                                  title="Delete this question from the draft"
+                                  aria-label="Delete question"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ))}
                       </div>
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:flex-wrap">
-                        <FormField
-                          label="Answer type"
-                          tooltip="What kind of answer you expect: short text, long text, pick one, pick many, yes/no, date, number, file upload, web link, rating or dropdown."
-                        >
-                          <select
-                            value={qType}
-                            onChange={(e) => setQType(e.target.value as any)}
-                            className="px-3 py-2 rounded-xl border border-gray-200 bg-white"
-                          >
-                            {QUESTION_TYPES.map((t) => (
-                              <option key={t} value={t}>
-                                {QUESTION_TYPE_LABELS[t] ?? t}
-                              </option>
-                            ))}
-                          </select>
-                        </FormField>
-                        <CheckboxField
-                          className="sm:mb-2"
-                          checked={qRequired}
-                          onChange={setQRequired}
-                          label="Required"
-                          tooltip="Tick to make this question compulsory before the participant can submit the activity."
-                        />
-                        <CheckboxField
-                          className="sm:mb-2"
-                          checked={qCondEnabled}
-                          onChange={setQCondEnabled}
-                          label="Conditional visibility"
-                          tooltip="Tick to show, hide or require this question only when an earlier question's answer matches a rule. Leave unticked to always show the question normally."
-                        />
-                      </div>
-
-                      {CHOICE_TYPES.has(qType) && (
-                        <FormField
-                          label="Choice options"
-                          tooltip="One choice per line. Format: Label | stored value | score. Only the label is required — 'Yes | 10' adds a score and auto-creates a stored value."
-                        >
-                          <textarea
-                            rows={3}
-                            value={qOptionsText}
-                            onChange={(e) => setQOptionsText(e.target.value)}
-                            placeholder={'Yes, we have a website | 10\nNo website yet | 0'}
-                            className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white font-mono"
-                          />
-                        </FormField>
-                      )}
-
-                      {qCondEnabled && (
-                        <div className="space-y-2 rounded-xl bg-white border border-gray-200 p-3">
-                          <p className="flex items-center gap-1.5 text-[11px] font-bold text-gray-600">
-                            Trigger this question when…
-                            <FieldTooltip
-                              text="Choose an earlier question from the list and how its answer should compare. No codes to type — we build the rule for you."
-                              label="About conditional visibility"
-                            />
-                          </p>
-                          {(selectedActivity.questions ?? []).length === 0 ? (
-                            <p className="text-[11px] text-gray-500">
-                              This is the first question in this activity. Add another question first if you want to
-                              make this one depend on an earlier answer.
-                            </p>
-                          ) : (
-                            <QuestionConditionRows
-                              rows={qCondRows}
-                              onChange={setQCondRows}
-                              questions={selectedActivity.questions ?? []}
-                            />
-                          )}
-                        </div>
-                      )}
-
-                      <div className="flex justify-end">
-                        <button
-                          type="button"
-                          onClick={handleAddQuestion}
-                          disabled={createQuestionMut.isPending || !qLabel.trim()}
-                          title="Adds this question to the end of the current activity in the draft."
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-orange-600 text-white font-bold disabled:opacity-50"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Add question
-                        </button>
-                      </div>
-                      <FormFootnote>
-                        Adds this question to the current activity in the draft version. Participants answer questions
-                        in the order shown above; publish the draft when you are ready for them to see it.
-                      </FormFootnote>
-                    </div>
-                  )}
-                </div>
-              </>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </div>
+      )}
+
+      {/* MODAL 1: Version Settings */}
+      {isDraft && selectedVersionId && showVersionSettings && (
+        <FormModal
+          size="xl"
+          icon={SlidersHorizontal}
+          title="Version Rules & Completion Settings"
+          subtitle="Control how participants join this version, how progress is measured, and what happens on completion."
+          onClose={() => setShowVersionSettings(false)}
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setShowVersionSettings(false)}
+                className="px-3.5 py-2 rounded-xl border border-gray-200 font-bold text-gray-600 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={updateVersionMut.isPending}
+                title="Saves these switches to the draft version above."
+                onClick={() =>
+                  run(async () => {
+                    await updateVersionMut.mutateAsync({
+                      vid: selectedVersionId,
+                      settings: {
+                        finalReviewRequired: settingFinalReview,
+                        allowParticipantPause: settingAllowPause,
+                        allowReEnrolment: settingAllowReEnrol,
+                        allowRepeatAfterCompletion: settingAllowRepeat,
+                        conflictPolicy: settingConflictPolicy,
+                        requireIndependentApproval: settingIndependentApproval,
+                        requiresPayment: settingRequiresPayment,
+                        requiresApproval: settingRequiresApproval,
+                        invitationOnly: settingInvitationOnly,
+                        externalEnrolment: settingExternalEnrolment,
+                        allowSelfWithdraw: settingAllowSelfWithdraw,
+                        allowEarlyCompletion: settingAllowEarlyCompletion,
+                        earlyCompletionPolicy: settingEarlyCompletionPolicy,
+                        progressMode: settingProgressMode,
+                      },
+                    })
+                    setShowVersionSettings(false)
+                  }, 'Version settings saved.')
+                }
+                className="px-4 py-2 rounded-xl bg-orange-600 text-white font-bold disabled:opacity-50"
+              >
+                {updateVersionMut.isPending ? 'Saving…' : 'Save settings'}
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                Enrolment &amp; access
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-xl border border-gray-100 bg-gray-50/50 p-3">
+                <CheckboxField
+                  checked={settingRequiresPayment}
+                  onChange={setSettingRequiresPayment}
+                  label="Requires payment at enrolment (off = free/waived)"
+                  tooltip="When ticked, participants must pay for the option they choose before starting. Untick for free programmes or admin-waived access."
+                />
+                <CheckboxField
+                  checked={settingRequiresApproval}
+                  onChange={setSettingRequiresApproval}
+                  label="Requires staff approval before activation"
+                  tooltip="New enrolments wait for an admin or account manager to approve them before the participant gets access."
+                />
+                <CheckboxField
+                  checked={settingInvitationOnly}
+                  onChange={setSettingInvitationOnly}
+                  label="Invitation / staff-enrolled only"
+                  tooltip="Hides this programme from public sign-up. Only staff can enrol businesses by invitation."
+                />
+                <CheckboxField
+                  checked={settingExternalEnrolment}
+                  onChange={setSettingExternalEnrolment}
+                  label="External enrolment only (staff-enrolled)"
+                  tooltip="Businesses cannot sign themselves up. Staff must enrol them manually from the Participants tab."
+                />
+                <CheckboxField
+                  checked={settingAllowReEnrol}
+                  onChange={setSettingAllowReEnrol}
+                  label="Allow re-enrolment after expiry / withdrawal"
+                  tooltip="Lets a business join the programme again after their enrolment expires or is withdrawn. Untick to block repeat attempts."
+                />
+                <CheckboxField
+                  checked={settingAllowRepeat}
+                  onChange={setSettingAllowRepeat}
+                  label="Allow repeat after completion"
+                  tooltip="Lets a business who already finished the programme enrol again in a later cohort. Untick to stop repeat completions."
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                Participation &amp; review
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-xl border border-gray-100 bg-gray-50/50 p-3">
+                <CheckboxField
+                  checked={settingFinalReview}
+                  onChange={setSettingFinalReview}
+                  label="Final review required before completion"
+                  tooltip="When ticked, a staff member must approve the participant's final review before the programme counts as completed. Untick to complete automatically when all required work is done."
+                />
+                <CheckboxField
+                  checked={settingIndependentApproval}
+                  onChange={setSettingIndependentApproval}
+                  label="Block self-approval on submissions"
+                  tooltip="Stops the same staff member who submitted evidence from approving it. Keeps verification fair and independent."
+                />
+                <CheckboxField
+                  checked={settingAllowPause}
+                  onChange={setSettingAllowPause}
+                  label="Allow participant self-pause / resume"
+                  tooltip="Lets participants pause their own programme clock and restart it later. Untick if only admins should pause or resume."
+                />
+                <CheckboxField
+                  checked={settingAllowSelfWithdraw}
+                  onChange={setSettingAllowSelfWithdraw}
+                  label="Allow participant self-withdrawal"
+                  tooltip="Lets participants leave the programme themselves from their dashboard. Untick if only staff can withdraw someone."
+                />
+                <CheckboxField
+                  checked={settingAllowEarlyCompletion}
+                  onChange={setSettingAllowEarlyCompletion}
+                  label="Record / allow early completion"
+                  tooltip="Lets the programme finish before the chosen duration ends once all required activities are done. The early finish is recorded on the enrolment."
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">
+                Progress &amp; rule policies
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <FormField
+                  label="Early completion policy"
+                  tooltip="What happens when a participant finishes early: 'None' just records it and completes the programme; 'Require final review' sends it to staff for approval first."
+                >
+                  <select
+                    value={settingEarlyCompletionPolicy}
+                    onChange={(e) => setSettingEarlyCompletionPolicy(e.target.value as any)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white"
+                  >
+                    <option value="NONE">None (record only)</option>
+                    <option value="MANUAL_REVIEW">Require final review</option>
+                  </select>
+                </FormField>
+                <FormField
+                  label="Progress mode"
+                  tooltip="How the progress percentage is calculated: Mandatory count = only required activities; All activities = every activity including optional; Weighted points = by the points each activity is worth."
+                >
+                  <select
+                    value={settingProgressMode}
+                    onChange={(e) => setSettingProgressMode(e.target.value as any)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white"
+                  >
+                    <option value="MANDATORY_COUNT">Mandatory count</option>
+                    <option value="ALL_ACTIVITIES">All activities</option>
+                    <option value="WEIGHTED_POINTS">Weighted points</option>
+                  </select>
+                </FormField>
+                <FormField
+                  label="Rule conflict"
+                  tooltip="What to do when more than one progression rule matches: Show all sorted by priority, show only the first (primary) match, or refer to staff for review."
+                >
+                  <select
+                    value={settingConflictPolicy}
+                    onChange={(e) => setSettingConflictPolicy(e.target.value as any)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white"
+                  >
+                    <option value="SHOW_ALL">Show all (sorted)</option>
+                    <option value="PRIMARY_ONLY">Primary only</option>
+                    <option value="REFER_REVIEW">Refer to review</option>
+                  </select>
+                </FormField>
+              </div>
+            </div>
+
+            <FormFootnote>
+              These settings apply to this draft version and future evaluations. Existing enrolments keep the settings
+              from the version they joined.
+            </FormFootnote>
+          </div>
+        </FormModal>
+      )}
+
+      {/* MODAL 2: Add Section */}
+      {isDraft && showAddSectionModal && (
+        <FormModal
+          icon={Layers}
+          title="Add section"
+          subtitle="Group related activities together in this draft version."
+          onClose={() => setShowAddSectionModal(false)}
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setShowAddSectionModal(false)}
+                className="px-3.5 py-2 rounded-xl border border-gray-200 font-bold text-gray-600 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleAddSection}
+                disabled={createSectionMut.isPending || !newSectionTitle.trim()}
+                title="Adds this section to the end of the draft version."
+                className="px-4 py-2 rounded-xl bg-orange-600 text-white font-bold disabled:opacity-50"
+              >
+                {createSectionMut.isPending ? 'Adding…' : 'Add section'}
+              </button>
+            </>
+          }
+        >
+          <FormField
+            label="Section title"
+            tooltip="The heading participants see for this group of activities, e.g. 'Understanding Your Business'. Sections appear in the order shown on the left."
+            required
+          >
+            <input
+              id="new-section-title-input"
+              value={newSectionTitle}
+              onChange={(e) => setNewSectionTitle(e.target.value)}
+              placeholder="e.g. Understanding Your Business"
+              className="w-full px-3 py-2 rounded-xl border border-gray-200"
+            />
+          </FormField>
+          <FormField
+            label="When does it unlock?"
+            tooltip="Choose when participants can open this section: 'Always available' shows it straight away; the other options hold it back until another section or an activity is completed."
+          >
+            <select
+              value={newSectionUnlock}
+              onChange={(e) => setNewSectionUnlock(e.target.value as any)}
+              className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white"
+            >
+              {UNLOCK_MODES.map((m) => (
+                <option key={m} value={m}>
+                  {UNLOCK_LABELS[m] ?? m}
+                </option>
+              ))}
+            </select>
+          </FormField>
+          {newSectionUnlock === 'AFTER_SECTION' && (
+            <FormField
+              label="Depends on section"
+              tooltip="Pick the section that must be completed before this new section unlocks."
+            >
+              <select
+                value={newSectionDep}
+                onChange={(e) => setNewSectionDep(e.target.value)}
+                className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white"
+              >
+                <option value="">Choose section…</option>
+                {sections.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.title}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          )}
+          {newSectionUnlock === 'AFTER_ACTIVITY' && (
+            <FormField
+              label="Depends on activity"
+              tooltip="Pick the activity that must be completed before this new section unlocks."
+            >
+              <select
+                value={newSectionDepActivity}
+                onChange={(e) => setNewSectionDepActivity(e.target.value)}
+                className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white"
+              >
+                <option value="">Choose activity…</option>
+                {allActivities.map((a: any) => (
+                  <option key={a.id} value={a.id}>
+                    {a.sectionTitle}: {a.title}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          )}
+          <CheckboxField
+            checked={newSectionMandatory}
+            onChange={setNewSectionMandatory}
+            label="Mandatory section"
+            tooltip="When ticked, all required activities in this section count towards programme completion. Untick to make it optional."
+          />
+          <FormFootnote>
+            Adds a new section to the end of this draft version. It stays invisible to participants until you add
+            activities and publish the draft.
+          </FormFootnote>
+        </FormModal>
+      )}
+
+      {/* MODAL 3: Edit Section */}
+      {isDraft && editingSectionObj && (
+        <FormModal
+          icon={Pencil}
+          title={`Edit section · ${editingSectionObj.title}`}
+          subtitle="Update section title, description, unlock rules, and completion requirement."
+          onClose={() => setEditingSectionId(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setEditingSectionId(null)}
+                className="px-3.5 py-2 rounded-xl border border-gray-200 font-bold text-gray-600 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  run(async () => {
+                    await updateSectionMut.mutateAsync({
+                      sid: editingSectionObj.id,
+                      data: {
+                        title: editSectionTitle.trim(),
+                        description: editSectionDescription.trim(),
+                        isMandatory: editSectionMandatory,
+                        unlockMode: editSectionUnlock,
+                        dependsOnSectionId:
+                          editSectionUnlock === 'AFTER_SECTION' ? editSectionDep : '',
+                        dependsOnActivityId:
+                          editSectionUnlock === 'AFTER_ACTIVITY' ? editSectionDepActivity : '',
+                      },
+                    })
+                    setEditingSectionId(null)
+                  }, 'Section updated.')
+                }
+                disabled={updateSectionMut.isPending || !editSectionTitle.trim()}
+                className="px-4 py-2 rounded-xl bg-orange-600 text-white font-bold disabled:opacity-50"
+              >
+                {updateSectionMut.isPending ? 'Saving…' : 'Save section'}
+              </button>
+            </>
+          }
+        >
+          <FormField
+            label="Section title"
+            tooltip="The heading participants see for this group of activities, e.g. 'Understanding Your Business'. Keep it short and clear."
+            required
+          >
+            <input
+              value={editSectionTitle}
+              onChange={(e) => setEditSectionTitle(e.target.value)}
+              placeholder="Section title"
+              className="w-full px-3 py-2 rounded-xl border border-gray-200"
+            />
+          </FormField>
+          <FormField
+            label="Description (optional)"
+            tooltip="A sentence shown under the section title explaining what this section covers. Leave blank if the title is enough."
+          >
+            <input
+              value={editSectionDescription}
+              onChange={(e) => setEditSectionDescription(e.target.value)}
+              placeholder="Description (optional)"
+              className="w-full px-3 py-2 rounded-xl border border-gray-200"
+            />
+          </FormField>
+          <FormField
+            label="When does it unlock?"
+            tooltip="Controls when participants can open this section: 'Always available' shows it straight away; the other options hold it back until another section or a specific activity is completed."
+          >
+            <select
+              value={editSectionUnlock}
+              onChange={(e) => setEditSectionUnlock(e.target.value as any)}
+              className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white"
+            >
+              {UNLOCK_MODES.map((m) => (
+                <option key={m} value={m}>
+                  {UNLOCK_LABELS[m] ?? m}
+                </option>
+              ))}
+            </select>
+          </FormField>
+          {editSectionUnlock === 'AFTER_SECTION' && (
+            <FormField
+              label="Depends on section"
+              tooltip="Pick the section that must be completed before this one unlocks. Only used when unlock mode is 'Unlocks after another section'."
+            >
+              <select
+                value={editSectionDep}
+                onChange={(e) => setEditSectionDep(e.target.value)}
+                className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white"
+              >
+                <option value="">Choose section…</option>
+                {sections
+                  .filter((s) => s.id !== editingSectionObj.id)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.title}
+                    </option>
+                  ))}
+              </select>
+            </FormField>
+          )}
+          {editSectionUnlock === 'AFTER_ACTIVITY' && (
+            <FormField
+              label="Depends on activity"
+              tooltip="Pick the activity that must be completed before this section unlocks. Only used when unlock mode is 'Unlocks after a specific activity'."
+            >
+              <select
+                value={editSectionDepActivity}
+                onChange={(e) => setEditSectionDepActivity(e.target.value)}
+                className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white"
+              >
+                <option value="">Choose activity…</option>
+                {allActivities.map((a: any) => (
+                  <option key={a.id} value={a.id}>
+                    {a.sectionTitle}: {a.title}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          )}
+          <CheckboxField
+            checked={editSectionMandatory}
+            onChange={setEditSectionMandatory}
+            label="Mandatory section"
+            tooltip="When ticked, all required activities in this section count towards programme completion. Untick to make it optional."
+          />
+          <FormFootnote>
+            Saves these changes to this section in the draft version. Published versions stay locked so existing
+            participants' history does not change.
+          </FormFootnote>
+        </FormModal>
+      )}
+
+      {/* MODAL 4: Add Activity */}
+      {isDraft && addingActivitySectionObj && (
+        <FormModal
+          size="lg"
+          icon={Plus}
+          title={`Add activity to “${addingActivitySectionObj.title}”`}
+          subtitle="Configure the activity type, delivery, and verification — then add questions in the editor."
+          onClose={() => setAddingActivitySectionId(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setAddingActivitySectionId(null)}
+                className="px-3.5 py-2 rounded-xl border border-gray-200 font-bold text-gray-600 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handleAddActivity(addingActivitySectionObj.id)}
+                disabled={createActivityMut.isPending || !newActTitle.trim()}
+                title="Creates this activity in the section. Add questions in the panel on the right afterwards."
+                className="px-4 py-2 rounded-xl bg-orange-600 text-white font-bold disabled:opacity-50"
+              >
+                {createActivityMut.isPending ? 'Adding…' : 'Add activity'}
+              </button>
+            </>
+          }
+        >
+          <FormField
+            label="Activity title"
+            tooltip="The name participants see in their task list, e.g. 'Upload your business plan'. Keep it short and action-focused."
+            required
+          >
+            <input
+              id={`new-activity-title-input-${addingActivitySectionObj.id}`}
+              value={newActTitle}
+              onChange={(e) => setNewActTitle(e.target.value)}
+              placeholder="e.g. Upload your business plan"
+              className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white"
+            />
+          </FormField>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <FormField
+              label="Activity type"
+              tooltip="What kind of activity this is. It changes what participants do: a quiz asks questions and checks a pass mark, a document upload asks for a file, an external activity opens a link."
+            >
+              <select
+                value={newActType}
+                onChange={(e) => setNewActType(e.target.value as any)}
+                className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white"
+              >
+                {ACTIVITY_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {ACTIVITY_TYPE_LABELS[t] ?? t}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField
+              label="Where it happens"
+              tooltip="Inside CHS keeps the work on this platform. External sends participants to a link or offline task. Hybrid means part is on CHS and part is elsewhere."
+            >
+              <select
+                value={newActDelivery}
+                onChange={(e) => setNewActDelivery(e.target.value as any)}
+                className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white"
+              >
+                {DELIVERY_LOCATIONS.map((d) => (
+                  <option key={d} value={d}>
+                    {DELIVERY_LABELS[d] ?? d}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField
+              label="How it completes"
+              tooltip="What marks this activity as done: automatic when submitted, staff manually, when evidence is uploaded, or when an outside system reports completion."
+            >
+              <select
+                value={newActCompletion}
+                onChange={(e) => setNewActCompletion(e.target.value as any)}
+                className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white"
+              >
+                {COMPLETION_METHODS.map((c) => (
+                  <option key={c} value={c}>
+                    {COMPLETION_LABELS[c] ?? c}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField
+              label="Who verifies it"
+              tooltip="Who or what checks the work is really done before it counts: automatic check, admin, account manager, agent, evidence review, or an external system."
+            >
+              <select
+                value={newActVerification}
+                onChange={(e) => setNewActVerification(e.target.value as any)}
+                className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white"
+              >
+                {VERIFICATION_METHODS.map((v) => (
+                  <option key={v} value={v}>
+                    {VERIFICATION_LABELS[v] ?? v}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          </div>
+          {(newActDelivery !== 'CHS' || newActType === 'LINK_ACTIVITY') && (
+            <FormField
+              label="External link"
+              tooltip="The web address participants open to do this activity outside CHS. It must start with https://."
+            >
+              <input
+                value={newActExternalUrl}
+                onChange={(e) => setNewActExternalUrl(e.target.value)}
+                placeholder="https://…"
+                className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white"
+              />
+            </FormField>
+          )}
+          {newActType === 'QUIZ' && (
+            <FormField
+              label="Quiz pass score (%)"
+              tooltip="The minimum percentage (0–100) a participant needs to pass this quiz. Scoring below this means the quiz is not marked complete."
+            >
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={newActPassScore}
+                onChange={(e) => setNewActPassScore(e.target.value)}
+                placeholder="e.g. 70"
+                className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white"
+              />
+            </FormField>
+          )}
+          <FormField
+            label="Instructions (optional)"
+            tooltip="Step-by-step guidance shown inside the activity. Tell participants what to do, what to bring and what a good submission looks like."
+          >
+            <textarea
+              rows={2}
+              value={newActInstructions}
+              onChange={(e) => setNewActInstructions(e.target.value)}
+              placeholder="Explain what the participant needs to do…"
+              className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white"
+            />
+          </FormField>
+          <div className="flex flex-wrap items-center gap-4">
+            <CheckboxField
+              checked={newActMandatory}
+              onChange={setNewActMandatory}
+              label="Mandatory"
+              tooltip="Tick if every participant must complete this activity. Mandatory activities count towards progress and completion."
+            />
+            <CheckboxField
+              checked={newActRequiresReview}
+              onChange={setNewActRequiresReview}
+              label="Requires human review"
+              tooltip="Tick if a staff member must check the submission before it counts as complete. It will appear in the Reviews tab."
+            />
+            <CheckboxField
+              checked={newActAffectsProgression}
+              onChange={setNewActAffectsProgression}
+              label="Answers affect progression rules"
+              tooltip="Tick if answers or scores from this activity should be used by Progression Rules. Untick to ignore it when recommending next steps."
+            />
+          </div>
+          <FormFootnote>
+            Creates the activity in this section of the draft version. Next, add questions or detailed instructions in
+            the editor. Participants only see it after you publish the draft.
+          </FormFootnote>
+        </FormModal>
+      )}
+
+      {/* MODAL 5: Add Question */}
+      {isDraft && selectedActivity && showAddQuestionModal && (
+        <FormModal
+          size="lg"
+          icon={HelpCircle}
+          title={`Add question · ${selectedActivity.title}`}
+          subtitle="Configure the question wording, answer format, options, and conditional logic."
+          onClose={() => setShowAddQuestionModal(false)}
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setShowAddQuestionModal(false)}
+                className="px-3.5 py-2 rounded-xl border border-gray-200 font-bold text-gray-600 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleAddQuestion}
+                disabled={createQuestionMut.isPending || !qLabel.trim()}
+                title="Adds this question to the end of the current activity in the draft."
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-600 text-white font-bold disabled:opacity-50"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" /> Add question
+              </button>
+            </>
+          }
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <FormField
+              className="sm:col-span-2"
+              label="Question label"
+              tooltip="The question participants read, e.g. 'Do you have a business website?'. Keep it short and direct."
+              required
+            >
+              <input
+                value={qLabel}
+                onChange={(e) => setQLabel(e.target.value)}
+                placeholder="e.g. Do you have a business website?"
+                className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white"
+              />
+            </FormField>
+            <FormField
+              label="Question code (optional)"
+              tooltip="A short unique code rules can use to refer to this answer, e.g. website_has_site. Leave blank and we will make one from the question text."
+            >
+              <input
+                value={qKey}
+                onChange={(e) => setQKey(e.target.value)}
+                placeholder="Auto-created"
+                className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white font-mono"
+              />
+            </FormField>
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:flex-wrap">
+            <FormField
+              label="Answer type"
+              tooltip="What kind of answer you expect: short text, long text, pick one, pick many, yes/no, date, number, file upload, web link, rating or dropdown."
+            >
+              <select
+                value={qType}
+                onChange={(e) => setQType(e.target.value as any)}
+                className="px-3 py-2 rounded-xl border border-gray-200 bg-white"
+              >
+                {QUESTION_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {QUESTION_TYPE_LABELS[t] ?? t}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <CheckboxField
+              className="sm:mb-2"
+              checked={qRequired}
+              onChange={setQRequired}
+              label="Required"
+              tooltip="Tick to make this question compulsory before the participant can submit the activity."
+            />
+            <CheckboxField
+              className="sm:mb-2"
+              checked={qCondEnabled}
+              onChange={setQCondEnabled}
+              label="Conditional visibility"
+              tooltip="Tick to show, hide or require this question only when an earlier question's answer matches a rule. Leave unticked to always show the question normally."
+            />
+          </div>
+
+          {CHOICE_TYPES.has(qType) && (
+            <FormField
+              label="Choice options"
+              tooltip="One choice per line. Format: Label | stored value | score. Only the label is required — 'Yes | 10' adds a score and auto-creates a stored value."
+            >
+              <textarea
+                rows={3}
+                value={qOptionsText}
+                onChange={(e) => setQOptionsText(e.target.value)}
+                placeholder={'Yes, we have a website | 10\nNo website yet | 0'}
+                className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white font-mono"
+              />
+            </FormField>
+          )}
+
+          {qCondEnabled && (
+            <div className="space-y-2 rounded-xl bg-gray-50/70 border border-gray-200 p-3">
+              <p className="flex items-center gap-1.5 text-[11px] font-bold text-gray-600">
+                Trigger this question when…
+                <FieldTooltip
+                  text="Choose an earlier question from the list and how its answer should compare. No codes to type — we build the rule for you."
+                  label="About conditional visibility"
+                />
+              </p>
+              {(selectedActivity.questions ?? []).length === 0 ? (
+                <p className="text-[11px] text-gray-500">
+                  This is the first question in this activity. Add another question first if you want to make this one
+                  depend on an earlier answer.
+                </p>
+              ) : (
+                <QuestionConditionRows
+                  rows={qCondRows}
+                  onChange={setQCondRows}
+                  questions={selectedActivity.questions ?? []}
+                />
+              )}
+            </div>
+          )}
+
+          <FormFootnote>
+            Adds this question to the current activity in the draft version. Participants answer questions in the order
+            shown; publish the draft when you are ready for them to see it.
+          </FormFootnote>
+        </FormModal>
+      )}
+
+      {/* MODAL 6: Edit Question */}
+      {isDraft && selectedActivity && editingQuestionObj && (
+        <FormModal
+          size="lg"
+          icon={Pencil}
+          title="Edit question"
+          subtitle={`Key: ${editingQuestionObj.questionKey}`}
+          onClose={() => setEditingQuestionId(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={() => setEditingQuestionId(null)}
+                className="px-3.5 py-2 rounded-xl border border-gray-200 font-bold text-gray-600 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSaveQuestionEdit(editingQuestionObj)}
+                disabled={updateQuestionMut.isPending || !editQuestionLabel.trim()}
+                title="Saves these question changes to the draft version."
+                className="px-4 py-2 rounded-xl bg-orange-600 text-white font-bold disabled:opacity-50"
+              >
+                {updateQuestionMut.isPending ? 'Saving…' : 'Save question'}
+              </button>
+            </>
+          }
+        >
+          <FormField
+            label="Question label"
+            tooltip="The question text participants read, e.g. 'Do you have a business website?'. Keep it clear and direct."
+            required
+          >
+            <input
+              value={editQuestionLabel}
+              onChange={(e) => setEditQuestionLabel(e.target.value)}
+              placeholder="Question label"
+              className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white"
+            />
+          </FormField>
+          <FormField
+            label="Help text (optional)"
+            tooltip="Extra hint shown underneath the question to help participants answer, e.g. 'Include your main website address'. Leave blank if not needed."
+          >
+            <input
+              value={editQuestionHelpText}
+              onChange={(e) => setEditQuestionHelpText(e.target.value)}
+              placeholder="Help text (optional)"
+              className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white"
+            />
+          </FormField>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+            <FormField
+              label="Answer type"
+              tooltip="What kind of answer participants give. Choice types show a list of options; a file upload asks for proof; a number only accepts digits."
+            >
+              <select
+                value={editQuestionType}
+                onChange={(e) => setEditQuestionType(e.target.value as any)}
+                className="w-full px-2.5 py-2 rounded-xl border border-gray-200 bg-white"
+              >
+                {QUESTION_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {QUESTION_TYPE_LABELS[t] ?? t}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <CheckboxField
+              className="sm:mb-2"
+              checked={editQuestionRequired}
+              onChange={setEditQuestionRequired}
+              label="Required"
+              tooltip="Tick to make this question compulsory before the participant can submit the activity."
+            />
+          </div>
+          {CHOICE_TYPES.has(editQuestionType) && (
+            <FormField
+              label="Choice options"
+              tooltip="One choice per line in the format Label | stored value | score. Only the label is required — 'Yes | 10' adds a score and creates the stored value automatically; 'Yes | yes | 10' sets all three."
+            >
+              <textarea
+                rows={3}
+                value={editQuestionOptionsText}
+                onChange={(e) => setEditQuestionOptionsText(e.target.value)}
+                placeholder={'Yes | yes | 10\nNo | no | 0'}
+                className="w-full px-3 py-2 rounded-xl border border-gray-200 bg-white font-mono"
+              />
+            </FormField>
+          )}
+          <div className="space-y-2 rounded-xl border border-gray-200 bg-gray-50/70 p-3">
+            <p className="flex items-center gap-1.5 text-[11px] font-bold text-gray-600">
+              Show / hide / require this question based on earlier answers
+              <FieldTooltip
+                text="Optional. Choose an earlier question and a comparison, and this question will only show, hide or become required when that answer matches. Leave empty to always show it normally."
+                label="About question conditions"
+              />
+            </p>
+            <QuestionConditionRows
+              rows={editQuestionConditions}
+              onChange={setEditQuestionConditions}
+              questions={(selectedActivity.questions ?? []).filter(
+                (item: any) => item.id !== editingQuestionObj.id,
+              )}
+            />
+          </div>
+          {editQuestionError && (
+            <p className="text-[11px] font-semibold text-red-600">{editQuestionError}</p>
+          )}
+          <FormFootnote>
+            Saves these changes to this question in the draft version. Answers already submitted are kept; new
+            participants see the updated question once you publish the draft.
+          </FormFootnote>
+        </FormModal>
       )}
     </div>
   )
