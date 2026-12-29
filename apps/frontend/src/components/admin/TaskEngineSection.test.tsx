@@ -4,12 +4,22 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TaskEngineSection from './TaskEngineSection';
 
-const { featuresMock, tasksMock, plansMock, accessPlansMock, breakdownMock } = vi.hoisted(() => ({
+const {
+  featuresMock,
+  tasksMock,
+  plansMock,
+  accessPlansMock,
+  foundationalProgrammesMock,
+  breakdownMock,
+  createTaskMock,
+} = vi.hoisted(() => ({
   featuresMock: vi.fn(),
   tasksMock: vi.fn(),
   plansMock: vi.fn(),
   accessPlansMock: vi.fn(),
+  foundationalProgrammesMock: vi.fn(),
   breakdownMock: vi.fn(),
+  createTaskMock: vi.fn(),
 }));
 
 vi.mock('../../services/admin/hooks', () => ({
@@ -27,7 +37,7 @@ vi.mock('../../services/admin/hooks', () => ({
     refetch: vi.fn(),
   }),
   useTaskDefinitions: () => tasksMock(),
-  useCreateTaskDefinition: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useCreateTaskDefinition: () => ({ mutateAsync: createTaskMock, isPending: false }),
   useUpdateTaskDefinition: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDeleteTaskDefinition: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useAssignTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -36,6 +46,10 @@ vi.mock('../../services/admin/hooks', () => ({
   useTaskBreakdown: () => breakdownMock(),
   useAdminPlans: () => plansMock(),
   useAdminAccessPlans: () => accessPlansMock(),
+}));
+
+vi.mock('../../services/foundational-programme/admin-hooks', () => ({
+  useAdminProgrammes: () => foundationalProgrammesMock(),
 }));
 
 vi.mock('./console/hooks/useConsoleApps', () => ({
@@ -93,8 +107,10 @@ describe('TaskEngineSection audience-first task creation', () => {
       isLoading: false,
     });
     tasksMock.mockReturnValue({ data: { data: [] }, isLoading: false, refetch: vi.fn() });
-    plansMock.mockReturnValue({ data: [] });
-    accessPlansMock.mockReturnValue({ data: [] });
+    plansMock.mockReturnValue({ data: { data: [] } });
+    accessPlansMock.mockReturnValue({ data: { data: [] } });
+    foundationalProgrammesMock.mockReturnValue({ data: { data: [] } });
+    createTaskMock.mockResolvedValue({ success: true });
     breakdownMock.mockReturnValue({
       data: { data: { taskId: '', totalAssigned: 0, hasTargets: false, groups: [] } },
     });
@@ -246,5 +262,69 @@ describe('TaskEngineSection audience-first task creation', () => {
     expect(screen.getByText('Assigned 12')).toBeInTheDocument();
     expect(screen.getByText('Done 6')).toBeInTheDocument();
     expect(screen.getByText('Expired 3')).toBeInTheDocument();
+  });
+
+  it('allows combining All Access Passes, a membership variant, and a foundational programme', async () => {
+    plansMock.mockReturnValue({
+      data: {
+        data: [
+          {
+            id: 'plan-gold',
+            name: 'Gold Membership',
+            archived: false,
+            tiers: [{ tier: 'Standard' }, { tier: 'Pro' }, { tier: 'Pro+' }],
+          },
+        ],
+      },
+    });
+    accessPlansMock.mockReturnValue({
+      data: {
+        data: [{ id: 'access-mall', name: 'Mall Pass', durationDays: 30, archived: false }],
+      },
+    });
+    foundationalProgrammesMock.mockReturnValue({
+      data: {
+        data: [
+          {
+            id: 'fp-launchpad',
+            name: 'Launchpad Foundation',
+            durationDays: 30,
+            status: 'PUBLISHED',
+          },
+        ],
+      },
+    });
+
+    openCreateModal();
+    fireEvent.click(screen.getByText('Businesses').closest('button')!);
+
+    fireEvent.change(screen.getByPlaceholderText(/Upload Your Business Logo/i), {
+      target: { value: 'Complete Onboarding' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/Explain what the business/i), {
+      target: { value: 'Finish your setup' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Specific targets/i }));
+
+    // Select All Access Passes, then switch to Memberships -> Gold Pro+, then Foundational -> Launchpad Foundation
+    fireEvent.click(screen.getByLabelText(/All Access Passes/i));
+    fireEvent.click(screen.getByRole('button', { name: /^Memberships/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pro+' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Foundational/i }));
+    fireEvent.click(screen.getByLabelText(/Launchpad Foundation/i));
+
+    fireEvent.click(screen.getByRole('button', { name: /^Create Task$/ }));
+
+    expect(createTaskMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Complete Onboarding',
+        targets: [
+          { kind: 'ACCESS_PLAN' },
+          { kind: 'MEMBERSHIP_PLAN', membershipPlanId: 'plan-gold', membershipPlanTier: 'ProPlus' },
+          { kind: 'FOUNDATIONAL_PROGRAMME', foundationalProgrammeId: 'fp-launchpad' },
+        ],
+      }),
+    );
   });
 });

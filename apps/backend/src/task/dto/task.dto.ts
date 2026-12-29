@@ -31,14 +31,15 @@ export class TaskAssignmentTargetDto {
   @ApiProperty({
     enum: TaskAssignmentTargetKind,
     example: TaskAssignmentTargetKind.MEMBERSHIP_PLAN,
-    description: 'TRIAL (trial access users), MEMBERSHIP_PLAN, or ACCESS_PLAN',
+    description:
+      'TRIAL (trial access users), MEMBERSHIP_PLAN (all or specific membership/variant), ACCESS_PLAN (all or specific access pass), or FOUNDATIONAL_PROGRAMME (all or specific foundational programme)',
   })
   @IsEnum(TaskAssignmentTargetKind)
   kind: TaskAssignmentTargetKind;
 
   @ApiPropertyOptional({
     example: 'plan-id-1',
-    description: 'Required for MEMBERSHIP_PLAN targets',
+    description: 'Optional for MEMBERSHIP_PLAN targets (omit for all memberships)',
   })
   @IsOptional()
   @IsString()
@@ -47,7 +48,7 @@ export class TaskAssignmentTargetDto {
   @ApiPropertyOptional({
     enum: PlanTier,
     example: PlanTier.Pro,
-    description: 'Optional variant filter for MEMBERSHIP_PLAN targets',
+    description: 'Optional variant filter for MEMBERSHIP_PLAN targets (requires membershipPlanId)',
   })
   @IsOptional()
   @IsEnum(PlanTier)
@@ -55,11 +56,19 @@ export class TaskAssignmentTargetDto {
 
   @ApiPropertyOptional({
     example: 'access-plan-id-1',
-    description: 'Required for ACCESS_PLAN targets',
+    description: 'Optional for ACCESS_PLAN targets (omit for all access passes)',
   })
   @IsOptional()
   @IsString()
   accessPlanId?: string;
+
+  @ApiPropertyOptional({
+    example: 'foundational-prog-id-1',
+    description: 'Optional for FOUNDATIONAL_PROGRAMME targets (omit for all foundational programmes)',
+  })
+  @IsOptional()
+  @IsString()
+  foundationalProgrammeId?: string;
 }
 
 export class CreateTaskDefinitionDto {

@@ -254,11 +254,37 @@ describe('ProgrammeAccessEligibilityService', () => {
           accessPlanId: 'access-1',
         }),
       ).toBe('ACCESS:access-1');
+      expect(
+        service.buildTargetKey({
+          kind: TaskAssignmentTargetKind.ACCESS_PLAN,
+        }),
+      ).toBe('ACCESS:ALL');
+      expect(
+        service.buildTargetKey({
+          kind: TaskAssignmentTargetKind.MEMBERSHIP_PLAN,
+        }),
+      ).toBe('MEMBERSHIP:ALL');
+      expect(
+        service.buildTargetKey({
+          kind: TaskAssignmentTargetKind.FOUNDATIONAL_PROGRAMME,
+        }),
+      ).toBe('FOUNDATIONAL:ALL');
+      expect(
+        service.buildTargetKey({
+          kind: TaskAssignmentTargetKind.FOUNDATIONAL_PROGRAMME,
+          foundationalProgrammeId: 'fp-1',
+        }),
+      ).toBe('FOUNDATIONAL:fp-1');
     });
 
-    it('orders membership → access → trial', () => {
+    it('orders membership → access → foundational → trial', () => {
       const ordered = service.orderTargetsByPriority([
         { kind: TaskAssignmentTargetKind.TRIAL, targetKey: 'TRIAL' },
+        {
+          kind: TaskAssignmentTargetKind.FOUNDATIONAL_PROGRAMME,
+          targetKey: 'FOUNDATIONAL:fp-1',
+          foundationalProgrammeId: 'fp-1',
+        },
         {
           kind: TaskAssignmentTargetKind.ACCESS_PLAN,
           targetKey: 'ACCESS:a',
@@ -274,11 +300,12 @@ describe('ProgrammeAccessEligibilityService', () => {
       expect(ordered.map((t) => t.targetKey)).toEqual([
         'MEMBERSHIP:p:Pro',
         'ACCESS:a',
+        'FOUNDATIONAL:fp-1',
         'TRIAL',
       ]);
     });
 
-    it('matches trial, membership plan/tier and access plan targets', () => {
+    it('matches trial, membership plan/tier, access plan, and foundational programme targets (including wildcards)', () => {
       const snapshot = {
         userId: 'u1',
         role: Role.BUSINESS,
@@ -288,6 +315,7 @@ describe('ProgrammeAccessEligibilityService', () => {
         membershipPlanId: 'plan-gold',
         membershipTier: PlanTier.ProPlus,
         activeAccessPlanIds: ['access-mall'],
+        activeFoundationalProgrammeIds: ['fp-starter'],
       };
 
       expect(
@@ -295,6 +323,11 @@ describe('ProgrammeAccessEligibilityService', () => {
           kind: TaskAssignmentTargetKind.TRIAL,
         }),
       ).toBe(false);
+      expect(
+        service.matchesTaskTarget(snapshot, {
+          kind: TaskAssignmentTargetKind.MEMBERSHIP_PLAN,
+        }),
+      ).toBe(true);
       expect(
         service.matchesTaskTarget(snapshot, {
           kind: TaskAssignmentTargetKind.MEMBERSHIP_PLAN,
@@ -324,6 +357,11 @@ describe('ProgrammeAccessEligibilityService', () => {
       expect(
         service.matchesTaskTarget(snapshot, {
           kind: TaskAssignmentTargetKind.ACCESS_PLAN,
+        }),
+      ).toBe(true);
+      expect(
+        service.matchesTaskTarget(snapshot, {
+          kind: TaskAssignmentTargetKind.ACCESS_PLAN,
           accessPlanId: 'access-mall',
         }),
       ).toBe(true);
@@ -331,6 +369,23 @@ describe('ProgrammeAccessEligibilityService', () => {
         service.matchesTaskTarget(snapshot, {
           kind: TaskAssignmentTargetKind.ACCESS_PLAN,
           accessPlanId: 'access-other',
+        }),
+      ).toBe(false);
+      expect(
+        service.matchesTaskTarget(snapshot, {
+          kind: TaskAssignmentTargetKind.FOUNDATIONAL_PROGRAMME,
+        }),
+      ).toBe(true);
+      expect(
+        service.matchesTaskTarget(snapshot, {
+          kind: TaskAssignmentTargetKind.FOUNDATIONAL_PROGRAMME,
+          foundationalProgrammeId: 'fp-starter',
+        }),
+      ).toBe(true);
+      expect(
+        service.matchesTaskTarget(snapshot, {
+          kind: TaskAssignmentTargetKind.FOUNDATIONAL_PROGRAMME,
+          foundationalProgrammeId: 'fp-other',
         }),
       ).toBe(false);
     });
@@ -345,11 +400,22 @@ describe('ProgrammeAccessEligibilityService', () => {
         membershipPlanId: 'plan-gold',
         membershipTier: PlanTier.Standard,
         activeAccessPlanIds: [],
+        activeFoundationalProgrammeIds: [],
       };
       expect(
         service.matchesTaskTarget(trialOnly, {
           kind: TaskAssignmentTargetKind.MEMBERSHIP_PLAN,
           membershipPlanId: 'plan-gold',
+        }),
+      ).toBe(false);
+      expect(
+        service.matchesTaskTarget(trialOnly, {
+          kind: TaskAssignmentTargetKind.ACCESS_PLAN,
+        }),
+      ).toBe(false);
+      expect(
+        service.matchesTaskTarget(trialOnly, {
+          kind: TaskAssignmentTargetKind.FOUNDATIONAL_PROGRAMME,
         }),
       ).toBe(false);
       expect(
@@ -394,6 +460,9 @@ describe('ProgrammeAccessEligibilityService', () => {
         recurringSubscription: { findMany: jest.fn().mockResolvedValue([]) },
         membershipInstallmentSubscription: { findMany: jest.fn().mockResolvedValue([]) },
         membershipPlanTier: { findMany: jest.fn().mockResolvedValue([]) },
+        foundationalEnrolment: {
+          findMany: jest.fn().mockResolvedValue([{ businessId: 'b1', programmeId: 'fp-1' }]),
+        },
       };
       const svc = new ProgrammeAccessEligibilityService(prisma as unknown as PrismaService);
 
@@ -405,6 +474,7 @@ describe('ProgrammeAccessEligibilityService', () => {
         membershipPlanId: 'plan-1',
         membershipTier: PlanTier.ProPlus,
         activeAccessPlanIds: ['access-1'],
+        activeFoundationalProgrammeIds: ['fp-1'],
       });
       expect(prisma.accessPurchase.findMany).toHaveBeenCalledTimes(1);
       expect(prisma.user.findMany).toHaveBeenCalledTimes(1);

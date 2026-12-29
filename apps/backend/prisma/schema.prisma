@@ -4921,6 +4921,7 @@ enum TaskAssignmentTargetKind {
   TRIAL
   MEMBERSHIP_PLAN
   ACCESS_PLAN
+  FOUNDATIONAL_PROGRAMME
 }
 
 // ─── PROGRAMME CONFIGURATION & VERSIONING ───────────────────────────────────
@@ -4944,9 +4945,10 @@ model FoundationalProgramme {
   ownerAdminId     String?                        @map("owner_admin_id")
   currentVersionId String?                        @unique @map("current_version_id")
   currentVersion   FoundationalProgrammeVersion?  @relation("CurrentVersion", fields: [currentVersionId], references: [id], onDelete: SetNull)
-  versions         FoundationalProgrammeVersion[] @relation("ProgrammeVersions")
-  enrolments       FoundationalEnrolment[]
-  createdAt        DateTime                       @default(now()) @map("created_at")
+  versions              FoundationalProgrammeVersion[] @relation("ProgrammeVersions")
+  enrolments            FoundationalEnrolment[]
+  taskAssignmentTargets TaskAssignmentTarget[]
+  createdAt             DateTime                       @default(now()) @map("created_at")
   updatedAt        DateTime                       @updatedAt @map("updated_at")
 
   @@index([status, availableFrom])
@@ -5380,22 +5382,25 @@ model FoundationalStaffAssignment {
 // ─── STANDARD TASK ENGINE TARGETING (ADDITIVE) ──────────────────────────────
 
 model TaskAssignmentTarget {
-  id                 String                   @id @default(cuid())
-  taskId             String                   @map("task_id")
-  task               TaskDefinition           @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  kind               TaskAssignmentTargetKind
-  targetKey          String                   @map("target_key")
-  membershipPlanId   String?                  @map("membership_plan_id")
-  membershipPlan     MembershipPlan?          @relation(fields: [membershipPlanId], references: [id], onDelete: Restrict)
-  membershipPlanTier PlanTier?                @map("membership_plan_tier")
-  accessPlanId       String?                  @map("access_plan_id")
-  accessPlan         AccessPlan?              @relation(fields: [accessPlanId], references: [id], onDelete: Restrict)
-  createdAt          DateTime                 @default(now()) @map("created_at")
+  id                      String                   @id @default(cuid())
+  taskId                  String                   @map("task_id")
+  task                    TaskDefinition           @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  kind                    TaskAssignmentTargetKind
+  targetKey               String                   @map("target_key")
+  membershipPlanId        String?                  @map("membership_plan_id")
+  membershipPlan          MembershipPlan?          @relation(fields: [membershipPlanId], references: [id], onDelete: Restrict)
+  membershipPlanTier      PlanTier?                @map("membership_plan_tier")
+  accessPlanId            String?                  @map("access_plan_id")
+  accessPlan              AccessPlan?              @relation(fields: [accessPlanId], references: [id], onDelete: Restrict)
+  foundationalProgrammeId String?                  @map("foundational_programme_id")
+  foundationalProgramme   FoundationalProgramme?   @relation(fields: [foundationalProgrammeId], references: [id], onDelete: Restrict)
+  createdAt               DateTime                 @default(now()) @map("created_at")
 
   @@unique([taskId, targetKey])
   @@index([taskId])
   @@index([membershipPlanId])
   @@index([accessPlanId])
+  @@index([foundationalProgrammeId])
   @@map("task_assignment_targets")
 }
 

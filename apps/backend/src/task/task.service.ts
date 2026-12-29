@@ -51,6 +51,7 @@ type TaskTargetCreateRow = {
   membershipPlanId: string | null;
   membershipPlanTier: PlanTier | null;
   accessPlanId: string | null;
+  foundationalProgrammeId: string | null;
 };
 
 export interface TaskBreakdownStats {
@@ -129,8 +130,10 @@ export class TaskService {
           membershipPlanId?: string | null;
           membershipPlanTier?: string | null;
           accessPlanId?: string | null;
+          foundationalProgrammeId?: string | null;
           membershipPlan?: { name: string } | null;
           accessPlan?: { name: string } | null;
+          foundationalProgramme?: { name: string } | null;
         }>
       | undefined
       | null,
@@ -145,8 +148,16 @@ export class TaskService {
         target.kind === TaskAssignmentTargetKind.TRIAL
           ? 'Trial Access'
           : target.kind === TaskAssignmentTargetKind.MEMBERSHIP_PLAN
-            ? `${target.membershipPlan?.name ?? 'Membership'}${tierLabel ? ` · ${tierLabel}` : ''}`
-            : target.accessPlan?.name ?? 'Access Pass';
+            ? target.membershipPlanId
+              ? `${target.membershipPlan?.name ?? 'Membership'}${tierLabel ? ` · ${tierLabel}` : ''}`
+              : 'All Memberships'
+            : target.kind === TaskAssignmentTargetKind.ACCESS_PLAN
+              ? target.accessPlanId
+                ? target.accessPlan?.name ?? 'Access Pass'
+                : 'All Access Passes'
+              : target.foundationalProgrammeId
+                ? target.foundationalProgramme?.name ?? 'Foundational Programme'
+                : 'All Foundational Programmes';
       return {
         id: target.id,
         kind: target.kind,
@@ -157,12 +168,15 @@ export class TaskService {
             membershipPlanId: target.membershipPlanId,
             membershipPlanTier: target.membershipPlanTier as TaskTargetShape['membershipPlanTier'],
             accessPlanId: target.accessPlanId,
+            foundationalProgrammeId: target.foundationalProgrammeId,
           }),
         membershipPlanId: target.membershipPlanId ?? null,
         membershipPlanName: target.membershipPlan?.name ?? null,
         membershipPlanTier: target.membershipPlanTier ?? null,
         accessPlanId: target.accessPlanId ?? null,
         accessPlanName: target.accessPlan?.name ?? null,
+        foundationalProgrammeId: target.foundationalProgrammeId ?? null,
+        foundationalProgrammeName: target.foundationalProgramme?.name ?? null,
         label,
       };
     });
@@ -186,31 +200,42 @@ export class TaskService {
             'Customers never resolve as trial users — remove the Trial Access target',
           );
         }
-        if (target.membershipPlanId || target.accessPlanId || target.membershipPlanTier) {
+        if (
+          target.membershipPlanId ||
+          target.accessPlanId ||
+          target.membershipPlanTier ||
+          target.foundationalProgrammeId
+        ) {
           throw new BadRequestException(
-            'Trial Access targets must not include a membership or access plan',
+            'Trial Access targets must not include a membership, access pass, or foundational programme',
           );
         }
       } else if (target.kind === TaskAssignmentTargetKind.MEMBERSHIP_PLAN) {
-        if (!target.membershipPlanId?.trim()) {
+        if (target.accessPlanId || target.foundationalProgrammeId) {
           throw new BadRequestException(
-            'Select a membership plan for every membership assignment target',
+            'A membership assignment target cannot include an access pass or foundational programme',
           );
         }
-        if (target.accessPlanId) {
+        if (!target.membershipPlanId?.trim() && target.membershipPlanTier) {
           throw new BadRequestException(
-            'A membership assignment target cannot include an access plan',
+            'Select a membership plan before filtering by a membership variant',
           );
         }
       } else if (target.kind === TaskAssignmentTargetKind.ACCESS_PLAN) {
-        if (!target.accessPlanId?.trim()) {
+        if (target.membershipPlanId || target.membershipPlanTier || target.foundationalProgrammeId) {
           throw new BadRequestException(
-            'Select an access pass for every access pass assignment target',
+            'An access pass assignment target cannot include a membership plan or foundational programme',
           );
         }
-        if (target.membershipPlanId || target.membershipPlanTier) {
+      } else if (target.kind === TaskAssignmentTargetKind.FOUNDATIONAL_PROGRAMME) {
+        if (audience === TaskAudience.CUSTOMER) {
           throw new BadRequestException(
-            'An access pass assignment target cannot include a membership plan',
+            'Customers cannot enrol in foundational programmes — remove the Foundational Programme target',
+          );
+        }
+        if (target.membershipPlanId || target.membershipPlanTier || target.accessPlanId) {
+          throw new BadRequestException(
+            'A foundational programme target cannot include a membership plan or access pass',
           );
         }
       }
@@ -228,8 +253,15 @@ export class TaskService {
         targets.map((t) => t.accessPlanId?.trim()).filter((id): id is string => Boolean(id)),
       ),
     ];
+    const foundationalProgrammeIds = [
+      ...new Set(
+        targets
+          .map((t) => t.foundationalProgrammeId?.trim())
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
 
-    const [plans, accessPlans] = await Promise.all([
+    const [plans, accessPlans, foundationalProgrammes] = await Promise.all([
       membershipPlanIds.length
         ? this.prisma.membershipPlan.findMany({
             where: { id: { in: membershipPlanIds }, deletedAt: null },
@@ -242,9 +274,16 @@ export class TaskService {
             select: { id: true, name: true },
           })
         : Promise.resolve([] as Array<{ id: string; name: string }>),
+      foundationalProgrammeIds.length
+        ? this.prisma.foundationalProgramme.findMany({
+            where: { id: { in: foundationalProgrammeIds } },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([] as Array<{ id: string; name: string }>),
     ]);
     const planById = new Map(plans.map((plan) => [plan.id, plan]));
     const accessPlanById = new Map(accessPlans.map((plan) => [plan.id, plan]));
+    const foundationalById = new Map(foundationalProgrammes.map((prog) => [prog.id, prog]));
 
     for (const planId of membershipPlanIds) {
       if (!planById.has(planId)) {
@@ -260,26 +299,35 @@ export class TaskService {
         );
       }
     }
+    for (const progId of foundationalProgrammeIds) {
+      if (!foundationalById.has(progId)) {
+        throw new BadRequestException(
+          `Foundational programme "${progId}" does not exist`,
+        );
+      }
+    }
 
     const seenKeys = new Set<string>();
     const rows: TaskTargetCreateRow[] = [];
 
     for (const target of targets) {
       if (target.kind === TaskAssignmentTargetKind.MEMBERSHIP_PLAN) {
-        const planId = target.membershipPlanId!.trim();
-        const plan = planById.get(planId)!;
-        if (target.membershipPlanTier) {
-          const offersTier = plan.tiers.some((tier) => tier.tier === target.membershipPlanTier);
-          if (!offersTier) {
-            throw new BadRequestException(
-              `Membership plan "${plan.name}" does not offer the ${target.membershipPlanTier} variant`,
-            );
+        const planId = target.membershipPlanId?.trim() || null;
+        if (planId) {
+          const plan = planById.get(planId)!;
+          if (target.membershipPlanTier) {
+            const offersTier = plan.tiers.some((tier) => tier.tier === target.membershipPlanTier);
+            if (!offersTier) {
+              throw new BadRequestException(
+                `Membership plan "${plan.name}" does not offer the ${target.membershipPlanTier} variant`,
+              );
+            }
           }
         }
         const targetKey = this.eligibility.buildTargetKey({
           kind: target.kind,
           membershipPlanId: planId,
-          membershipPlanTier: target.membershipPlanTier,
+          membershipPlanTier: planId ? target.membershipPlanTier ?? null : null,
         });
         if (seenKeys.has(targetKey)) {
           throw new BadRequestException('Duplicate task assignment target');
@@ -289,11 +337,12 @@ export class TaskService {
           kind: target.kind,
           targetKey,
           membershipPlanId: planId,
-          membershipPlanTier: target.membershipPlanTier ?? null,
+          membershipPlanTier: planId ? target.membershipPlanTier ?? null : null,
           accessPlanId: null,
+          foundationalProgrammeId: null,
         });
       } else if (target.kind === TaskAssignmentTargetKind.ACCESS_PLAN) {
-        const planId = target.accessPlanId!.trim();
+        const planId = target.accessPlanId?.trim() || null;
         const targetKey = this.eligibility.buildTargetKey({
           kind: target.kind,
           accessPlanId: planId,
@@ -308,6 +357,25 @@ export class TaskService {
           membershipPlanId: null,
           membershipPlanTier: null,
           accessPlanId: planId,
+          foundationalProgrammeId: null,
+        });
+      } else if (target.kind === TaskAssignmentTargetKind.FOUNDATIONAL_PROGRAMME) {
+        const progId = target.foundationalProgrammeId?.trim() || null;
+        const targetKey = this.eligibility.buildTargetKey({
+          kind: target.kind,
+          foundationalProgrammeId: progId,
+        });
+        if (seenKeys.has(targetKey)) {
+          throw new BadRequestException('Duplicate task assignment target');
+        }
+        seenKeys.add(targetKey);
+        rows.push({
+          kind: target.kind,
+          targetKey,
+          membershipPlanId: null,
+          membershipPlanTier: null,
+          accessPlanId: null,
+          foundationalProgrammeId: progId,
         });
       } else {
         const targetKey = this.eligibility.buildTargetKey({ kind: target.kind });
@@ -321,6 +389,7 @@ export class TaskService {
           membershipPlanId: null,
           membershipPlanTier: null,
           accessPlanId: null,
+          foundationalProgrammeId: null,
         });
       }
     }
@@ -402,6 +471,7 @@ export class TaskService {
           include: {
             membershipPlan: { select: { name: true } },
             accessPlan: { select: { name: true } },
+            foundationalProgramme: { select: { name: true } },
           },
         },
         _count: { select: { issuedCoupons: true } },
@@ -463,6 +533,7 @@ export class TaskService {
           include: {
             membershipPlan: { select: { name: true } },
             accessPlan: { select: { name: true } },
+            foundationalProgramme: { select: { name: true } },
           },
         },
       },
@@ -807,6 +878,7 @@ export class TaskService {
                 membershipPlanId: row.membershipPlanId,
                 membershipPlanTier: row.membershipPlanTier,
                 accessPlanId: row.accessPlanId,
+                foundationalProgrammeId: row.foundationalProgrammeId,
               })),
             }
           : task,
@@ -1069,6 +1141,7 @@ export class TaskService {
               membershipPlanId: row.membershipPlanId,
               membershipPlanTier: row.membershipPlanTier,
               accessPlanId: row.accessPlanId,
+              foundationalProgrammeId: row.foundationalProgrammeId,
             })),
           }
         : task,
@@ -1304,6 +1377,7 @@ export class TaskService {
           include: {
             membershipPlan: { select: { name: true } },
             accessPlan: { select: { name: true } },
+            foundationalProgramme: { select: { name: true } },
           },
         },
       },
@@ -1361,6 +1435,7 @@ export class TaskService {
             membershipPlanId: target.membershipPlanId,
             membershipPlanTier: target.membershipPlanTier,
             accessPlanId: target.accessPlanId,
+            foundationalProgrammeId: target.foundationalProgrammeId,
           });
         const formatted = formattedTargets[index];
         if (!groups.has(key)) {
@@ -1383,6 +1458,7 @@ export class TaskService {
               membershipPlanId: matched.membershipPlanId,
               membershipPlanTier: matched.membershipPlanTier,
               accessPlanId: matched.accessPlanId,
+              foundationalProgrammeId: matched.foundationalProgrammeId,
             })
           : 'UNMATCHED';
         let group = groups.get(key);
@@ -1928,7 +2004,18 @@ export class TaskService {
         },
       },
       include: {
-        task: { include: { assignmentTargets: { orderBy: { createdAt: 'asc' } } } },
+        task: {
+          include: {
+            assignmentTargets: {
+              orderBy: { createdAt: 'asc' },
+              include: {
+                membershipPlan: { select: { name: true } },
+                accessPlan: { select: { name: true } },
+                foundationalProgramme: { select: { name: true } },
+              },
+            },
+          },
+        },
         rewardCoupon: {
           select: {
             id: true,
@@ -1947,12 +2034,24 @@ export class TaskService {
       ],
     });
 
+    const hasAssignmentTargets = assignments.some(
+      (assignment) => (assignment.task.assignmentTargets?.length ?? 0) > 0,
+    );
+    const effectiveSnapshot =
+      snapshot ?? (hasAssignmentTargets ? await this.eligibility.resolveTargetSnapshot(userId) : null);
+
     // Legacy tasks keep the exact historical visibility rule (current access
-    // scope must still match). Targeted tasks stay visible once assigned so
-    // completed history is never lost when an entitlement later expires.
+    // scope must still match). For targeted tasks, completed history stays
+    // visible, while non-completed assignments are only shown when the user's
+    // current entitlements match at least one configured target.
     const visibleAssignments = assignments.filter((assignment) => {
       const targets = assignment.task.assignmentTargets ?? [];
-      if (targets.length > 0) return true;
+      if (targets.length > 0) {
+        if (assignment.status === TaskAssignmentStatus.COMPLETED) return true;
+        return Boolean(
+          effectiveSnapshot && this.eligibility.matchesAnyTarget(effectiveSnapshot, targets),
+        );
+      }
       return accessScopes.includes(assignment.task.accessScope);
     });
 
